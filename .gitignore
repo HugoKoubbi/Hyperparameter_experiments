@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+data/
+runs/
+.pytest_cache/
+logs/
+*.log
+nohup.out
+.DS_Store
+*.egg-info/

@@ -1,0 +1,212 @@
+"""Width/depth parameterization: the single place where scaling rules live.
+
+Sources (pinned in docs/parameterization_spec.md):
+  [S1] Dey et al., arXiv:2505.01618v4, Table 1 and Appendix D (Eq. 38-40).
+  [S3] EleutherAI/nanoGPT-mup @ 88458c3f, model.py configure_optimizers.
+
+Everything here is a pure function of the resolved config. The model consumes the
+forward multipliers and init stds; the optimizer consumes lr_mult, eps and weight decay.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from dataclasses import asdict, dataclass
+
+import torch
+from torch import nn
+
+from .config import RunConfig
+
+ROLES = ("embedding", "block_norm", "hidden_matrix", "final_norm", "readout")
+
+# Parameter name -> role. Packed tensors list their row slices so probes can address them.
+_ROLE_PATTERNS = (
+    (re.compile(r"embedding\.weight"), "embedding"),
+    (re.compile(r"blocks\.\d+\.(attn_norm|mlp_norm)\.weight"), "block_norm"),
+    (re.compile(r"blocks\.\d+\.attn\.(w_qkv|w_out)"), "hidden_matrix"),
+    (re.compile(r"blocks\.\d+\.mlp\.(w_gate_up|w_down)"), "hidden_matrix"),
+    (re.compile(r"final_norm\.weight"), "final_norm"),
+    (re.compile(r"readout\.weight"), "readout"),
+)
+
+
+def role_of(name: str) -> str:
+    matches = [role for pattern, role in _ROLE_PATTERNS if pattern.fullmatch(name)]
+    if len(matches) != 1:
+        raise ValueError(f"parameter {name!r} matched roles {matches}; every tensor needs exactly one role")
+    return matches[0]
+
+
+@dataclass(frozen=True)
+class RoleRule:
+    init_std: float | None  # None means unit gain (norm weights)
+    lr_mult: float  # multiplies the scheduled base LR
+    eps: float  # absolute Adam epsilon for the group
+    weight_decay: float  # decoupled AdamW coefficient
+
+
+@dataclass(frozen=True)
+class Scaling:
+    preset: str
+    alpha: float | None
+    m_w: float
+    m_L: float
+    residual_multiplier: float  # on each attention and MLP branch output
+    readout_multiplier: float  # on logits, in every forward pass
+    attn_scale: float  # numeric softmax(q.k * attn_scale) factor
+    rules: dict[str, RoleRule]
+
+
+def attention_scale(cfg: RunConfig) -> float:
+    m = cfg.model
+    return {
+        "inv_head_dim": 1.0 / m.head_dim,  # [S3] model.py: 1 / k.size(-1)
+        "inv_sqrt_head_dim": 1.0 / math.sqrt(m.head_dim),  # standard transformer
+        "inv_width": 1.0 / m.width,  # literal reading of [S1] Sec. 3 "Q^T K / N"
+    }[m.attn_scale]
+
+
+def scaling_for(cfg: RunConfig) -> Scaling:
+    """Map (preset, width, depth) to every multiplier. Columns follow [S1] Table 1."""
+    p, o = cfg.param, cfg.optim
+    preset = "sp_paper" if p.preset == "standard" else p.preset
+    m_w = cfg.model.width / p.base_width
+    m_L = cfg.model.depth / p.base_depth
+
+    # sp_paper: Table 1 SP column. mup: Table 1 muP column, with no depth factor at all
+    # (not alpha=0 plugged into the depth formula). The other presets: alpha column.
+    width_scaled = preset != "sp_paper"
+    depth_scaled = preset in ("depth_mup_adamw", "completep", "alpha_family")
+    w = m_w if width_scaled else 1.0
+    depth_lr = m_L ** (p.alpha - 1.0) if depth_scaled else 1.0  # Table 1 "Hidden LR", Eq. 38
+    branch = m_L ** (-p.alpha) if depth_scaled else 1.0  # Table 1 "MHA/MLP Residual"
+
+    eps_block = o.eps / w * branch  # Table 1 "AdamW eps (Residual blocks)", Eq. 40
+    eps_io = o.eps / w  # Table 1 "AdamW eps (Emb. & Unemb.)", Eq. 40
+    rules = {
+        "embedding": RoleRule(p.init_std, 1.0, eps_io, o.embedding_weight_decay),
+        "block_norm": RoleRule(None, depth_lr, eps_block, 0.0),  # "Pre-LN LR"
+        "hidden_matrix": RoleRule(p.init_std / math.sqrt(w), depth_lr / w, eps_block, o.weight_decay * w),
+        "final_norm": RoleRule(None, 1.0, eps_io, 0.0),  # grouped with output, as in [S3]
+        "readout": RoleRule(p.init_std, 1.0, eps_io, o.readout_weight_decay),
+    }
+    return Scaling(
+        preset=p.preset,
+        alpha=p.alpha,
+        m_w=m_w,
+        m_L=m_L,
+        residual_multiplier=branch,
+        readout_multiplier=1.0 / w,  # Table 1 "Unemb. Fwd."
+        attn_scale=attention_scale(cfg),
+        rules=rules,
+    )
+
+
+@torch.no_grad()
+def init_parameters(model: nn.Module, scaling: Scaling) -> None:
+    """The only initialization the model receives: one draw per tensor, in name order."""
+    for name, p in model.named_parameters():
+        rule = scaling.rules[role_of(name)]
+        if rule.init_std is None:
+            p.fill_(1.0)
+        else:
+            p.normal_(0.0, rule.init_std)
+
+
+def forward_multiplier(name: str, scaling: Scaling) -> float:
+    """The scalar applied to this tensor's output in the forward pass."""
+    if name == "readout.weight":
+        return scaling.readout_multiplier
+    if name.endswith(("attn.w_out", "mlp.w_down")):
+        return scaling.residual_multiplier
+    return 1.0
+
+
+def packed_slices(name: str, shape: tuple[int, ...]) -> dict[str, list[int]] | None:
+    if name.endswith("attn.w_qkv"):
+        n = shape[0] // 3
+        return {"q": [0, n], "k": [n, 2 * n], "v": [2 * n, 3 * n]}
+    if name.endswith("mlp.w_gate_up"):
+        n = shape[0] // 2
+        return {"gate": [0, n], "up": [n, 2 * n]}
+    return None
+
+
+def parameterization_report(model: nn.Module, cfg: RunConfig) -> dict:
+    """Per-tensor roles and multipliers plus unique parameter counts; saved with each checkpoint."""
+    scaling = scaling_for(cfg)
+    rows, seen = [], set()
+    counts = {"total": 0, "embedding": 0, "readout": 0, "backbone": 0}
+    for name, p in model.named_parameters():
+        if id(p) in seen:
+            raise ValueError(f"parameter {name} is shared; tied weights are not supported")
+        seen.add(id(p))
+        role = role_of(name)
+        rule = scaling.rules[role]
+        rows.append(
+            {
+                "name": name,
+                "shape": list(p.shape),
+                "role": role,
+                "init_std": rule.init_std,
+                "init": "ones" if rule.init_std is None else "normal",
+                "forward_multiplier": forward_multiplier(name, scaling),
+                "lr_mult": rule.lr_mult,
+                "eps": rule.eps,
+                "weight_decay": rule.weight_decay,
+                "packed_slices": packed_slices(name, tuple(p.shape)),
+            }
+        )
+        n = p.numel()
+        counts["total"] += n
+        counts[role if role in ("embedding", "readout") else "backbone"] += n
+    return {
+        "preset": scaling.preset,
+        "alpha": scaling.alpha,
+        "base_width": cfg.param.base_width,
+        "base_depth": cfg.param.base_depth,
+        "width": cfg.model.width,
+        "depth": cfg.model.depth,
+        "m_w": scaling.m_w,
+        "m_L": scaling.m_L,
+        "residual_multiplier": scaling.residual_multiplier,
+        "readout_multiplier": scaling.readout_multiplier,
+        "attn_scale_rule": cfg.model.attn_scale,
+        "attn_scale": scaling.attn_scale,
+        "adam_eps_base": cfg.optim.eps,
+        "norm_eps": cfg.model.norm_eps,
+        "rules": {role: asdict(rule) for role, rule in scaling.rules.items()},
+        "counts": counts,
+        "tensors": rows,
+    }
+
+
+def format_report(report: dict) -> str:
+    r = report
+    lines = [
+        f"preset={r['preset']} alpha={r['alpha']} width={r['width']} depth={r['depth']} "
+        f"base=({r['base_width']}, {r['base_depth']}) m_w={r['m_w']:g} m_L={r['m_L']:g}",
+        f"residual branch multiplier={r['residual_multiplier']:g}  readout multiplier={r['readout_multiplier']:g}  "
+        f"attention scale={r['attn_scale']:g} ({r['attn_scale_rule']})",
+        f"adam eps base={r['adam_eps_base']:g}  norm eps={r['norm_eps']:g}",
+        "",
+        f"{'name':34s} {'shape':>12s} {'role':14s} {'init_std':>9s} {'fwd':>7s} {'lr_mult':>8s} {'eps':>9s} {'wd':>7s}",
+    ]
+    for t in r["tensors"]:
+        init = "ones" if t["init_std"] is None else f"{t['init_std']:.5f}"
+        shape = "x".join(map(str, t["shape"]))
+        lines.append(
+            f"{t['name']:34s} {shape:>12s} {t['role']:14s} {init:>9s} {t['forward_multiplier']:7.4f} "
+            f"{t['lr_mult']:8.4f} {t['eps']:9.2e} {t['weight_decay']:7.3g}"
+        )
+        if t["packed_slices"]:
+            lines.append(f"{'':34s}   packed rows: {t['packed_slices']}")
+    c = r["counts"]
+    lines += [
+        "",
+        f"unique trainable parameters: total={c['total']:,} embedding={c['embedding']:,} "
+        f"readout={c['readout']:,} backbone={c['backbone']:,}",
+    ]
+    return "\n".join(lines)

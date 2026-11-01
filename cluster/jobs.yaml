@@ -1,0 +1,218 @@
+# Remaining experiments (protocol Phase 2/3) as SLURM jobs. `python cluster/make_jobs.py` turns this
+# file into cluster/sbatch/*.sbatch. Every run_exp_* command gets --skip_existing, so finished
+# outputs (synced from the laptop, or from an earlier job) are never recomputed and a failed or
+# timed-out job can simply be resubmitted.
+#
+# Hardware checked on 28 Oct 2026 (sinfo + nvidia-smi): clust1-2 = Tesla T4 (15 GB, sm_75),
+# clust3-8 and clust11-12 = Tesla P4 (7.5 GB, sm_61), clust9-10 = no GPU; driver 575.57.08.
+# SLURM reports MEMORY=1 per node, so jobs must NOT request memory (--mem / --mem-per-cpu).
+# Measured speed of one Huginn block (fp32, T=192): Apple M4 0.05 s; 2x Xeon E5-2630 v4 node with
+# 20 torch threads 0.24 s; Tesla T4 0.40 s (13.3 GiB of weights fill 91% of it). So the remaining
+# Huginn and Qwen3 work runs on whole CPU nodes (class `cpu`), not on the T4s. Times below are
+# estimates from those measurements, +-50%.
+
+defaults:
+  cpus: 4                  # GPU jobs are GPU-bound; fewer CPUs = easier to fit on partly used nodes
+  partition: gpu
+
+node_classes:
+  big:                     # Huginn family (13.3 GiB fp32) and Qwen3-1.7B (7.6 GiB fp32): T4 only
+    exclude: clust3,clust4,clust5,clust6,clust7,clust8,clust9,clust10,clust11,clust12
+    min_gpu_gb: 14.0
+    time: "10:00:00"
+  small:                   # retrofit Llama-3.2 (5.1 GiB), its parent (5.6 GiB), Ouro-1.4B (5.2 GiB)
+    exclude: clust1,clust2,clust9,clust10
+    min_gpu_gb: 7.0
+    time: "06:00:00"
+  cpu:                     # a whole 40-CPU node (2x10 cores x 2 hyper-threads); 20 threads measured
+    partition: debug       # faster than 40. clust9-10 are only in `debug`; clust1-2 kept for GPU jobs
+    gpu: false
+    device: cpu
+    exclude: clust1,clust2
+    cpus: 40
+    threads: 20
+    time: "2-00:00:00"
+
+jobs:
+  # ---------------- smoke tests: tiny jobs (2 CPUs, 20 min, 1 prompt) that check GPU, NumPy, model
+  # loading, datasets and result saving on each node class. Outputs are tagged "smoke" and ignored
+  # by the figures/tables. Submit these first:  bash cluster/submit_all.sh smoke_small smoke_big
+  smoke_small:
+    done: true
+    node: small
+    cpus: 2
+    time: "00:20:00"
+    commands:
+      - ../tests/test_equivalence.py --models ouro_1.4b
+      - run_exp_5_1_residual.py --model ouro_1.4b --n 1 --tag smoke
+      - run_exp_skip.py --model ouro_1.4b --variant future --units iter --n 1 --tag smoke
+      - run_exp_5_7_depth_score.py --model ouro_1.4b --dataset mquake --units iter --n 1 --tag smoke
+  smoke_big:
+    done: true
+    node: big
+    cpus: 2
+    time: "00:20:00"
+    commands:
+      - ../tests/test_equivalence.py --models huginn --r 4
+      - run_exp_5_1_residual.py --model huginn --r 4 --n 1 --tag smoke
+      - run_exp_skip.py --model huginn --r 4 --variant future --units iter --n 1 --tag smoke
+
+  # ---------------- A. retrofit Llama-3.2 (r=4) vs its non-recurrent post-trained parent
+  retrofit_a:              # ~1 h
+    done: true
+    node: small
+    commands:
+      - ../tests/test_equivalence.py --models retrofit_llama3.2_r4
+      - run_exp_skip.py --model retrofit_llama3.2_r4 --variant future
+      - run_exp_5_5_local.py --model retrofit_llama3.2_r4 --variant current
+      - run_exp_5_5_local.py --model retrofit_llama3.2_r4 --variant future
+      - run_exp_5_6_erasure.py --model retrofit_llama3.2_r4
+      - run_exp_5_7_depth_score.py --model retrofit_llama3.2_r4 --dataset mquake
+  retrofit_math:           # ~1 h
+    done: true
+    node: small
+    commands:
+      - run_exp_5_7_depth_score.py --model retrofit_llama3.2_r4 --dataset math
+  retrofit_maps:           # ~20 min
+    done: true
+    node: small
+    commands:
+      - run_exp_5_8_linear_maps.py --src llama3.2_1b_posttrained --tgt retrofit_llama3.2_r4
+      - run_exp_5_8_linear_maps.py --src retrofit_llama3.2_r4 --src_r 2 --tgt retrofit_llama3.2_r4 --tgt_r 4 --view iter
+
+  # ---------------- B. Huginn (r=32) vs its recurrence-1 twin (same data), r sweeps
+  huginn_twin:             # done on the T4 except MATH (CUDA OOM at 512 tokens x 4 cuts) -> cpu_twin_math
+    done: true
+    node: big
+    commands:
+      - ../tests/test_equivalence.py --models huginn_baseline
+      - run_exp_skip.py --model huginn_baseline --variant floor
+      - run_exp_5_1_residual.py --model huginn_baseline
+      - run_exp_5_4_logit_lens.py --model huginn_baseline
+      - run_exp_skip.py --model huginn_baseline --variant current
+      - run_exp_skip.py --model huginn_baseline --variant future
+      - run_exp_5_5_local.py --model huginn_baseline --variant current
+      - run_exp_5_5_local.py --model huginn_baseline --variant future
+      - run_exp_5_6_erasure.py --model huginn_baseline
+      - run_exp_5_7_depth_score.py --model huginn_baseline --dataset mquake
+      - run_exp_5_7_depth_score.py --model huginn_baseline --dataset math
+  # ---------------- C. Ouro-1.4B (vs Qwen3-1.7B-Base above; confounded pair)
+  ouro_a:                  # ~30 min
+    done: true
+    node: small
+    commands:
+      - ../tests/test_equivalence.py --models ouro_1.4b
+      - run_exp_skip.py --model ouro_1.4b --variant floor
+      - run_exp_5_1_residual.py --model ouro_1.4b
+      - run_exp_5_4_logit_lens.py --model ouro_1.4b
+      - run_exp_skip.py --model ouro_1.4b --variant current
+  ouro_b:                  # ~30 min
+    done: true
+    node: small
+    commands:
+      - run_exp_skip.py --model ouro_1.4b --variant future
+  ouro_c:                  # ~40 min
+    done: true
+    node: small
+    commands:
+      - run_exp_5_5_local.py --model ouro_1.4b --variant current
+      - run_exp_5_5_local.py --model ouro_1.4b --variant future
+      - run_exp_5_6_erasure.py --model ouro_1.4b
+  ouro_d:                  # ~40 min
+    done: true
+    node: small
+    commands:
+      - run_exp_5_7_depth_score.py --model ouro_1.4b --dataset mquake
+      - run_exp_5_7_depth_score.py --model ouro_1.4b --dataset math
+      - run_exp_5_8_linear_maps.py --src ouro_1.4b --src_r 2 --tgt ouro_1.4b --tgt_r 4 --view iter
+
+  # ---------------- Remaining Huginn (pair B) and Qwen3 (pair C) work on CPU nodes.
+  # Replaces the T4 jobs huginn_r32_a/b, qwen3, huginn_r8, huginn_sweep, huginn_math_maps,
+  # huginn_step10752 (killed or cancelled on 29 Oct; their saved outputs are skipped). Longest jobs
+  # first, so that they start first. Each job runs its model's equivalence test once on the CPU.
+  cpu_r32_future:          # ~8 h: 10 prompts x 4 cuts at r=32
+    node: cpu
+    commands:
+      - run_exp_skip.py --model huginn --variant future
+  cpu_step_future:         # ~8 h
+    node: cpu
+    commands:
+      - run_exp_skip.py --model huginn_step10752 --variant future
+  cpu_qwen3_b:             # ~6 h
+    node: cpu
+    commands:
+      - ../tests/test_equivalence.py --models qwen3_1.7b_base
+      - run_exp_skip.py --model qwen3_1.7b_base --variant future
+      - run_exp_5_7_depth_score.py --model qwen3_1.7b_base --dataset mquake
+      - run_exp_5_7_depth_score.py --model qwen3_1.7b_base --dataset math
+  cpu_math16:              # ~5 h
+    node: cpu
+    commands:
+      - run_exp_5_7_depth_score.py --model huginn --r 16 --dataset math --max_len 384 --n 5
+  cpu_r32_current:         # ~4 h
+    node: cpu
+    commands:
+      - ../tests/test_equivalence.py --models huginn
+      - run_exp_skip.py --model huginn --variant current
+  cpu_step_current:        # ~4 h
+    node: cpu
+    commands:
+      - ../tests/test_equivalence.py --models huginn_step10752
+      - run_exp_skip.py --model huginn_step10752 --variant current
+  cpu_r8_b:                # ~4.5 h: block-resolution views at r=8 (U=46)
+    node: cpu
+    commands:
+      - run_exp_skip.py --model huginn --r 8 --variant future --units step,iter --n 10
+      - run_exp_5_5_local.py --model huginn --r 8 --variant future
+  cpu_sweep_r64:           # ~4 h: H5 sweep, r=64 (iteration skips cost ~r^2)
+    node: cpu
+    commands:
+      - run_exp_5_7_depth_score.py --model huginn --r 64 --dataset mquake
+      - run_exp_5_4_logit_lens.py --model huginn --r 64 --n 10
+  cpu_qwen3_a:             # ~3 h
+    node: cpu
+    commands:
+      - run_exp_skip.py --model qwen3_1.7b_base --variant floor
+      - run_exp_5_1_residual.py --model qwen3_1.7b_base
+      - run_exp_5_4_logit_lens.py --model qwen3_1.7b_base
+      - run_exp_skip.py --model qwen3_1.7b_base --variant current
+      - run_exp_5_5_local.py --model qwen3_1.7b_base --variant current
+      - run_exp_5_5_local.py --model qwen3_1.7b_base --variant future
+      - run_exp_5_6_erasure.py --model qwen3_1.7b_base
+  cpu_step_a:              # ~3 h (floor, residual stats, lens, MQuAKE)
+    node: cpu
+    commands:
+      - run_exp_skip.py --model huginn_step10752 --variant floor
+      - run_exp_5_1_residual.py --model huginn_step10752
+      - run_exp_5_4_logit_lens.py --model huginn_step10752
+      - run_exp_5_7_depth_score.py --model huginn_step10752 --dataset mquake
+  cpu_r32_rest:            # ~3 h (r=32 floor, residual stats and lens were saved on the T4)
+    node: cpu
+    commands:
+      - run_exp_5_6_erasure.py --model huginn
+      - run_exp_5_7_depth_score.py --model huginn --dataset mquake
+  cpu_twin_math:           # ~2-4 h; same max_len (384) and cuts (2) as Huginn's MATH run
+    node: cpu
+    commands:
+      - ../tests/test_equivalence.py --models huginn_baseline
+      - run_exp_5_7_depth_score.py --model huginn_baseline --dataset math --max_len 384
+  cpu_sweep:               # ~2 h: H5 sweep r=4, 8, 16 (r=32 in cpu_r32_rest, r=64 above)
+    node: cpu
+    commands:
+      - run_exp_5_4_logit_lens.py --model huginn --r 4 --n 10
+      - run_exp_5_7_depth_score.py --model huginn --r 4 --dataset mquake
+      - run_exp_5_4_logit_lens.py --model huginn --r 8 --n 10
+      - run_exp_5_7_depth_score.py --model huginn --r 8 --dataset mquake
+      - run_exp_5_4_logit_lens.py --model huginn --r 16 --n 10
+      - run_exp_5_7_depth_score.py --model huginn --r 16 --dataset mquake
+  cpu_r8_a:                # ~1.5 h
+    node: cpu
+    commands:
+      - ../tests/test_equivalence.py --models huginn --r 8
+      - run_exp_skip.py --model huginn --r 8 --variant current --units step,iter --n 10
+      - run_exp_5_5_local.py --model huginn --r 8 --variant current
+      - run_exp_5_1_residual.py --model huginn --r 8 --n 10
+  cpu_maps:                # ~1 h
+    node: cpu
+    commands:
+      - run_exp_5_8_linear_maps.py --src huginn --src_r 8 --tgt huginn --tgt_r 32 --view iter

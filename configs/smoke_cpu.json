@@ -1,0 +1,44 @@
+{
+  "model": {
+    "vocab_size": 257,
+    "context_length": 128,
+    "width": 256,
+    "depth": 4,
+    "head_dim": 64,
+    "ffn_dim": 704,
+    "attn_scale": "inv_head_dim",
+    "attn_backend": "sdpa"
+  },
+  "param": {
+    "preset": "completep",
+    "base_width": 256,
+    "base_depth": 2,
+    "init_std": 0.02
+  },
+  "optim": {
+    "lr": 0.003,
+    "eps": 1e-16,
+    "weight_decay": 0.0,
+    "grad_clip": null,
+    "warmup_tokens": 32768,
+    "decay": "linear"
+  },
+  "data": {
+    "manifest": "data/tinystories_bytes/manifest.json",
+    "microbatch_sequences": 8,
+    "accumulation_steps": 2,
+    "data_seed": 0,
+    "val_sequences": 64,
+    "probe_sequences": 16,
+    "probe_length": 128
+  },
+  "train": {
+    "seed": 0,
+    "train_tokens": 327680,
+    "log_interval_steps": 10,
+    "eval_interval_steps": 40,
+    "checkpoint_interval_steps": 40,
+    "device": "cpu",
+    "precision": "fp32"
+  }
+}

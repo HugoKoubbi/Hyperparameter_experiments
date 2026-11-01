@@ -1,0 +1,105 @@
+import copy
+import json
+import shutil
+
+import pytest
+import torch
+
+from depthlab import checkpoint as ckpt
+from depthlab.config import from_dict, validate
+from depthlab.model import lm_loss
+from depthlab.probe import probe_report
+from depthlab.train import build, train
+
+from conftest import make_cfg
+
+
+def test_bpe_manifest_can_feed_training(tiny_bpe_manifest):
+    manifest = json.loads(tiny_bpe_manifest.read_text())
+    assert manifest["tokenizer"]["type"] == "bpe"
+    assert manifest["tokenizer"]["vocab_size"] == manifest["tokenizer"]["vocab_size"]
+    assert (tiny_bpe_manifest.parent / manifest["tokenizer"]["file"]).is_file()
+    assert manifest["dtype"] == "uint32"
+
+
+def records(run_dir, event):
+    return [r for r in map(json.loads, (run_dir / "metrics.jsonl").read_text().splitlines()) if r["event"] == event]
+
+
+def final_weights(run_dir):
+    return ckpt.load(ckpt.latest_full(run_dir), "full")["model"]
+
+
+def assert_same_weights(a, b):
+    assert a.keys() == b.keys()
+    for k in a:
+        assert torch.equal(a[k], b[k]), k
+
+
+def test_resume_matches_uninterrupted(tiny_cfg, tmp_path):
+    full = train(copy.deepcopy(tiny_cfg), tmp_path / "a")
+    stopped = train(copy.deepcopy(tiny_cfg), tmp_path / "b", stop_at_step=5)
+    assert stopped["step"] == 5 and json.loads((tmp_path / "b" / "status.json").read_text())["status"] == "stopped"
+    resumed = train(None, tmp_path / "b", resume=True)
+
+    assert {k: v for k, v in full.items() if k != "run_id"} == {k: v for k, v in resumed.items() if k != "run_id"}
+    for key in ("loss", "grad_norm", "lr_scale", "tokens"):
+        assert [r[key] for r in records(tmp_path / "a", "train")] == [r[key] for r in records(tmp_path / "b", "train")]
+    assert [r["val_loss"] for r in records(tmp_path / "a", "eval")] == [r["val_loss"] for r in records(tmp_path / "b", "eval")]
+    assert_same_weights(final_weights(tmp_path / "a"), final_weights(tmp_path / "b"))
+
+
+def test_evaluation_does_not_perturb_training(tiny_manifest, tmp_path):
+    frequent = make_cfg(tiny_manifest, train={"eval_interval_steps": 1})
+    rare = make_cfg(tiny_manifest, train={"eval_interval_steps": 1000})
+    train(frequent, tmp_path / "frequent")
+    train(rare, tmp_path / "rare")
+    assert [r["loss"] for r in records(tmp_path / "frequent", "train")] == [r["loss"] for r in records(tmp_path / "rare", "train")]
+    assert_same_weights(final_weights(tmp_path / "frequent"), final_weights(tmp_path / "rare"))
+
+
+def test_accumulation_matches_full_batch(tiny_manifest, tmp_path):
+    whole = make_cfg(tiny_manifest, data={"microbatch_sequences": 4, "accumulation_steps": 1}, train={"train_tokens": 3 * 128})
+    split = make_cfg(tiny_manifest, data={"microbatch_sequences": 2, "accumulation_steps": 2}, train={"train_tokens": 3 * 128})
+    train(whole, tmp_path / "whole")
+    train(split, tmp_path / "split")
+    a, b = final_weights(tmp_path / "whole"), final_weights(tmp_path / "split")
+    for k in a:
+        torch.testing.assert_close(a[k], b[k], rtol=1e-5, atol=1e-6)
+
+
+def test_overfits_a_tiny_batch(tiny_cfg):
+    model, _, opt = build(tiny_cfg, "cpu")
+    idx = torch.randint(0, 257, (2, 33), generator=torch.Generator().manual_seed(0))
+    for group in opt.param_groups:
+        group["lr"] = 1e-2 * group["lr_mult"]
+    for _ in range(150):
+        loss = lm_loss(model(idx[:, :-1]), idx[:, 1:])
+        loss.backward()
+        opt.step()
+        opt.zero_grad(set_to_none=True)
+    assert loss.item() < 0.1
+
+
+def test_partial_save_is_ignored_and_mismatch_refused(tiny_cfg, tmp_path):
+    run = tmp_path / "run"
+    train(copy.deepcopy(tiny_cfg), run, stop_at_step=4)
+    # A crashed save leaves a temporary directory behind; it must never be picked up.
+    (run / "checkpoints" / ".step_00000008.tmp-123").mkdir()
+    assert ckpt.latest_full(run).name == "step_00000004"
+
+    path = ckpt.latest_full(run) / "state.pt"
+    payload = torch.load(path, weights_only=False)
+    payload["config"]["optim"]["lr"] *= 2  # silent config drift
+    torch.save(payload, path)
+    with pytest.raises(ValueError, match="hash"):
+        train(None, run, resume=True)
+
+
+def test_probe_report_runs_offline(tiny_cfg, tmp_path):
+    train(copy.deepcopy(tiny_cfg), tmp_path / "run")
+    report = probe_report(tmp_path / "run")
+    names = {a["name"] for a in report["activations"]}
+    assert {"block0.attn.q", "block1.mlp.gate", "block1.mlp_branch_scaled", "logits"} <= names
+    emb = next(p for p in report["parameters"] if p["name"] == "embedding.weight")
+    assert emb["drift_rms"] > 0

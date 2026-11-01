@@ -1,0 +1,15 @@
+# Installed after torch (see setup_env.sh). Pins = versions the results were produced with.
+transformers==4.54.1
+tokenizers==0.21.4
+wandb>=0.19
+huggingface_hub==0.36.2
+datasets==4.0.0
+hf-xet
+accelerate
+safetensors
+sentencepiece
+protobuf
+# NumPy 2.4+ wheels require x86-64-v2; the cluster login/compute CPUs may be older.
+numpy<2.4
+pyyaml
+tqdm

@@ -1,0 +1,19 @@
+[project]
+name = "depthlab"
+version = "0.1.0"
+description = "CompleteP / Depth-muP parameterization experiments for decoder-only transformers"
+requires-python = ">=3.10"
+dependencies = ["torch>=2.4", "numpy>=1.26,<2.4", "tokenizers>=0.21", "wandb>=0.19"]
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["depthlab"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

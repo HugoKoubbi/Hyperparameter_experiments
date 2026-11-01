@@ -1,0 +1,55 @@
+{
+  "model": {
+    "vocab_size": 4096,
+    "context_length": 512,
+    "d_model": 512,
+    "depth": 16,
+    "head_dim": 64,
+    "ffn_dim": 1024,
+    "attn_scale": "inv_sqrt_head_dim",
+    "attn_backend": "sdpa"
+  },
+  "param": {
+    "preset": "completep",
+    "base_width": 256,
+    "base_depth": 2,
+    "init_std": 0.02
+  },
+  "optim": {
+    "name": "adamw",
+    "lr": 0.0003,
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "grad_clip": 1.0,
+    "warmup_tokens": 50000000,
+    "decay": "linear",
+    "min_lr_ratio": 0.1
+  },
+  "data": {
+    "manifest": "data/fineweb_2b/manifest.json",
+    "microbatch_sequences": 16,
+    "accumulation_steps": 32,
+    "data_seed": 0,
+    "val_sequences": 128,
+    "probe_sequences": 16,
+    "probe_length": 512
+  },
+  "train": {
+    "seed": 0,
+    "train_tokens": 2000158720,
+    "log_interval_steps": 10,
+    "keep_full_checkpoints": 3,
+    "eval_interval_steps": 250,
+    "checkpoint_interval_steps": 100,
+    "device": "cuda",
+    "precision": "fp32"
+  },
+  "logging": {
+    "wandb": true,
+    "project": "depthlab",
+    "entity": null,
+    "name": "fineweb2b-adamw-completep-512x16",
+    "mode": "online",
+    "save_checkpoints": false
+  }
+}

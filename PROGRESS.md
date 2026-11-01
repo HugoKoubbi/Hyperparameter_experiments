@@ -1,0 +1,52 @@
+# PROGRESS
+
+Brief: `../CLAUDE_CODE_JEAN_ZAY.md`. Package: `depthlab/`. Spec: `docs/parameterization_spec.md`. Reuse and departures: `docs/reuse_and_departures.md`.
+
+## Status labels
+**Implemented** = the code exists. **CPU-tested** = it ran locally on macOS arm64 with Python 3.12.14, torch 2.8.0, CPU and fp32. Nothing is **GPU-tested** or **cluster-tested** yet.
+
+## Done (2026-10-22): first vertical slice, CPU-tested
+- Strict config with unknown-key errors, `--set` overrides, a resolved hash, and validation that rejects unsupported options (tying, biases, LayerNorm, world_size > 1).
+- Model: RMSNorm, RoPE, SwiGLU, untied readout, SDPA and reference attention backends sharing one explicit scale. Packed `w_qkv` and `w_gate_up` expose q/k/v and gate/up to the probes.
+- Presets `sp_paper`, `mup`, `depth_mup_adamw` (α = ½), `completep` (α = 1) and `alpha_family`, all computed in one function (`scaling_for`). Each tensor gets one role, and its init is applied once. `report` prints the per-tensor table.
+- AdamW has one group per role with a fixed `lr_mult`, ε and weight decay, plus one scalar token schedule. Group settings are rechecked on resume.
+- Data: `prepare` writes byte-level shards and a manifest (source sha256, document split rule, tokenizer identity, counts, checksums, packing policy). The training stream is a pure function of `(data_seed, cursor)`. The validation and probe sets are fixed.
+- Checkpoints are published atomically. A full state holds model, optimizer, step, tokens, cursor, RNG, config and hash, parameterization report, manifest hash, code hash and environment. Each run also keeps a weight-only `init` snapshot. `latest.json` is updated last, older full states rotate out, `status.json` records running/stopped/completed/diverged/failed, and SIGTERM/SIGUSR1 trigger a checkpoint at the next step.
+- `probe` writes the RMS and drift of every traced activation and parameter against the init snapshot.
+
+### Results
+- `pytest`: **28 passed**. Coverage: multipliers vs hand-written S1 Table 1 values at m_w = 2, m_L = 4 for all presets; base equivalence; role coverage; init statistics; schedule ratios; SDPA vs reference outputs and grads; causal invariance; logits identical in train/eval; bitwise resume; eval leaves training unchanged; accumulation matches the full batch; overfitting a tiny batch; a partial save is ignored; config drift is refused; the probe runs.
+- Smoke run `configs/smoke_cpu.json`: completep, width 256, depth 4 (m_L = 2), 3.3M parameters, 160 steps × 2048 tokens, about 20 s total on CPU. Validation loss (nats/byte): 2.388 at step 40, 2.149 at 80, 1.995 at 120, 1.882 at 160. Stopping at step 80 and resuming gives **bitwise identical** weights and metric streams to an uninterrupted run (`runs/smoke` vs `runs/smoke_uninterrupted`).
+
+## Done (2026-10-31): cluster-scale run preparation
+- Muon orthogonalization fixed (normalization + quintic Newton-Schulz); it previously diverged for large updates. Note: Muon groups still ignore the preset's `lr_mult` (see docs/USER_GUIDE.md section 9).
+- `prepare` streams the corpus (identical output on the test corpora) and accepts `--bpe-train-docs`.
+- Configs `configs/fineweb_2b_{standard,completep}.json` (AdamW, 512x16, 2B tokens, W&B, 3 checkpoints kept).
+- `cluster/submit_chain.sh` (chained resumable jobs), resumable FineWeb download with stall watchdog, `gpu` partition limited to 4 CPUs.
+- `python -m depthlab budget`: parameters, FLOPs and optimal token counts (`depthlab/compute.py`).
+- `docs/USER_GUIDE.md`: notice of use.
+
+## Open scientific choices (need a decision before campaign runs)
+1. **Attention scale.** S1's "QᵀK/N" (width) vs S3's `1/head_dim`. Default `inv_head_dim`; see spec issue 4.
+2. Tokenizer and corpus for the LM study. The smoke test uses bytes on TinyStories-valid; the brief suggests a 32k vocabulary on SlimPajama.
+3. Embedding and readout weight decay (S1 is silent). Default 0.
+4. S2 audit still to do before the residual-network one-vs-two-layer control.
+
+## Next (in order)
+1. Fork mode: parent checkpoint → new run with recorded interventions and freeze masks. Weight-only early snapshots at steps 1, 2, 4, …, 128.
+2. Coordinate check (probe A) across widths and depths at init and early steps, plus updates split by role (adaptive part vs decay part).
+3. CUDA path: bf16 autocast, fused AdamW, SDPA kernel dispatch check, `benchmark` command.
+4. JVP nonlinearity probe (C), with finite-difference validation.
+5. `make_manifest`, `launch` (dry-run Slurm), `report`; RUNBOOK.md; DDP.
+
+## Commands (run from `research/`)
+```
+uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python torch==2.8.* numpy pytest
+.venv/bin/python -m pytest -q
+.venv/bin/python -m depthlab prepare --source <TinyStoriesV2-GPT4-valid.txt> --out data/tinystories_bytes --val-every 50
+.venv/bin/python -m depthlab report --config configs/smoke_cpu.json --set model.width=512 --set model.depth=8 --set model.ffn_dim=1408
+.venv/bin/python -m depthlab train --config configs/smoke_cpu.json --run-dir runs/smoke --stop-at-step 80
+.venv/bin/python -m depthlab train --run-dir runs/smoke --resume
+.venv/bin/python -m depthlab evaluate --run-dir runs/smoke
+.venv/bin/python -m depthlab probe --run-dir runs/smoke
+```
