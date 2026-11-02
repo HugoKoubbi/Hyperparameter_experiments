@@ -19,7 +19,7 @@ import torch
 from . import checkpoint as ckpt
 from .config import RunConfig, config_hash, from_dict, to_dict, validate
 from .data import TokenStream, fixed_windows, load_manifest
-from .model import Transformer, lm_loss
+from .model import build_model, lm_loss
 from .optim import build_optimizer, check_groups, lr_scale, set_lr
 from .parameterization import format_report, init_parameters, parameterization_report, scaling_for
 
@@ -28,7 +28,7 @@ def build(cfg: RunConfig, device: str):
     """Model and optimizer from the config. Consumes torch RNG only through the seeded init."""
     torch.manual_seed(cfg.train.seed)
     scaling = scaling_for(cfg)
-    model = Transformer(cfg.model, scaling)
+    model = build_model(cfg.model, scaling)
     init_parameters(model, scaling)
     model.to(device)
     return model, scaling, build_optimizer(model, scaling, cfg, device)

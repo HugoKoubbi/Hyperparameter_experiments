@@ -1,11 +1,13 @@
+import hashlib
+import json
 import math
 
 import pytest
 import torch
 
-from depthlab.config import from_dict, validate
+from depthlab.config import config_hash, from_dict, to_dict, validate
 from depthlab.optim import lr_scale, set_lr
-from depthlab.parameterization import role_of, scaling_for
+from depthlab.parameterization import parameterization_report, role_of, scaling_for
 from depthlab.train import build
 
 from conftest import make_cfg
@@ -59,8 +61,9 @@ def test_multipliers_match_table1(preset, alpha):
     assert s.rules["block_norm"].weight_decay == 0 and s.rules["final_norm"].weight_decay == 0
 
 
-def test_every_parameter_in_exactly_one_group():
-    model, _, opt = build(make_cfg(), "cpu")
+@pytest.mark.parametrize("extra", [{}, {"attn_gate": "headwise"}])
+def test_every_parameter_in_exactly_one_group(extra):
+    model, _, opt = build(make_cfg(model=extra), "cpu")
     grouped = [n for g in opt.param_groups for n in g["tensor_names"]]
     assert sorted(grouped) == sorted(n for n, _ in model.named_parameters())
     assert len(grouped) == len(set(grouped))
@@ -98,6 +101,21 @@ def test_initialization_statistics():
     assert torch.equal(sd["final_norm.weight"], torch.ones(512))
 
 
+@pytest.mark.parametrize("gate,rows", [("headwise", 8), ("tokenwise", 1)])
+def test_gate_weights_follow_the_hidden_matrix_rule(gate, rows):
+    cfg = wide_deep_cfg("completep", None)
+    cfg.model.attn_gate = gate
+    validate(cfg)
+    model, scaling, opt = build(cfg, "cpu")
+    w = model.state_dict()["blocks.0.attn.w_gate"]
+    assert w.shape == (rows, 512)
+    assert math.isclose(w.std().item(), 0.02 / math.sqrt(2), rel_tol=0.1 if rows == 1 else 0.05)
+    group = next(g for g in opt.param_groups if "blocks.0.attn.w_gate" in g["tensor_names"])
+    assert group["role"] == "hidden_matrix" and group["lr_mult"] == scaling.rules["hidden_matrix"].lr_mult
+    report = parameterization_report(model, cfg)
+    assert (report["attn_gate"], report["attn_gate_position"]) == (gate, "sdpa_output")
+
+
 def test_schedule_preserves_group_ratios():
     cfg = make_cfg()
     _, _, opt = build(cfg, "cpu")
@@ -119,6 +137,11 @@ def test_schedule_preserves_group_ratios():
     {"param": {"preset": "completep", "alpha": 0.5}},
     {"param": {"preset": "mup", "alpha": 0.5}},
     {"param": {"preset": "alpha_family"}},
+    {"model": {"loop_count": 0}},
+    {"model": {"loop_count": 1.5}},
+    {"model": {"attn_gate": "elementwise"}},
+    {"model": {"attn_gate": "headwise", "attn_gate_position": "value"}},
+    {"model": {"attn_gate_position": "dense_output"}},  # position without a gate
 ])
 def test_invalid_configs_fail(bad):
     with pytest.raises((ValueError, TypeError)):
@@ -135,3 +158,20 @@ def test_d_model_is_normalized_to_width():
 def test_d_model_and_width_conflict_is_rejected():
     with pytest.raises(ValueError, match="conflicts"):
         from_dict({"model": {"d_model": 128, "width": 256}, "train": {"train_tokens": 1024}})
+
+
+def test_plain_configs_keep_the_hash_and_report_saved_before_loops_and_gates():
+    """Checkpoints written before model.loop_count and model.attn_gate* existed must still pass the resume checks."""
+    cfg = make_cfg()
+    raw = to_dict(cfg)
+    for key in ("loop_count", "attn_gate", "attn_gate_position"):
+        del raw["model"][key]
+    saved = hashlib.sha256(json.dumps(raw, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    assert config_hash(cfg) == saved
+    assert config_hash(make_cfg(model={"loop_count": 2})) != saved
+    assert config_hash(make_cfg(model={"attn_gate": "headwise"})) != saved
+    hashes = {config_hash(make_cfg(model={"attn_gate": "headwise", "attn_gate_position": p}))
+              for p in ("sdpa_output", "dense_output")}
+    assert len(hashes) == 2
+    report = parameterization_report(build(cfg, "cpu")[0], cfg)
+    assert not {"loop_count", "attn_gate", "attn_gate_position"} & report.keys()

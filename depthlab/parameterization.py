@@ -25,7 +25,8 @@ ROLES = ("embedding", "block_norm", "hidden_matrix", "final_norm", "readout")
 _ROLE_PATTERNS = (
     (re.compile(r"embedding\.weight"), "embedding"),
     (re.compile(r"blocks\.\d+\.(attn_norm|mlp_norm)\.weight"), "block_norm"),
-    (re.compile(r"blocks\.\d+\.attn\.(w_qkv|w_out)"), "hidden_matrix"),
+    # w_gate (attention gate, n_heads or 1 rows) maps width to gate logits like q/k/v; see the spec.
+    (re.compile(r"blocks\.\d+\.attn\.(w_qkv|w_out|w_gate)"), "hidden_matrix"),
     (re.compile(r"blocks\.\d+\.mlp\.(w_gate_up|w_down)"), "hidden_matrix"),
     (re.compile(r"final_norm\.weight"), "final_norm"),
     (re.compile(r"readout\.weight"), "readout"),
@@ -73,7 +74,9 @@ def scaling_for(cfg: RunConfig) -> Scaling:
     p, o = cfg.param, cfg.optim
     preset = "sp_paper" if p.preset == "standard" else p.preset
     m_w = cfg.model.width / p.base_width
-    m_L = cfg.model.depth / p.base_depth
+    # Depth counts residual blocks applied per forward pass: a looped model applies its
+    # shared blocks loop_count times, and the branch multiplier must control that whole sum.
+    m_L = cfg.model.depth * cfg.model.loop_count / p.base_depth
 
     # sp_paper: Table 1 SP column. mup: Table 1 muP column, with no depth factor at all
     # (not alpha=0 plugged into the depth formula). The other presets: alpha column.
@@ -162,6 +165,10 @@ def parameterization_report(model: nn.Module, cfg: RunConfig) -> dict:
         n = p.numel()
         counts["total"] += n
         counts[role if role in ("embedding", "readout") else "backbone"] += n
+    # loop_count and the gate are reported only when used, so reports saved by earlier runs still match on resume.
+    m = cfg.model
+    loops = {"loop_count": m.loop_count} if m.loop_count > 1 else {}
+    gate = {"attn_gate": m.attn_gate, "attn_gate_position": m.attn_gate_position} if m.attn_gate != "none" else {}
     return {
         "preset": scaling.preset,
         "alpha": scaling.alpha,
@@ -169,6 +176,8 @@ def parameterization_report(model: nn.Module, cfg: RunConfig) -> dict:
         "base_depth": cfg.param.base_depth,
         "width": cfg.model.width,
         "depth": cfg.model.depth,
+        **loops,
+        **gate,
         "m_w": scaling.m_w,
         "m_L": scaling.m_L,
         "residual_multiplier": scaling.residual_multiplier,
@@ -185,8 +194,10 @@ def parameterization_report(model: nn.Module, cfg: RunConfig) -> dict:
 
 def format_report(report: dict) -> str:
     r = report
+    loops = f" x {r['loop_count']} loops" if "loop_count" in r else ""
+    gate = f" attn_gate={r['attn_gate']}@{r['attn_gate_position']}" if "attn_gate" in r else ""
     lines = [
-        f"preset={r['preset']} alpha={r['alpha']} width={r['width']} depth={r['depth']} "
+        f"preset={r['preset']} alpha={r['alpha']} width={r['width']} depth={r['depth']}{loops}{gate} "
         f"base=({r['base_width']}, {r['base_depth']}) m_w={r['m_w']:g} m_L={r['m_L']:g}",
         f"residual branch multiplier={r['residual_multiplier']:g}  readout multiplier={r['readout_multiplier']:g}  "
         f"attention scale={r['attn_scale']:g} ({r['attn_scale_rule']})",

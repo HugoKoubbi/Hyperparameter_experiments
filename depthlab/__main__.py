@@ -12,7 +12,7 @@ from . import checkpoint as ckpt
 from . import config as config_mod
 from .compute import compute_budget, format_budget
 from .data import prepare
-from .model import Transformer
+from .model import build_model
 from .parameterization import format_report, parameterization_report, scaling_for
 from .probe import format_probe, probe_report
 from .train import build, evaluate, train
@@ -66,7 +66,7 @@ def main(argv: list[str] | None = None) -> None:
     elif args.command == "report":
         cfg = config_mod.load(args.config, args.set)
         with torch.device("meta"):  # shapes and names only; no memory, no initialization
-            model = Transformer(cfg.model, scaling_for(cfg))
+            model = build_model(cfg.model, scaling_for(cfg))
         report = parameterization_report(model, cfg)
         print(json.dumps(report, indent=2) if args.json else format_report(report))
     elif args.command == "budget":

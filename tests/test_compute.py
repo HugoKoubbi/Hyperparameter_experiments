@@ -8,7 +8,9 @@ from depthlab.train import build
 from conftest import make_cfg
 
 
-@pytest.mark.parametrize("model", [{}, {"depth": 3, "ffn_dim": 96}, {"width": 128, "head_dim": 32, "vocab_size": 300}])
+@pytest.mark.parametrize("model", [{}, {"depth": 3, "ffn_dim": 96}, {"width": 128, "head_dim": 32, "vocab_size": 300},
+                                   {"depth": 2, "loop_count": 3}, {"attn_gate": "headwise"},
+                                   {"attn_gate": "tokenwise", "attn_gate_position": "dense_output", "loop_count": 2}])
 def test_parameter_count_matches_the_model(model):
     cfg = make_cfg(model=model)
     built, _, _ = build(cfg, "cpu")
@@ -26,6 +28,19 @@ def test_flops_follow_the_6n_rule_plus_attention():
     assert f["train_attention"] == 12 * m.depth * m.width * m.context_length
     assert flops_per_token(cfg, causal_discount=True)["train_attention"] == f["train_attention"] / 2
     assert compute_budget(cfg)["train_flops"] == f["train"] * cfg.train.train_tokens
+
+
+def test_looped_flops_count_every_applied_block():
+    looped = make_cfg(model={"depth": 2, "loop_count": 3})
+    assert flops_per_token(looped) == flops_per_token(make_cfg(model={"depth": 6}))
+    assert parameter_counts(looped) == parameter_counts(make_cfg(model={"depth": 2}))
+
+
+def test_gate_flops_count_one_matmul_per_applied_block():
+    m = make_cfg().model  # width 64, head_dim 16: 4 heads
+    plain = flops_per_token(make_cfg(model={"loop_count": 2}))["train_matmul"]
+    headwise = flops_per_token(make_cfg(model={"loop_count": 2, "attn_gate": "headwise"}))["train_matmul"]
+    assert headwise - plain == 6 * m.depth * 2 * m.n_heads * m.width
 
 
 def test_optimal_tokens_are_consistent():

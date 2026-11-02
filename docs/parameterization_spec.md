@@ -9,6 +9,7 @@ All rules are computed in one function, `depthlab/parameterization.py::scaling_f
 |---|---|---|---|
 | S1 | Dey et al., *Don't be lazy: CompleteP enables compute-efficient deep transformers* | arXiv:2505.01618**v4** (19 Jan 2026) | Sec. 3 + Table 1, footnotes 1–3, App. D.1–D.5 (Eqs. 19–45), Table 4 (partial) |
 | S2 | Yang et al., *Tensor Programs VI* | arXiv:2310.02244v5 | Not yet audited in this session (needed before the residual-branch control) |
+| S4 | Qiu et al., *Gated Attention for Large Language Models: Non-linearity, Sparsity, and Attention-Sink-Free* | arXiv:2505.06708 (version not pinned) | Gate definition and positions G1/G5 only; its scaling with width/depth is not discussed there |
 | S3 | EleutherAI/nanoGPT-mup, branch `completep` | commit `88458c3f063b5c3c573f87435dc91f680174f0da` (same as the brief; local clone at `~/Desktop/Code/CompleteP/nanoGPT-mup`) | `model.py` (`Block.forward`, `GPT.__init__`, `configure_optimizers`), `train.py` LR loop |
 
 ## Symbols
@@ -34,7 +35,7 @@ Column "SP / μP / α" gives the multiplier on the base value per preset. α pre
 | | LR | 1 | 1 | m_L^(α−1) | "Pre-LN LR" | `hidden_ln_params` depth_lr_scaling | `depth_lr` |
 | | Adam ε | ε | ε/m_w | ε/m_w · m_L^−α | "AdamW ϵ (Residual blocks)", Eq. 40 | `hidden_adam_eps` | `eps_block` |
 | | WD | 0 | 0 | 0 | — (brief: no decay on norms) | 0 | fixed 0 |
-| `hidden_matrix` (`w_qkv` [q\|k\|v rows], `w_out`, `w_gate_up` [gate\|up rows], `w_down`) | init std | σ | σ/√m_w | σ/√m_w | "Hidden Init. Var." | `init_std/sqrt(mup_width_multiplier)` | `rules["hidden_matrix"].init_std` |
+| `hidden_matrix` (`w_qkv` [q\|k\|v rows], `w_out`, `w_gate_up` [gate\|up rows], `w_down`, attention gate `w_gate` when `attn_gate` is set; issue 8) | init std | σ | σ/√m_w | σ/√m_w | "Hidden Init. Var." | `init_std/sqrt(mup_width_multiplier)` | `rules["hidden_matrix"].init_std` |
 | | LR | 1 | 1/m_w | m_w^−1 · m_L^(α−1) | "Hidden LR", Eq. 38 | `width_lr_scaling * depth_lr_scaling` | `depth_lr / w` |
 | | Adam ε | ε | ε/m_w | ε/m_w · m_L^−α | "AdamW ϵ (Residual blocks)", Eq. 40 | `hidden_adam_eps` | `eps_block` |
 | | WD | λ | λ·m_w | λ·m_w | "Hidden WD"; App. D.4 (no depth factor) | completep: `weight_decay / width_lr_scaling`; **μP: λ unscaled** | `o.weight_decay * w` |
@@ -60,6 +61,7 @@ The LR schedule is one scalar `s(tokens)` (warmup, then linear decay as in S1 Se
 5. **Final norm ε group.** S1 does not say; we follow S3 (embedding/readout ε).
 6. **μP is not α = 0.** Setting α = 0 in the depth formula would give hidden LR `m_L^−1`. `mup` instead has no depth factors at all (`depth_scaled = False`).
 7. **Base equivalence.** At `m_w = m_L = 1`, all five presets give identical rules, init, groups and logits (`test_base_model_equivalence_across_presets`).
+8. **Attention gate role: our choice.** S1 has no gate and S4 does not discuss width/depth scaling, so the role of `blocks.*.attn.w_gate` (`attn_gate_dim × width`) is not taken from either source. It is assigned `hidden_matrix`: it sits inside a residual branch (so it gets the depth LR factor and the block ε), and like q/k/v it maps the normed block input to logits, so σ/√m_w init keeps the gate pre-activations Θ(1) as width grows and the Adam LR 1/m_w is the μP rule for any weight whose fan-in scales with width. The `headwise` gate has n_heads = width/head_dim rows, so both of its dimensions scale with width, like a hidden matrix. The `tokenwise` gate has one row, which is a readout-like shape; μP would init such a weight at variance ∝ 1/fan_in², so the gate would start at exactly ½ in the wide limit. We keep the hidden-matrix init instead. The gate does not rescale an output (`forward_multiplier` 1). Under Muon the gate is orthogonalized with the other hidden matrices. A non-gated model keeps its exact parameters, init RNG stream, config hash and report (`test_plain_configs_keep_the_hash_and_report_saved_before_loops_and_gates`).
 
 ## Not yet specified
 

@@ -59,6 +59,28 @@ most transformer implementations:
 both to different values; configuration validation rejects that as ambiguous. Internally,
 `d_model` is normalized to `width` because the model implementation uses the latter name.
 
+## Gated attention
+
+`model.attn_gate` multiplies the attention branch by a sigmoid gate computed from the block input
+(Qiu et al. 2025, arXiv:2505.06708):
+
+```json
+"model": {
+  "attn_gate": "headwise",
+  "attn_gate_position": "sdpa_output"
+}
+```
+
+- `attn_gate`: `none` (default), `headwise` (one gate per token and head, `n_heads × d_model` weights
+  per block) or `tokenwise` (one gate per token, shared by all heads, `1 × d_model` weights per block).
+- `attn_gate_position`: `sdpa_output` (default; gates each head's output before the output projection,
+  the paper's G1) or `dense_output` (gates the output projection, G5; `headwise` then gates blocks of
+  `head_dim` channels). It is an error to set it without a gate.
+
+The gate works with `loop_count`: the gate weights are shared across loops like the rest of the block. Its
+weights follow the hidden-matrix scaling rules (see `parameterization_spec.md`, issue 8). Probes record
+`blockN.attn.gate_score` (the sigmoid values). Configs without these keys keep their hash, so older runs still resume.
+
 ## Scaling
 
 Use `"preset": "standard"` for ordinary transformer scaling, `"mup"` for width scaling,

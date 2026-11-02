@@ -22,6 +22,8 @@ DEVICES = ("cpu", "cuda", "mps")
 PRECISIONS = ("fp32", "bf16_autocast")
 DECAYS = ("linear", "constant")
 ADAMW_IMPLS = ("auto", "standard", "foreach", "fused")
+ATTN_GATES = ("none", "headwise", "tokenwise")
+ATTN_GATE_POSITIONS = ("sdpa_output", "dense_output")
 
 
 @dataclass
@@ -31,6 +33,7 @@ class ModelConfig:
     d_model: int | None = None  # public name for the transformer hidden dimension
     width: int = 256  # legacy alias; normalized from d_model by validate()
     depth: int = 2  # number of attention+MLP blocks; two residual additions per block
+    loop_count: int = 1  # > 1: the depth blocks are applied loop_count times with shared weights
     head_dim: int = 64
     ffn_dim: int = 704  # SwiGLU inner width
     norm: str = "rmsnorm"
@@ -40,12 +43,21 @@ class ModelConfig:
     rope_theta: float = 10000.0
     attn_scale: str = "inv_head_dim"
     attn_backend: str = "sdpa"
+    # Sigmoid gate on the attention branch (Qiu et al. 2025): one scalar per (token, head) or per token,
+    # applied to the SDPA output before w_out (their G1) or to the w_out output (their G5).
+    attn_gate: str = "none"
+    attn_gate_position: str = "sdpa_output"
     tie_embeddings: bool = False
     bias: bool = False
 
     @property
     def n_heads(self) -> int:
         return self.width // self.head_dim
+
+    @property
+    def attn_gate_dim(self) -> int:
+        """Rows of each block's gate projection: gate scalars per token."""
+        return {"none": 0, "headwise": self.n_heads, "tokenwise": 1}[self.attn_gate]
 
 
 @dataclass
@@ -187,8 +199,21 @@ def load(path: str | Path, overrides: list[str] = ()) -> RunConfig:
     return cfg
 
 
+# Keys added after runs were launched, with the value those runs implicitly used. At that value
+# the key is left out of the hash, so checkpoints written before it existed still resume.
+_LATER_KEYS = {
+    ("model", "loop_count"): 1,
+    ("model", "attn_gate"): "none",
+    ("model", "attn_gate_position"): "sdpa_output",
+}
+
+
 def config_hash(cfg: RunConfig) -> str:
-    canonical = json.dumps(to_dict(cfg), sort_keys=True, separators=(",", ":"))
+    raw = to_dict(cfg)
+    for (section, key), implicit in _LATER_KEYS.items():
+        if raw[section][key] == implicit:
+            del raw[section][key]
+    canonical = json.dumps(raw, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 
@@ -209,6 +234,7 @@ def validate(cfg: RunConfig) -> None:
     need(m.width % m.head_dim == 0, f"width {m.width} not divisible by head_dim {m.head_dim}")
     need(m.head_dim % 2 == 0, "RoPE needs an even head_dim")
     need(m.depth >= 1 and m.ffn_dim >= 1 and m.context_length >= 1, "depth/ffn_dim/context_length must be positive")
+    need(isinstance(m.loop_count, int) and m.loop_count >= 1, "loop_count must be a positive integer")
     need(m.norm == "rmsnorm", f"norm={m.norm!r} is not implemented")
     need(m.activation == "swiglu", f"activation={m.activation!r} is not implemented")
     need(m.position == "rope", f"position={m.position!r} is not implemented")
@@ -216,6 +242,10 @@ def validate(cfg: RunConfig) -> None:
     need(not m.bias, "biases are not implemented (hidden-bias role is unused)")
     need(m.attn_scale in ATTN_SCALES, f"attn_scale must be one of {ATTN_SCALES}")
     need(m.attn_backend in ATTN_BACKENDS, f"attn_backend must be one of {ATTN_BACKENDS}")
+    need(m.attn_gate in ATTN_GATES, f"attn_gate must be one of {ATTN_GATES}")
+    need(m.attn_gate_position in ATTN_GATE_POSITIONS, f"attn_gate_position must be one of {ATTN_GATE_POSITIONS}")
+    need(m.attn_gate != "none" or m.attn_gate_position == "sdpa_output",
+         "attn_gate_position has no effect without attn_gate; leave it unset")
     need(m.vocab_size <= 2**32, "vocab too large")
 
     need(p.preset in PRESETS, f"preset must be one of {PRESETS}")

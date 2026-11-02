@@ -26,6 +26,12 @@ Brief: `../CLAUDE_CODE_JEAN_ZAY.md`. Package: `depthlab/`. Spec: `docs/parameter
 - `python -m depthlab budget`: parameters, FLOPs and optimal token counts (`depthlab/compute.py`).
 - `docs/USER_GUIDE.md`: notice of use.
 
+## Done (2026-11-02): looped depth and gated attention, CPU-tested
+- `model.loop_count`: the `depth` blocks run `loop_count` times with shared weights; `m_L`, FLOPs and probe depths count applied blocks. Config `configs/fineweb_2b_looped_completep.json` (512 × 4 blocks × 4 loops).
+- `model.attn_gate` (`headwise` | `tokenwise`) and `model.attn_gate_position` (`sdpa_output` | `dense_output`): sigmoid attention gate after Qiu et al. 2025 (S4). Gate weights get the `hidden_matrix` role (spec, issue 8). Works with looping. Config `configs/fineweb_2b_gated_completep.json` (headwise, SDPA output).
+- Configs without the new keys keep their hash and parameterization report, so earlier runs still resume. Checked against the previous commit: identical init, logits, hash and report.
+- `pytest`: **64 passed**. CPU smoke of the gated config (shrunk to 128 × 4): stop at step 20, resume, and probe all work.
+
 ## Open scientific choices (need a decision before campaign runs)
 1. **Attention scale.** S1's "QᵀK/N" (width) vs S3's `1/head_dim`. Default `inv_head_dim`; see spec issue 4.
 2. Tokenizer and corpus for the LM study. The smoke test uses bytes on TinyStories-valid; the brief suggests a 32k vocabulary on SlimPajama.

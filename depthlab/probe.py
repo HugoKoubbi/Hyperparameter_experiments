@@ -18,7 +18,7 @@ import torch
 from . import checkpoint as ckpt
 from .config import RunConfig, from_dict, validate
 from .data import fixed_windows
-from .model import Transformer
+from .model import Transformer, build_model
 from .parameterization import role_of, scaling_for
 
 FLOOR = 1e-12
@@ -29,7 +29,7 @@ def _rms(t: torch.Tensor) -> float:
 
 
 def _model(cfg: RunConfig, state: dict) -> Transformer:
-    model = Transformer(cfg.model, scaling_for(cfg))
+    model = build_model(cfg.model, scaling_for(cfg))
     model.load_state_dict(state, strict=True)
     return model.eval()
 
@@ -57,12 +57,16 @@ def probe_report(run_dir: Path, target: Path | None = None, reference: str = "in
     _model(cfg, tgt["model"])(x, trace_t)
 
     depth = cfg.model.depth
+    applied = depth * cfg.model.loop_count  # relative depth is the position in the unrolled stack
     activations = []
     for key in trace0:
-        match = re.match(r"block(\d+)\.", key)
-        block = int(match.group(1)) if match else None
-        rel_depth = None if block is None else (block / (depth - 1) if depth > 1 else 0.0)
-        activations.append({"name": key, "block": block, "relative_depth": rel_depth, **_drift(trace0[key], trace_t[key])})
+        match = re.match(r"(?:loop(\d+)\.)?block(\d+)\.", key)
+        loop = int(match.group(1)) if match and match.group(1) else None
+        block = int(match.group(2)) if match else None
+        position = None if block is None else (loop or 0) * depth + block
+        rel_depth = None if position is None else (position / (applied - 1) if applied > 1 else 0.0)
+        activations.append({"name": key, "loop": loop, "block": block, "relative_depth": rel_depth,
+                            **_drift(trace0[key], trace_t[key])})
 
     parameters = [
         {"name": name, "role": role_of(name), **_drift(ref["model"][name], tgt["model"][name])}
