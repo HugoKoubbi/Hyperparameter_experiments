@@ -63,7 +63,7 @@ of keys and defaults is the dataclasses in `depthlab/config.py`.
 
 | Section | Keys (default) |
 |---|---|
-| `model` | `vocab_size`, `context_length`, `d_model` (alias `width`), `depth`, `loop_count` (default 1; `> 1` runs the `depth` blocks that many times with shared weights, and depth scaling uses `depth * loop_count`), `head_dim`, `ffn_dim`, `attn_scale` (`inv_head_dim` \| `inv_sqrt_head_dim` \| `inv_width`), `attn_backend` (`sdpa` \| `reference`), `attn_gate` (`none` \| `headwise` \| `tokenwise`; sigmoid gate on attention, see `docs/configuration.md`), `attn_gate_position` (`sdpa_output` \| `dense_output`; only with a gate), `rope_theta`, `norm_eps` |
+| `model` | `vocab_size`, `context_length`, `d_model` (alias `width`), `depth`, `loop_count` (default 1; `> 1` runs the `depth` blocks that many times with shared weights, and depth scaling uses `depth * loop_count`), `head_dim`, `ffn_dim`, `attn_scale` (`inv_head_dim` \| `inv_sqrt_head_dim` \| `inv_width`), `attn_backend` (`sdpa` \| `reference`), `attn_gate` (`none` \| `headwise` \| `tokenwise`; sigmoid gate on attention, see `docs/configuration.md`), `attn_gate_position` (`sdpa_output` \| `dense_output` \| `query` \| `key` \| `value`; only with a gate), `rope_theta`, `norm_eps` |
 | `param` | `preset` (`standard`, `sp_paper`, `mup`, `depth_mup_adamw`, `completep`, `alpha_family`), `alpha` (only `alpha_family`), `base_width`, `base_depth`, `init_std` |
 | `optim` | `name` (`adamw` \| `muon`), `lr`, `beta1`, `beta2`, `eps`, `weight_decay`, `embedding_weight_decay`, `readout_weight_decay`, `grad_clip`, `warmup_tokens`, `decay` (`linear` \| `constant`), `min_lr_ratio`, `impl`, `muon_lr`, `muon_momentum`, `muon_weight_decay` |
 | `data` | `manifest`, `microbatch_sequences`, `accumulation_steps`, `data_seed`, `val_sequences`, `probe_sequences`, `probe_length` |
@@ -334,6 +334,20 @@ CPU-only job: `CLUSTER_PARTITION=debug CLUSTER_GRES= CLUSTER_DEVICE=cpu CLUSTER_
 Hyper-parameters are not passed at submission: they live in the config. To launch a variant, create a new config
 file (section 3.2) or edit a copy; the submission scripts do not accept `--set`.
 
+Learning-rate sweep (one config and one chain per base config × LR; run on the cluster from the project root):
+
+```bash
+export CLUSTER_CPUS=4 SBATCH_EXCLUDE='clust[3-12]' CLUSTER_TIME=2-00:00:00
+.venv/bin/python cluster/submit_lr_sweep.py --name gate_lr \
+  --configs configs/fineweb_2b_completep.json configs/fineweb_2b_gated_completep.json \
+  --lrs 1e-4 3e-4 1e-3 3e-3 --tokens 200000000           # dry run: writes + validates configs/sweeps/gate_lr/*.json
+# same command + --submit [--jobs N]                       # queues runs/sweeps/gate_lr/<config>_lr<lr>
+```
+
+`--tokens` shortens each run to whole optimizer steps and keeps the base warmup fraction, so every run has a full
+schedule. `--set section.key=value` applies to all runs (e.g. `--set train.eval_interval_steps=50` for denser
+`attn_sink` curves). Existing run directories are skipped, so rerunning the command with more LRs only adds runs.
+
 ### 6.5 Monitoring
 
 ```bash
@@ -346,7 +360,8 @@ scancel <jobid> [<jobid> ...]                    # cancel (all jobs of a chain)
 ```
 
 W&B shows `loss`, `val_loss`, `grad_norm`, `lr_scale`, `data_passes` and `elapsed_s` (use the latter to extrapolate
-the total duration). GPU usage page: https://www.ceremade.dauphine.fr/affichage/cluster/cluster_gpu.html.
+the total duration), plus `attn_sink` and `attn_sink/<block>` at each eval (see `docs/configuration.md`, "Attention
+sinks"). The job log prints one `step … val_loss … attn_sink …` line per eval. GPU usage page: https://www.ceremade.dauphine.fr/affichage/cluster/cluster_gpu.html.
 
 ### 6.6 Getting results back
 

@@ -32,6 +32,12 @@ Brief: `../CLAUDE_CODE_JEAN_ZAY.md`. Package: `depthlab/`. Spec: `docs/parameter
 - Configs without the new keys keep their hash and parameterization report, so earlier runs still resume. Checked against the previous commit: identical init, logits, hash and report.
 - `pytest`: **64 passed**. CPU smoke of the gated config (shrunk to 128 × 4): stop at step 20, resume, and probe all work.
 
+## Done (2026-11-02, later): gate positions, attention sinks, LR sweep script, CPU-tested
+- `attn_gate_position` also takes `query` / `key` / `value` (the gate scales that projection per head).
+- Attention sinks: each eval logs `attn_sink` (+ per block) on the probe windows, prints it in the job log, and `probe` tabulates it. Non-gated forward unchanged (checked against the previous commit).
+- `cluster/submit_lr_sweep.py`: one config + chain per (base config, LR); dry run by default. Tested locally with a stub `sbatch`, not yet on the cluster.
+- `pytest`: **83 passed**.
+
 ## Open scientific choices (need a decision before campaign runs)
 1. **Attention scale.** S1's "QᵀK/N" (width) vs S3's `1/head_dim`. Default `inv_head_dim`; see spec issue 4.
 2. Tokenizer and corpus for the LM study. The smoke test uses bytes on TinyStories-valid; the brief suggests a 32k vocabulary on SlimPajama.

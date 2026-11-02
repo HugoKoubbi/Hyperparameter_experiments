@@ -23,7 +23,7 @@ PRECISIONS = ("fp32", "bf16_autocast")
 DECAYS = ("linear", "constant")
 ADAMW_IMPLS = ("auto", "standard", "foreach", "fused")
 ATTN_GATES = ("none", "headwise", "tokenwise")
-ATTN_GATE_POSITIONS = ("sdpa_output", "dense_output")
+ATTN_GATE_POSITIONS = ("sdpa_output", "dense_output", "query", "key", "value")
 
 
 @dataclass
@@ -44,7 +44,8 @@ class ModelConfig:
     attn_scale: str = "inv_head_dim"
     attn_backend: str = "sdpa"
     # Sigmoid gate on the attention branch (Qiu et al. 2025): one scalar per (token, head) or per token,
-    # applied to the SDPA output before w_out (their G1) or to the w_out output (their G5).
+    # applied to the SDPA output before w_out (their G1), to the w_out output (their G5), or to the
+    # query, key or value projection.
     attn_gate: str = "none"
     attn_gate_position: str = "sdpa_output"
     tie_embeddings: bool = False

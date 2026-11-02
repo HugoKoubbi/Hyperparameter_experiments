@@ -62,6 +62,19 @@ def causal_attention(q, k, v, scale: float, backend: str) -> torch.Tensor:
     return scores.softmax(dim=-1) @ v
 
 
+def first_token_attention(q: torch.Tensor, k: torch.Tensor, scale: float) -> torch.Tensor:
+    """Attention-sink statistic per head: mean attention probability that queries t >= 1 put on position 0.
+
+    Materializes the (B, H, T, T) probabilities in fp32, so it runs only when a trace is requested.
+    Query 0 is left out because it can only attend to itself.
+    """
+    T = q.shape[-2]
+    scores = (q.float() @ k.float().transpose(-2, -1)) * scale
+    future = torch.ones(T, T, dtype=torch.bool, device=q.device).triu(1)
+    probs = scores.masked_fill(future, float("-inf")).softmax(dim=-1)
+    return probs[..., 1:, 0].mean(dim=(0, 2))  # (H,)
+
+
 class Attention(nn.Module):
     def __init__(self, cfg: ModelConfig, scale: float):
         super().__init__()
@@ -78,8 +91,15 @@ class Attention(nn.Module):
         _record(trace, f"{prefix}.k", k)
         _record(trace, f"{prefix}.v", v)
         q, k, v = (t.view(B, T, self.n_heads, self.head_dim).transpose(1, 2) for t in (q, k, v))
-        y = causal_attention(self.rotary(q), self.rotary(k), v, self.scale, self.backend)
+        return self.attend(q, k, v, trace, prefix)
+
+    def attend(self, q, k, v, trace: dict | None, prefix: str) -> torch.Tensor:
+        """RoPE + causal attention on (B, H, T, D) projections; records the output and the sink statistic."""
+        q, k = self.rotary(q), self.rotary(k)
+        y = causal_attention(q, k, v, self.scale, self.backend)
         _record(trace, f"{prefix}.attn_out", y)
+        if trace is not None:
+            _record(trace, f"{prefix}.attn_sink", first_token_attention(q, k, self.scale))
         return y
 
     def forward(self, x: torch.Tensor, trace: dict | None, prefix: str) -> torch.Tensor:
@@ -93,7 +113,8 @@ class GatedAttention(Attention):
     The gate sigmoid(x w_gate^T) holds one scalar per (token, head) (`headwise`) or per token
     (`tokenwise`). At `sdpa_output` (their G1) it scales each head's output before w_out. At
     `dense_output` (their G5) it scales the w_out output; there `headwise` gates n_heads contiguous
-    blocks of head_dim channels, which are not heads any more since w_out mixes them.
+    blocks of head_dim channels, which are not heads any more since w_out mixes them. At `query`,
+    `key` or `value` it scales that projection, per head, before attention.
     """
 
     def __init__(self, cfg: ModelConfig, scale: float):
@@ -101,8 +122,30 @@ class GatedAttention(Attention):
         self.position = cfg.attn_gate_position
         self.w_gate = nn.Parameter(torch.empty(cfg.attn_gate_dim, cfg.width))
 
+    def heads(self, x: torch.Tensor, trace: dict | None, prefix: str) -> torch.Tensor:
+        if self.position not in ("query", "key", "value"):
+            return super().heads(x, trace, prefix)
+        B, T, W = x.shape
+        q, k, v = F.linear(x, self.w_qkv).split(W, dim=-1)
+        _record(trace, f"{prefix}.q", q)
+        _record(trace, f"{prefix}.k", k)
+        _record(trace, f"{prefix}.v", v)
+        q, k, v = (t.view(B, T, self.n_heads, self.head_dim) for t in (q, k, v))  # (B, T, H, D)
+        gate = torch.sigmoid(F.linear(x, self.w_gate))  # (B, T, n_heads) or (B, T, 1)
+        _record(trace, f"{prefix}.gate_score", gate)
+        if self.position == "query":
+            q = q * gate.unsqueeze(-1)
+        elif self.position == "key":
+            k = k * gate.unsqueeze(-1)
+        else:
+            v = v * gate.unsqueeze(-1)
+        q, k, v = (t.transpose(1, 2) for t in (q, k, v))
+        return self.attend(q, k, v, trace, prefix)
+
     def forward(self, x: torch.Tensor, trace: dict | None, prefix: str) -> torch.Tensor:
         B, T, W = x.shape
+        if self.position in ("query", "key", "value"):
+            return super().forward(x, trace, prefix)  # heads() already applied the gate
         if self.position == "sdpa_output":
             y = self.heads(x, trace, prefix).transpose(1, 2)  # (B, T, H, D)
         else:

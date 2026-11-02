@@ -22,6 +22,7 @@ from .data import TokenStream, fixed_windows, load_manifest
 from .model import build_model, lm_loss
 from .optim import build_optimizer, check_groups, lr_scale, set_lr
 from .parameterization import format_report, init_parameters, parameterization_report, scaling_for
+from .probe import attention_sinks
 
 
 def build(cfg: RunConfig, device: str):
@@ -42,7 +43,8 @@ def precision_context(cfg: RunConfig):
 
 @torch.no_grad()
 def evaluate(model: torch.nn.Module, cfg: RunConfig) -> dict:
-    """Token-averaged cross-entropy on the fixed validation windows; uses no RNG and no cursor."""
+    """Token-averaged cross-entropy on the fixed validation windows, plus attention sinks on the
+    fixed probe windows; uses no RNG and no cursor."""
     device = cfg.train.device
     x, y, _ = fixed_windows(cfg.data.manifest, "val", cfg.data.val_sequences, cfg.model.context_length)
     was_training = model.training
@@ -53,8 +55,10 @@ def evaluate(model: torch.nn.Module, cfg: RunConfig) -> dict:
         with precision_context(cfg):
             total += lm_loss(model(xb), yb, reduction="sum").item()
         count += yb.numel()
+    with precision_context(cfg):
+        sinks = attention_sinks(model, cfg)
     model.train(was_training)
-    return {"val_loss": total / count, "val_tokens": count}
+    return {"val_loss": total / count, "val_tokens": count, **sinks}
 
 
 class _StopRequest:
@@ -226,6 +230,8 @@ def train(cfg: RunConfig | None, run_dir: Path, resume: bool = False, overrides:
                 eval_record = {"event": "eval", "step": step, "tokens": tokens, **evaluate(model, cfg)}
                 _append(metrics, eval_record)
                 _wandb_log(wandb_run, eval_record)
+                print(f"step {step}/{total_steps}  tokens {tokens:,}  val_loss {eval_record['val_loss']:.4f}  "
+                      f"attn_sink {eval_record['attn_sink']:.3f}", flush=True)  # one line per eval in the job log
 
             stopping = stop.signal is not None or step == stop_at_step
             if step % t.checkpoint_interval_steps == 0 or step == total_steps or stopping:
