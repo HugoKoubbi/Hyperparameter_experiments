@@ -63,7 +63,7 @@ of keys and defaults is the dataclasses in `depthlab/config.py`.
 
 | Section | Keys (default) |
 |---|---|
-| `model` | `vocab_size`, `context_length`, `d_model` (alias `width`), `depth`, `head_dim`, `ffn_dim`, `attn_scale` (`inv_head_dim` \| `inv_sqrt_head_dim` \| `inv_width`), `attn_backend` (`sdpa` \| `reference`), `rope_theta`, `norm_eps` |
+| `model` | `vocab_size`, `context_length`, `d_model` (alias `width`), `depth`, `loop_count` (default 1; `> 1` runs the `depth` blocks that many times with shared weights, and depth scaling uses `depth * loop_count`), `head_dim`, `ffn_dim`, `attn_scale` (`inv_head_dim` \| `inv_sqrt_head_dim` \| `inv_width`), `attn_backend` (`sdpa` \| `reference`), `attn_gate` (`none` \| `headwise` \| `tokenwise`; sigmoid gate on attention, see `docs/configuration.md`), `attn_gate_position` (`sdpa_output` \| `dense_output`; only with a gate), `rope_theta`, `norm_eps` |
 | `param` | `preset` (`standard`, `sp_paper`, `mup`, `depth_mup_adamw`, `completep`, `alpha_family`), `alpha` (only `alpha_family`), `base_width`, `base_depth`, `init_std` |
 | `optim` | `name` (`adamw` \| `muon`), `lr`, `beta1`, `beta2`, `eps`, `weight_decay`, `embedding_weight_decay`, `readout_weight_decay`, `grad_clip`, `warmup_tokens`, `decay` (`linear` \| `constant`), `min_lr_ratio`, `impl`, `muon_lr`, `muon_momentum`, `muon_weight_decay` |
 | `data` | `manifest`, `microbatch_sequences`, `accumulation_steps`, `data_seed`, `val_sequences`, `probe_sequences`, `probe_length` |
@@ -86,7 +86,8 @@ Constraints enforced by `validate()` (a violation stops the run before it starts
 1. Copy the closest existing config (`configs/fineweb_2b_completep.json` is the reference for
    a cluster run, `configs/smoke_cpu.json` for CPU tests).
 2. Edit the values. To compare presets, change **only** `param.preset` and the logging name, so
-   the runs differ in one thing (as `fineweb_2b_standard.json` / `fineweb_2b_completep.json` do).
+   the runs differ in one thing (as `fineweb_2b_standard.json` / `fineweb_2b_completep.json` do;
+   `fineweb_2b_gated_completep.json` and `fineweb_2b_looped_completep.json` do the same for the attention gate and looping).
 3. Pick `train_tokens` as `N_steps × global_batch_tokens`. Use `budget` (section 5) to see the
    parameters, FLOPs and how the token count compares to Chinchilla-style optima.
 4. Print the resolved scaling table and check it by eye (multipliers, init std, per-role LR):
@@ -161,7 +162,9 @@ General rules, learned from how the code is built:
 
 1. Add the name to the `need(o.name in (...))` check in `validate()` and any new hyper-parameters to
    `OptimConfig`. Any new config key changes the config hash, so checkpoints written before the change
-   can no longer be resumed (`--resume` refuses on a hash mismatch): add keys between runs, never during one.
+   can no longer be resumed (`--resume` refuses on a hash mismatch), unless you register the key in
+   `_LATER_KEYS` (`config.py`) with the value older runs implicitly used, as `loop_count` and `attn_gate` are.
+   Likewise, add a new field to the parameterization report only when it differs from that value.
 2. Build it in `build_optimizer()` (`optim.py`). `_role_groups` gives one parameter group per role,
    already carrying `lr_mult`, `eps` and `weight_decay` from the preset.
 3. Make `set_lr()` update your groups each step (it handles `muon` groups specially).

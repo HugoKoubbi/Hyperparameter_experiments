@@ -103,3 +103,24 @@ def test_probe_report_runs_offline(tiny_cfg, tmp_path):
     assert {"block0.attn.q", "block1.mlp.gate", "block1.mlp_branch_scaled", "logits"} <= names
     emb = next(p for p in report["parameters"] if p["name"] == "embedding.weight")
     assert emb["drift_rms"] > 0
+
+
+def test_probe_places_looped_blocks_in_the_unrolled_stack(tiny_manifest, tmp_path):
+    train(make_cfg(tiny_manifest, model={"depth": 2, "loop_count": 2}), tmp_path / "run")
+    acts = {a["name"]: a for a in probe_report(tmp_path / "run")["activations"]}
+    assert acts["loop0.block0.resid_in"]["relative_depth"] == 0.0
+    assert acts["loop1.block0.resid_in"]["relative_depth"] == 2 / 3
+    assert acts["loop1.block1.resid_in"]["relative_depth"] == 1.0
+    assert (acts["loop1.block0.attn.q"]["loop"], acts["loop1.block0.attn.q"]["block"]) == (1, 0)
+
+
+def test_gated_run_resumes_and_probes_its_gates(tiny_manifest, tmp_path):
+    cfg = make_cfg(tiny_manifest, model={"attn_gate": "headwise"})
+    full = train(copy.deepcopy(cfg), tmp_path / "a")
+    train(copy.deepcopy(cfg), tmp_path / "b", stop_at_step=5)
+    resumed = train(None, tmp_path / "b", resume=True)  # the saved gate keys reproduce hash and report
+    assert resumed["step"] == full["step"]
+    assert_same_weights(final_weights(tmp_path / "a"), final_weights(tmp_path / "b"))
+    acts = {a["name"]: a for a in probe_report(tmp_path / "b")["activations"]}
+    assert {"block0.attn.gate_score", "block1.attn.attn_out_gated"} <= acts.keys()
+    assert acts["block1.attn.gate_score"]["drift_rms"] > 0

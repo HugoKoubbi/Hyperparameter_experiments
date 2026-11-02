@@ -7,6 +7,10 @@ Everything is closed-form (no model is built). Conventions:
   and costs nothing; the readout is a matmul and does.
 * Attention scores (QK^T and AV) add 12 * depth * width * context FLOPs per token for training
   (PaLM convention, full context, no causal discount; pass `causal_discount=True` to halve it).
+* A looped model (loop_count > 1) has the parameters of `depth` blocks but applies
+  depth * loop_count of them, so block FLOPs scale with the applied count, not the parameters.
+* An attention gate adds a (attn_gate_dim x width) matmul per block; the sigmoid and the
+  gating product are elementwise.
 * RMSNorm, RoPE, SiLU and softmax are elementwise and ignored (<1% at the sizes used here).
 
 Token budgets are "optimal" under different scaling-law assumptions; they disagree, so all are
@@ -23,10 +27,10 @@ HOFFMANN = {"E": 1.69, "A": 406.4, "B": 410.7, "alpha": 0.34, "beta": 0.28}
 
 
 def parameter_counts(cfg: RunConfig) -> dict:
-    """Exact parameter counts of the `Transformer` in model.py (untied readout, no biases)."""
+    """Exact parameter counts of the `Transformer` in model.py (untied readout, no biases; loops share blocks)."""
     m = cfg.model
-    W, F, L, V = m.width, m.ffn_dim, m.depth, m.vocab_size
-    per_block = 4 * W * W + 3 * W * F + 2 * W  # w_qkv + w_out + w_gate_up + w_down + two norms
+    W, F, L, V, G = m.width, m.ffn_dim, m.depth, m.vocab_size, m.attn_gate_dim
+    per_block = 4 * W * W + G * W + 3 * W * F + 2 * W  # w_qkv + w_out + w_gate + w_gate_up + w_down + two norms
     non_embedding = L * per_block + W  # blocks + final norm
     return {
         "embedding": V * W,
@@ -40,8 +44,9 @@ def parameter_counts(cfg: RunConfig) -> dict:
 def flops_per_token(cfg: RunConfig, causal_discount: bool = False) -> dict:
     """Training and forward FLOPs per token (context length = cfg.model.context_length)."""
     m = cfg.model
-    W, F, L, V, T = m.width, m.ffn_dim, m.depth, m.vocab_size, m.context_length
-    matmul_params = L * (4 * W * W + 3 * W * F) + V * W
+    W, F, V, T, G = m.width, m.ffn_dim, m.vocab_size, m.context_length, m.attn_gate_dim
+    L = m.depth * m.loop_count  # blocks applied per token
+    matmul_params = L * (4 * W * W + G * W + 3 * W * F) + V * W  # matmul weights applied per token
     attention = 12 * L * W * T * (0.5 if causal_discount else 1.0)
     return {
         "matmul_params": matmul_params,

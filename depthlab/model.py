@@ -70,7 +70,8 @@ class Attention(nn.Module):
         self.w_out = nn.Parameter(torch.empty(cfg.width, cfg.width))
         self.rotary = Rotary(cfg.head_dim, cfg.context_length, cfg.rope_theta)
 
-    def forward(self, x: torch.Tensor, trace: dict | None, prefix: str) -> torch.Tensor:
+    def heads(self, x: torch.Tensor, trace: dict | None, prefix: str) -> torch.Tensor:
+        """Per-head attention output, shape (B, H, T, D)."""
         B, T, W = x.shape
         q, k, v = F.linear(x, self.w_qkv).split(W, dim=-1)
         _record(trace, f"{prefix}.q", q)
@@ -78,7 +79,43 @@ class Attention(nn.Module):
         _record(trace, f"{prefix}.v", v)
         q, k, v = (t.view(B, T, self.n_heads, self.head_dim).transpose(1, 2) for t in (q, k, v))
         y = causal_attention(self.rotary(q), self.rotary(k), v, self.scale, self.backend)
-        return F.linear(y.transpose(1, 2).reshape(B, T, W), self.w_out)
+        _record(trace, f"{prefix}.attn_out", y)
+        return y
+
+    def forward(self, x: torch.Tensor, trace: dict | None, prefix: str) -> torch.Tensor:
+        B, T, W = x.shape
+        return F.linear(self.heads(x, trace, prefix).transpose(1, 2).reshape(B, T, W), self.w_out)
+
+
+class GatedAttention(Attention):
+    """Attention times a sigmoid gate computed from the block input (Qiu et al. 2025, arXiv:2505.06708).
+
+    The gate sigmoid(x w_gate^T) holds one scalar per (token, head) (`headwise`) or per token
+    (`tokenwise`). At `sdpa_output` (their G1) it scales each head's output before w_out. At
+    `dense_output` (their G5) it scales the w_out output; there `headwise` gates n_heads contiguous
+    blocks of head_dim channels, which are not heads any more since w_out mixes them.
+    """
+
+    def __init__(self, cfg: ModelConfig, scale: float):
+        super().__init__(cfg, scale)
+        self.position = cfg.attn_gate_position
+        self.w_gate = nn.Parameter(torch.empty(cfg.attn_gate_dim, cfg.width))
+
+    def forward(self, x: torch.Tensor, trace: dict | None, prefix: str) -> torch.Tensor:
+        B, T, W = x.shape
+        if self.position == "sdpa_output":
+            y = self.heads(x, trace, prefix).transpose(1, 2)  # (B, T, H, D)
+        else:
+            y = super().forward(x, trace, prefix)
+            _record(trace, f"{prefix}.dense_out", y)
+            y = y.view(B, T, self.n_heads, self.head_dim)
+        gate = torch.sigmoid(F.linear(x, self.w_gate))  # (B, T, n_heads) or (B, T, 1)
+        _record(trace, f"{prefix}.gate_score", gate)
+        y = (y * gate.unsqueeze(-1)).reshape(B, T, W)
+        if self.position == "dense_output":
+            return y
+        _record(trace, f"{prefix}.attn_out_gated", y)
+        return F.linear(y, self.w_out)
 
 
 class SwiGLU(nn.Module):
@@ -101,7 +138,7 @@ class Block(nn.Module):
         super().__init__()
         self.branch_multiplier = scaling.residual_multiplier
         self.attn_norm = RMSNorm(cfg.width, cfg.norm_eps)
-        self.attn = Attention(cfg, scaling.attn_scale)
+        self.attn = (Attention if cfg.attn_gate == "none" else GatedAttention)(cfg, scaling.attn_scale)
         self.mlp_norm = RMSNorm(cfg.width, cfg.norm_eps)
         self.mlp = SwiGLU(cfg)
 
@@ -147,15 +184,37 @@ class Transformer(nn.Module):
     def forward(self, idx: torch.Tensor, trace: dict | None = None) -> torch.Tensor:
         if idx.shape[1] > self.cfg.context_length:
             raise ValueError(f"sequence length {idx.shape[1]} exceeds context_length {self.cfg.context_length}")
-        h = self.embedding(idx)
-        for i, block in enumerate(self.blocks):
-            h = block(h, trace, f"block{i}")
+        h = self.backbone(self.embedding(idx), trace)
         _record(trace, "resid_final", h)
         x = self.final_norm(h)
         _record(trace, "final_norm_out", x)
         logits = self.readout(x) * self.readout_multiplier
         _record(trace, "logits", logits)
         return logits
+
+    def backbone(self, h: torch.Tensor, trace: dict | None) -> torch.Tensor:
+        for i, block in enumerate(self.blocks):
+            h = block(h, trace, f"block{i}")
+        return h
+
+
+class LoopedTransformer(Transformer):
+    """Weight-shared depth: the `depth` blocks run in sequence `loop_count` times.
+
+    Same parameters as a `depth`-block Transformer; the forward applies depth * loop_count
+    residual blocks, and equals a plain Transformer of that depth holding repeated block copies.
+    """
+
+    def backbone(self, h: torch.Tensor, trace: dict | None) -> torch.Tensor:
+        for loop in range(self.cfg.loop_count):
+            for i, block in enumerate(self.blocks):
+                h = block(h, trace, f"loop{loop}.block{i}")
+        return h
+
+
+def build_model(cfg: ModelConfig, scaling: Scaling) -> Transformer:
+    """Plain or looped stack; `Block` picks gated or plain attention from cfg.attn_gate, so both compose."""
+    return (LoopedTransformer if cfg.loop_count > 1 else Transformer)(cfg, scaling)
 
 
 def lm_loss(logits: torch.Tensor, targets: torch.Tensor, reduction: str = "mean") -> torch.Tensor:
