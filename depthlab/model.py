@@ -185,20 +185,22 @@ class Block(nn.Module):
         self.mlp_norm = RMSNorm(cfg.width, cfg.norm_eps)
         self.mlp = SwiGLU(cfg)
 
-    def forward(self, h: torch.Tensor, trace: dict | None, prefix: str) -> torch.Tensor:
+    def forward(self, h: torch.Tensor, trace: dict | None, prefix: str, branch_scale: float = 1.0) -> torch.Tensor:
+        """`branch_scale` multiplies both branch multipliers (1.0 = the trained network; see Transformer.forward)."""
+        multiplier = self.branch_multiplier * branch_scale
         _record(trace, f"{prefix}.resid_in", h)
         x = self.attn_norm(h)
         _record(trace, f"{prefix}.attn_norm_out", x)
         a = self.attn(x, trace, f"{prefix}.attn")
         _record(trace, f"{prefix}.attn_branch", a)
-        a = self.branch_multiplier * a
+        a = multiplier * a
         _record(trace, f"{prefix}.attn_branch_scaled", a)
         h = h + a
         x = self.mlp_norm(h)
         _record(trace, f"{prefix}.mlp_norm_out", x)
         m = self.mlp(x, trace, f"{prefix}.mlp")
         _record(trace, f"{prefix}.mlp_branch", m)
-        m = self.branch_multiplier * m
+        m = multiplier * m
         _record(trace, f"{prefix}.mlp_branch_scaled", m)
         return h + m
 
@@ -224,10 +226,17 @@ class Transformer(nn.Module):
         self.final_norm = RMSNorm(cfg.width, cfg.norm_eps)
         self.readout = Readout(cfg.width, cfg.vocab_size)
 
-    def forward(self, idx: torch.Tensor, trace: dict | None = None) -> torch.Tensor:
+    def forward(self, idx: torch.Tensor, trace: dict | None = None, layers: list[int] | None = None,
+                branch_scale: float = 1.0) -> torch.Tensor:
+        """Logits of the full network, or of the sub-network that applies only `layers`.
+
+        `layers` lists positions in the applied stack (0 .. depth * loop_count - 1, see `applied_blocks`), in the
+        order they run; skipped blocks are the identity. `branch_scale` multiplies every applied branch, e.g.
+        applied / len(layers) to keep the total residual step of a uniformly thinned stack.
+        """
         if idx.shape[1] > self.cfg.context_length:
             raise ValueError(f"sequence length {idx.shape[1]} exceeds context_length {self.cfg.context_length}")
-        h = self.backbone(self.embedding(idx), trace)
+        h = self.backbone(self.embedding(idx), trace, layers, branch_scale)
         _record(trace, "resid_final", h)
         x = self.final_norm(h)
         _record(trace, "final_norm_out", x)
@@ -235,9 +244,16 @@ class Transformer(nn.Module):
         _record(trace, "logits", logits)
         return logits
 
-    def backbone(self, h: torch.Tensor, trace: dict | None) -> torch.Tensor:
-        for i, block in enumerate(self.blocks):
-            h = block(h, trace, f"block{i}")
+    def applied_blocks(self) -> list[tuple[str, Block]]:
+        """(trace prefix, block) for every residual block of a full forward, in order."""
+        return [(f"block{i}", block) for i, block in enumerate(self.blocks)]
+
+    def backbone(self, h: torch.Tensor, trace: dict | None, layers: list[int] | None = None,
+                 branch_scale: float = 1.0) -> torch.Tensor:
+        applied = self.applied_blocks()
+        for position in range(len(applied)) if layers is None else layers:
+            prefix, block = applied[position]
+            h = block(h, trace, prefix, branch_scale)
         return h
 
 
@@ -248,11 +264,8 @@ class LoopedTransformer(Transformer):
     residual blocks, and equals a plain Transformer of that depth holding repeated block copies.
     """
 
-    def backbone(self, h: torch.Tensor, trace: dict | None) -> torch.Tensor:
-        for loop in range(self.cfg.loop_count):
-            for i, block in enumerate(self.blocks):
-                h = block(h, trace, f"loop{loop}.block{i}")
-        return h
+    def applied_blocks(self) -> list[tuple[str, Block]]:
+        return [(f"loop{loop}.block{i}", block) for loop in range(self.cfg.loop_count) for i, block in enumerate(self.blocks)]
 
 
 def build_model(cfg: ModelConfig, scaling: Scaling) -> Transformer:

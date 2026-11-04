@@ -38,6 +38,28 @@ Brief: `../CLAUDE_CODE_JEAN_ZAY.md`. Package: `depthlab/`. Spec: `docs/parameter
 - `cluster/submit_lr_sweep.py`: one config + chain per (base config, LR); dry run by default. Tested locally with a stub `sbatch`, not yet on the cluster.
 - `pytest`: **83 passed**.
 
+## Done (2026-11-03): layer analyses and self-speculative decoding, CPU/MPS-tested
+- `Transformer.forward(idx, layers=..., branch_scale=...)`: any sub-network of the applied stack (loops unrolled); the default forward is unchanged (bitwise, tested).
+- `layers`: token norm before each norm and Figure 2 of Csordás et al. (2025), trained vs init, with the definitions of `Transformers_experiments/Norm_evolution`.
+- `weights`: distance between the empirical laws of the units of every pair of blocks (MLP units (gate, up, down); heads W_qᵀW_k and W_o W_v; pre-norm gains folded in): unbiased energy coefficient and sliced W2 with a half-split floor, against the init (i.i.d. blocks) and each block's drift from its init; plus block-function similarity.
+- `speculate`: self-speculative decoding, layer-skipping draft (`stride:S`, `first:K`, `skip:…`, list) verified by the full model; greedy reproduces greedy decoding and sampling is exact (Leviathan et al. 2023), both tested. Measured acceptance matches the teacher-forced 1 − TV(p, q). No KV cache: speedups are a cost model.
+- `plot` (matplotlib, optional extra `plot`), `cluster/submit_analysis.sh`. User guide section 6.8.
+- `pytest`: **95 passed**.
+
+### Preliminary results (test bed, not the campaign)
+TinyStories bytes, width 256, 16 applied layers (standard; CompleteP; CompleteP 4 blocks x 4 loops), 8.2M tokens on MPS.
+Val loss 0.778 / 0.773 / 0.789 nats/byte. Runs `runs/local_*`, figures `runs/local_figures/` (git-ignored).
+- Laws: MLP-unit law of block l vs l+1 at the noise level (energy coefficient 0.001, init 0.000), growing smoothly
+  with the gap to 0.04 (standard) / 0.06 (CompleteP); each block drifts 0.016-0.021 from its init law. Same picture for
+  both parameterizations, except block 0 of the standard run, whose law differs from block 1 (0.008 MLP, 0.09 OV).
+  Heads (4 per layer) are noisy; CompleteP varies less across depth (largest gap QK 0.115 vs 0.154, OV 0.118 vs 0.211).
+- Activations: standard multiplies the token norm by ~15 in block 0 (‖a+m‖/‖h‖ = 17), CompleteP grows smoothly
+  (0.65 -> 5.5). All cosines positive (no "erasing" phase); the last block contributes more, as in Csordás et al.
+- Speculative decoding (temperature 1, 4 drafts): layer-skipping drafts of the plain models accept 0.3-0.55 per token,
+  so no speedup (cost model 0.5-0.8); CompleteP is no better than standard, and rescaling the branches does not help.
+  The looped model's early exit after 2 of 4 loops accepts 0.86 (3 loops: 0.95): cost-model speedup 1.24 (greedy 1.36).
+  Skipping block 0 alone costs TV 0.75 in standard vs 0.10 in CompleteP.
+
 ## Open scientific choices (need a decision before campaign runs)
 1. **Attention scale.** S1's "QᵀK/N" (width) vs S3's `1/head_dim`. Default `inv_head_dim`; see spec issue 4.
 2. Tokenizer and corpus for the LM study. The smoke test uses bytes on TinyStories-valid; the brief suggests a 32k vocabulary on SlimPajama.

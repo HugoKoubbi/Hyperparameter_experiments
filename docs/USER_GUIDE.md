@@ -23,8 +23,12 @@ Contents: [1 Layout](#1-layout) · [2 Local setup](#2-local-setup-and-checks) ·
 | `depthlab/train.py` | Training loop, evaluation, signal handling, W&B logging, resume |
 | `depthlab/checkpoint.py` | Atomic checkpoints, `latest.json`, rotation, code/environment identity |
 | `depthlab/probe.py` | Activation/parameter drift probe against the init snapshot |
+| `depthlab/layers.py` | Residual norms and per-layer contributions (Csordás et al. Fig. 2), trained vs init (`layers`) |
+| `depthlab/weights.py` | Distance between the laws of the units (MLP units, heads) of every pair of blocks, and between block functions (`weights`) |
+| `depthlab/speculative.py` | Self-speculative decoding with a layer-skipping draft (`speculate`) |
+| `depthlab/plots.py` | Figures from the saved analysis reports (`plot`; needs matplotlib) |
 | `depthlab/compute.py` | Parameter count, FLOPs, optimal-token estimates (`budget` command) |
-| `depthlab/__main__.py` | CLI: `prepare`, `report`, `budget`, `train`, `evaluate`, `probe` |
+| `depthlab/__main__.py` | CLI: `prepare`, `report`, `budget`, `train`, `evaluate`, `probe`, `layers`, `weights`, `speculate`, `plot` |
 | `configs/` | JSON run configs |
 | `cluster/` | Scripts for the SLURM cluster (see section 6; some files are legacy) |
 | `tests/` | pytest suite (CPU, a few seconds) |
@@ -392,6 +396,39 @@ Checkpoints are large (`keep_full_checkpoints` full states, each holding model +
 - Always `bash -n script.sh` before committing a shell script, and test the logic locally with a stub when it touches
   the network.
 
+### 6.8 Layer analyses and self-speculative decoding
+
+Three offline commands read a run's latest full checkpoint and its init snapshot, and write
+`runs/<run>/analysis/<kind>_step_XXXXXXXX.json`. They work on a run that is still training.
+
+| Command | What it measures |
+|---|---|
+| `layers` | Token norm ‖h‖ before each norm (median, mean, p05–p95), and Figure 2 of Csordás et al. (2025): ‖a_l‖/‖h_l‖, ‖m_l‖/‖h_l + a_l‖, ‖a_l + m_l‖/‖h_l‖ and the cosines of each update with the residual. Same definitions as `Transformers_experiments/Norm_evolution` (`l2_vs_depth`, `contributions/`), computed from the vectors on the probe windows, trained and at init. |
+| `weights` | Are consecutive blocks close in law? Distance between the empirical laws of the units of every pair of blocks: MLP units (gate_j, up_j, down_j) and heads (W_qʰᵀW_kʰ and W_oʰW_vʰ), pre-norm gains folded in. Unbiased energy coefficient (0 for equal laws) and sliced W2 with a finite-N floor, against the init (i.i.d. blocks) and each block's drift from its init. Also the update of every block k applied to the input of block l. |
+| `speculate` | Self-speculative decoding: a draft that applies only some layers (`stride:S`, `first:K`, `skip:I,J` or a list) proposes `--n-draft` tokens, the full model verifies them (exact greedy or speculative sampling). Reports acceptance, tokens per full forward, a cost-model speedup, the teacher-forced acceptance 1 − TV(p, q), and with `--scan` the effect of skipping each layer alone. `--rescale` multiplies the draft's branches by applied / kept. No KV cache: wall-clock time is not measured. |
+
+On the cluster (GPU job, 4 h by default; any GPU node fits these models for inference):
+
+```bash
+bash cluster/submit_analysis.sh runs/fineweb_2b_completep runs/fineweb_2b_standard runs/fineweb_2b_looped_completep
+```
+
+Then on the laptop, fetch the reports (no checkpoints needed) and draw the figures:
+
+```bash
+source cluster/config.sh
+for run in fineweb_2b_completep fineweb_2b_standard fineweb_2b_looped_completep; do
+  rsync -av --include 'analysis/***' --include config.json --exclude '*' \
+    "$CLUSTER_USER@$CLUSTER_HOST:$REMOTE_DIR/runs/$run/" "runs/$run/"
+done
+uv pip install --python .venv/bin/python -e ".[plot]"
+.venv/bin/python -m depthlab plot --run-dir runs/fineweb_2b_completep --run-dir runs/fineweb_2b_standard \
+  --run-dir runs/fineweb_2b_looped_completep --out figures/fineweb_2b
+```
+
+`plot` draws per run `fig2_<run>`, `norms_<run>`, `laws_<run>`, `functions_<run>`, and across runs
+`compare_layers`, `compare_weights`, `compare_functions`, `compare_speculative` (PNG and PDF).
+
 ## 7. Anatomy of a run directory
 
 ```
@@ -402,7 +439,8 @@ runs/<run>/
 ├── status.json        # running | stopped | completed | diverged | failed
 ├── latest.json        # pointer to the newest full checkpoint
 ├── checkpoints/step_XXXXXXXX/state.pt   # last `keep_full_checkpoints` full states
-└── snapshots/init     # weights at initialization (used by `probe`)
+├── snapshots/init     # weights at initialization (used by `probe`, `layers`, `weights`)
+└── analysis/          # layers / weights / speculate reports (section 6.8)
 ```
 
 Metrics are truncated back to the checkpoint step when a run resumes, so an interrupted segment is not double counted.
