@@ -140,7 +140,7 @@ def test_schedule_preserves_group_ratios():
     {"model": {"loop_count": 0}},
     {"model": {"loop_count": 1.5}},
     {"model": {"attn_gate": "elementwise"}},
-    {"model": {"attn_gate": "headwise", "attn_gate_position": "value"}},
+    {"model": {"attn_gate": "headwise", "attn_gate_position": "after_output"}},
     {"model": {"attn_gate_position": "dense_output"}},  # position without a gate
 ])
 def test_invalid_configs_fail(bad):

@@ -39,6 +39,32 @@ def _drift(z0: torch.Tensor, zt: torch.Tensor) -> dict:
     return {"rms_ref": _rms(z0), "rms_target": _rms(zt), "drift_rms": d, "drift_rel": d / (_rms(z0) + FLOOR)}
 
 
+SINK = ".attn.attn_sink"
+
+
+class _SinkTrace(dict):
+    """A trace that keeps only the attention-sink statistics, so a full-size forward stays cheap."""
+
+    def __setitem__(self, key, value):
+        if key.endswith(SINK):
+            super().__setitem__(key, value)
+
+
+@torch.no_grad()
+def attention_sinks(model: torch.nn.Module, cfg: RunConfig) -> dict:
+    """First-token attention per block on the fixed probe windows (Qiu et al. 2025's attention-sink measure).
+
+    `attn_sink/<block>` is the mean over heads, probe sequences and query positions t >= 1 of the
+    attention probability on position 0; `attn_sink` averages the blocks. Uses no RNG.
+    """
+    length = min(cfg.data.probe_length, cfg.model.context_length)
+    x, _, _ = fixed_windows(cfg.data.manifest, "val", cfg.data.probe_sequences, length)
+    trace = _SinkTrace()
+    model(x.to(next(model.parameters()).device), trace)
+    per_block = {f"attn_sink/{key.removesuffix(SINK)}": value.mean().item() for key, value in trace.items()}
+    return {"attn_sink": sum(per_block.values()) / len(per_block), **per_block}
+
+
 @torch.no_grad()
 def probe_report(run_dir: Path, target: Path | None = None, reference: str = "init") -> dict:
     run_dir = Path(run_dir)
@@ -58,15 +84,19 @@ def probe_report(run_dir: Path, target: Path | None = None, reference: str = "in
 
     depth = cfg.model.depth
     applied = depth * cfg.model.loop_count  # relative depth is the position in the unrolled stack
-    activations = []
+    activations, sinks = [], []
     for key in trace0:
         match = re.match(r"(?:loop(\d+)\.)?block(\d+)\.", key)
         loop = int(match.group(1)) if match and match.group(1) else None
         block = int(match.group(2)) if match else None
         position = None if block is None else (loop or 0) * depth + block
         rel_depth = None if position is None else (position / (applied - 1) if applied > 1 else 0.0)
-        activations.append({"name": key, "loop": loop, "block": block, "relative_depth": rel_depth,
-                            **_drift(trace0[key], trace_t[key])})
+        where = {"name": key, "loop": loop, "block": block, "relative_depth": rel_depth}
+        if key.endswith(SINK):  # per-head probabilities, not an activation: reported as values, not drift
+            sinks.append({**where, "ref": trace0[key].mean().item(), "target": trace_t[key].mean().item(),
+                          "target_per_head": trace_t[key].tolist()})
+        else:
+            activations.append({**where, **_drift(trace0[key], trace_t[key])})
 
     parameters = [
         {"name": name, "role": role_of(name), **_drift(ref["model"][name], tgt["model"][name])}
@@ -82,6 +112,7 @@ def probe_report(run_dir: Path, target: Path | None = None, reference: str = "in
         "scaling": {k: tgt["param_report"][k] for k in ("preset", "alpha", "m_w", "m_L", "residual_multiplier", "readout_multiplier", "attn_scale")},
         "floor": FLOOR,
         "activations": activations,
+        "attention_sinks": sinks,
         "parameters": parameters,
     }
     out = run_dir / "probes"
@@ -109,6 +140,12 @@ def format_probe(r: dict) -> str:
     for a in r["activations"]:
         depth = "" if a["relative_depth"] is None else f"{a['relative_depth']:.2f}"
         lines.append(f"| {a['name']} | {depth} | {a['rms_ref']:.4g} | {a['rms_target']:.4g} | {a['drift_rms']:.4g} | {a['drift_rel']:.4g} |")
+    lines += ["", "## Attention sinks", "",
+              "Mean attention probability on position 0 (queries t >= 1, all heads); max over heads at the target.", "",
+              "| block | rel. depth | ref | target | max head (target) |", "|---|---:|---:|---:|---:|"]
+    for s in r["attention_sinks"]:
+        depth = "" if s["relative_depth"] is None else f"{s['relative_depth']:.2f}"
+        lines.append(f"| {s['name'].removesuffix(SINK)} | {depth} | {s['ref']:.3f} | {s['target']:.3f} | {max(s['target_per_head']):.3f} |")
     lines += ["", "## Parameters", "", "| name | role | RMS ref | drift RMS | drift / RMS ref |", "|---|---|---:|---:|---:|"]
     for p in r["parameters"]:
         lines.append(f"| {p['name']} | {p['role']} | {p['rms_ref']:.4g} | {p['drift_rms']:.4g} | {p['drift_rel']:.4g} |")

@@ -103,6 +103,13 @@ def test_probe_report_runs_offline(tiny_cfg, tmp_path):
     assert {"block0.attn.q", "block1.mlp.gate", "block1.mlp_branch_scaled", "logits"} <= names
     emb = next(p for p in report["parameters"] if p["name"] == "embedding.weight")
     assert emb["drift_rms"] > 0
+    sinks = report["attention_sinks"]
+    assert [s["block"] for s in sinks] == [0, 1] and not any(s["name"].endswith("attn_sink") for s in report["activations"])
+    assert all(0 < s["target"] < 1 and len(s["target_per_head"]) == tiny_cfg.model.n_heads for s in sinks)
+    # every eval logs the same statistic for the live model; the last one is the probed checkpoint
+    last = records(tmp_path / "run", "eval")[-1]
+    assert {"attn_sink", "attn_sink/block0", "attn_sink/block1"} <= last.keys()
+    assert last["attn_sink/block1"] == pytest.approx(sinks[1]["target"], rel=1e-6)
 
 
 def test_probe_places_looped_blocks_in_the_unrolled_stack(tiny_manifest, tmp_path):

@@ -74,12 +74,22 @@ both to different values; configuration validation rejects that as ambiguous. In
 - `attn_gate`: `none` (default), `headwise` (one gate per token and head, `n_heads × d_model` weights
   per block) or `tokenwise` (one gate per token, shared by all heads, `1 × d_model` weights per block).
 - `attn_gate_position`: `sdpa_output` (default; gates each head's output before the output projection,
-  the paper's G1) or `dense_output` (gates the output projection, G5; `headwise` then gates blocks of
-  `head_dim` channels). It is an error to set it without a gate.
+  the paper's G1), `dense_output` (gates the output projection, G5; `headwise` then gates blocks of
+  `head_dim` channels), or `query` / `key` / `value` (gates that projection per head before attention;
+  a query or key gate acts as a per-token softmax temperature). It is an error to set it without a gate.
 
 The gate works with `loop_count`: the gate weights are shared across loops like the rest of the block. Its
 weights follow the hidden-matrix scaling rules (see `parameterization_spec.md`, issue 8). Probes record
 `blockN.attn.gate_score` (the sigmoid values). Configs without these keys keep their hash, so older runs still resume.
+
+### Attention sinks
+
+Every evaluation also measures the attention sink of each block on the fixed probe windows: the mean attention
+probability that queries at positions t ≥ 1 put on position 0 (mean over heads and probe sequences). It is logged as
+`attn_sink/<block>` and their mean `attn_sink` (metrics.jsonl and W&B), printed in the job log at each eval, and
+tabulated per block (with the strongest head) by `python -m depthlab probe`. Uniform attention gives
+`(H_T − 1)/(T − 1)` with `H_T` the harmonic number: about 0.011 at a probe length of 512 and 0.035 at 128. Values far
+above that mean a sink; Qiu et al. report about 0.47 without a gate and 0.05 with one, for much larger models.
 
 ## Scaling
 

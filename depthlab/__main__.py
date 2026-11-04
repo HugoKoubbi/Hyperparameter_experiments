@@ -1,4 +1,4 @@
-"""Command entry point: python -m depthlab {prepare,report,budget,train,evaluate,probe} ..."""
+"""Command entry point: python -m depthlab {prepare,report,budget,train,evaluate,probe,layers,weights,speculate,plot} ..."""
 
 from __future__ import annotations
 
@@ -57,6 +57,34 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--run-dir", type=Path, required=True)
     p.add_argument("--reference", default="init")
 
+    p = sub.add_parser("layers", help="activation norms and per-layer contributions (Csordas et al. Fig. 2), trained and init")
+    p.add_argument("--run-dir", type=Path, required=True)
+    p.add_argument("--device", default="cpu")
+
+    p = sub.add_parser("weights", help="similarity of weights, weight updates and block functions across depth")
+    p.add_argument("--run-dir", type=Path, required=True)
+    p.add_argument("--function-sequences", type=int, default=4, help="probe windows for the block-function comparison")
+    p.add_argument("--device", default="cpu")
+
+    p = sub.add_parser("speculate", help="self-speculative decoding with a layer-skipping draft of the same model")
+    p.add_argument("--run-dir", type=Path, required=True)
+    p.add_argument("--draft", action="append", default=None, metavar="SPEC",
+                   help="kept positions: all | stride:S | first:K | skip:I,J | I,J,K (repeatable; default: all, "
+                        "stride:2-4, first:L/4, L/2, 3L/4)")
+    p.add_argument("--n-draft", type=int, default=4, help="drafted tokens per full-model verification")
+    p.add_argument("--temperature", type=float, default=1.0, help="0 = greedy")
+    p.add_argument("--rescale", action="store_true", help="multiply the draft's branches by applied / kept")
+    p.add_argument("--prompts", type=int, default=8)
+    p.add_argument("--prompt-length", type=int, default=64)
+    p.add_argument("--new-tokens", type=int, default=128)
+    p.add_argument("--scan", action="store_true", help="also skip each layer alone (teacher-forced)")
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--device", default="cpu")
+
+    p = sub.add_parser("plot", help="figures from the saved layers/weights/speculate reports (needs matplotlib)")
+    p.add_argument("--run-dir", type=Path, action="append", required=True, help="repeat to compare runs")
+    p.add_argument("--out", type=Path, required=True)
+
     args = parser.parse_args(argv)
     if args.command == "prepare":
         print(json.dumps(prepare(
@@ -92,6 +120,23 @@ def main(argv: list[str] | None = None) -> None:
     elif args.command == "probe":
         report = probe_report(args.run_dir, reference=args.reference)
         print(format_probe(report))
+    elif args.command == "layers":
+        from .layers import format_layers, layers_report
+
+        print(format_layers(layers_report(args.run_dir, args.device)))
+    elif args.command == "weights":
+        from .weights import format_weights, weights_report
+
+        print(format_weights(weights_report(args.run_dir, args.function_sequences, args.device)))
+    elif args.command == "speculate":
+        from .speculative import speculate_report
+
+        speculate_report(args.run_dir, args.draft, args.n_draft, args.temperature, args.rescale, args.prompts,
+                         args.prompt_length, args.new_tokens, args.scan, args.seed, args.device)
+    elif args.command == "plot":
+        from .plots import plot_runs
+
+        plot_runs(args.run_dir, args.out)
 
 
 if __name__ == "__main__":
