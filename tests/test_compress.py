@@ -9,7 +9,7 @@ from torch import nn
 
 from depthlab.compress import (FitSettings, Group, Plan, ResidualGates, Source, Windows, arm_logits,
                                calibration_windows, evaluate, fit, freeze, kl_sum, load_artifact, make_plan,
-                               nll_sum, save_artifact, validate_plan)
+                               network_fingerprint, nll_sum, save_artifact, validate_plan)
 from depthlab.data import fixed_windows
 from depthlab.model import RMSNorm
 from depthlab.train import build
@@ -104,6 +104,16 @@ def test_fitting_changes_only_the_gates(tiny_manifest):
     assert torch.equal(other.delta_mlp, torch.zeros_like(other.delta_mlp))
     assert all(not p.requires_grad for p in model.parameters())
     assert {n for n, p in gates.named_parameters()} == {"delta_attn", "delta_mlp"}
+
+
+def test_network_fingerprint_detects_a_one_ulp_change():
+    model, _ = net(depth=2)
+    before = network_fingerprint(model)
+    assert network_fingerprint(model) == before
+    with torch.no_grad():
+        w = model.blocks[1].mlp.w_down
+        w[0, 0] = torch.nextafter(w[0, 0], torch.tensor(float("inf")))
+    assert network_fingerprint(model) != before
 
 
 def _heldout(manifest):

@@ -71,26 +71,51 @@ python -m depthlab.compress --run-dir runs/fineweb_2b_completep --mode baseline 
 
 # smoke fit (a few optimizer steps)
 python -m depthlab.compress --run-dir runs/fineweb_2b_completep --mode fit --cutoff K \
-    --calib-tokens 65536 --max-steps 8 --eval-every 2 --device cuda
+    --calib-tokens 32768 --max-steps 8 --eval-every 2 --device cuda
 
-# proposed pilot budget (NOT run): 1M calibration tokens, ~100k validation tokens (196 x 512), 256 test windows
+# proposed pilot budget (NOT run): 1M calibration tokens at 4,096 tokens per Adam step (~244 steps),
+# ~100k validation tokens (196 x 512), 256 test windows
 python -m depthlab.compress --run-dir runs/fineweb_2b_completep --mode fit --cutoff K \
-    --calib-tokens 1000000 --val-sequences 196 --test-sequences 256 --microbatch 16 --accumulation 4 \
-    --eval-every 5 --latency --device cuda
+    --calib-tokens 1000000 --microbatch 8 --accumulation 1 --val-sequences 196 --test-sequences 256 \
+    --eval-every 8 --latency --device cuda
 
 # the other representative of each group (its own gates)
 python -m depthlab.compress ... --mode fit --pattern last
 
 # a saved gate artifact on the test windows
-python -m depthlab.compress --run-dir runs/fineweb_2b_completep --mode evaluate --gates <out>/gates --device cuda
+python -m depthlab.compress --run-dir runs/fineweb_2b_completep --mode evaluate \
+    --gates runs/fineweb_2b_completep/compression/cutK_g2_first/fit/gates --device cuda
 ```
 
+On the cluster, `cluster/submit_compress.sh` wraps these (one GPU, 1 h limit by default, `COMPRESS_TIME` to change):
+
+```bash
+bash cluster/submit_compress.sh runs/fineweb_2b_completep                # check, baseline, 8-step fit, reload
+CUTOFF=8 PATTERN=last bash cluster/submit_compress.sh runs/fineweb_2b_completep
+STAGE=pilot bash cluster/submit_compress.sh runs/fineweb_2b_completep    # the pilot above; only with a budget
+# back on the laptop:
+rsync -av --include 'compression/***' --exclude '*' <user>@<host>:Run_Ceremade/runs/fineweb_2b_completep/ \
+    runs/fineweb_2b_completep/
+```
+
+**Step budget.** Adam moves each delta by at most about the learning rate per step. The fixed correction starts at
+g = q = 2; on the test bed it is worse than naive pruning (g = 1), as the global rescale was on the target (below),
+so the gates may need delta of about -0.7 or less, i.e. 70+ steps at lr 0.01. Count steps, not only tokens: the
+earlier pilot setting (32,768 tokens per step) gave ~30 steps for 1M tokens. With two scalars per gated block, a
+step's gradient is averaged over 4,096 positions, which leaves little noise.
+
 `--cutoff` defaults to 0: a runnable default, not a reproduction of an earlier experiment. Outputs go to
-`<run-dir>/compression/cut<K>_g<group>_<pattern>/` unless `--out` is given: `results.json`, `report.md`, `arms.png`
-(NLL and KL of the four arms), `val_kl.png` (validation KL against calibration tokens), `factors.png` (factors against
-the original block index, with q), and `gates/` (`gates.pt`, `gates.json`): source checkpoint path and sha256,
-architecture and multipliers, plan, deltas and factors, settings, optimizer state, history, split identities, RNG and
-code revision. Loading an artifact refuses another checkpoint (sha256) or another architecture.
+`<run-dir>/compression/cut<K>_g<group>_<pattern>/<mode>/` unless `--out` is given (one folder per mode, so a later
+baseline or evaluate run does not overwrite a fit): `results.json` (with the command-line arguments), `report.md`,
+`arms.png` (NLL and KL of the four arms), `val_kl.png` (validation KL against calibration tokens), `factors.png`
+(factors against the original block index, with q), and for a fit `gates/` (`gates.pt`, `gates.json`): source
+checkpoint path and sha256, architecture and multipliers, plan, deltas and factors, settings, optimizer state, history,
+split identities, RNG and code revision. Loading an artifact refuses another checkpoint (sha256) or another
+architecture.
+
+Every run also hashes all parameters and buffers of the loaded network (`network_fingerprint`) and keeps the teacher
+logits of two test windows, before and after; `results.json` records both under `source_preservation`, and the run
+stops with an error if either changed. `--mode check` prints the fingerprint.
 
 The validation split must hold `val + test` windows of the context length (an error says so otherwise). The teacher's
 training run logged its validation loss on the first 128 validation windows but selected nothing with it.
@@ -111,6 +136,35 @@ training run logged its validation loss on the first 128 validation windows but 
 8. Serialization: reloaded gates give bitwise identical student logits; another checkpoint hash or architecture is
    refused.
 9. Isolation: fitting one configuration leaves another configuration's gates and the full network unchanged.
+10. The fingerprint of check 2 in real runs detects a one-ulp change of a single weight.
+
+Against the code before this change: `depthlab/model.py` of commit 7eba4a9, loaded next to the current one with the
+test bed's trained weights, gives bitwise the same logits as the current default forward, as all blocks with unit
+float factors, and as all blocks with unit 0-dim tensor factors (the type the learned gates pass), on CPU and on MPS
+(8 validation windows; max difference 0.0). This was a one-off check, not a test, because it reads the git history.
+
+## Earlier layer skipping on the target (already on disk, not produced by this module)
+
+`runs/fineweb_2b_completep/analysis/speculate_step_00007630_n4_t1[_rescaled].json` (`depthlab speculate`, run on the
+cluster) holds teacher-forced losses of sub-networks of the target on validation windows 0-15 (8,192 tokens). These
+windows are the default validation windows of this module, not its test windows. `--rescale` multiplied **every** kept
+block by applied / kept: a global ratio, applied to an intact prefix too, which this module does not do.
+
+| kept blocks | unscaled: NLL / KL | global rescale: NLL / KL |
+|---|---|---|
+| all 16 | 2.759 / 0 | — |
+| 0, 2, ..., 14 (stride 2) | 5.370 / 2.551 | 5.977 / 3.168 (×2) |
+| 0, 3, ..., 15 (stride 3) | 5.655 / 2.845 | 6.737 / 3.890 (×8/3) |
+| 0-7 (first 8) | 5.698 / 2.861 | 5.874 / 3.040 (×2) |
+| 0-11 (first 12) | 4.566 / 1.751 | 4.560 / 1.752 (×4/3) |
+
+Removing one block alone costs 0.04-0.07 nats for blocks 0-4, 0.13 and 0.21 for blocks 5 and 6, and 0.29-0.54 for each
+of blocks 7-15.
+
+At cutoff 0 the stride-2 rows are exactly two arms of this module: unscaled = naive, ×2 = fixed (q = 2 on every kept
+block; the same multiplier, bitwise the same computation). So on the target, the fixed correction is already known to
+be worse than naive pruning at cutoff 0 on these windows. Whether learned factors do better is the open question; for
+cutoffs > 0 the earlier rescale is not this module's fixed arm.
 
 ## What was executed (test bed only)
 
@@ -123,10 +177,25 @@ tokens):
 | naive | 8 | 0 | 2.0258 | +1.297 | 1.268 |
 | fixed (q = 2) | 8 | 0 | 2.1691 | +1.440 | 1.408 |
 | learned, 8 steps (16,384 tokens) | 8 | 16 | 2.0900 | +1.361 | 1.331 |
+| learned, 256 steps (524,288 tokens) | 8 | 16 | 1.9335 | +1.204 | 1.173 |
 
-Full path identical (max logit difference 0.0); saved gates re-evaluate to the same numbers; source sha256 unchanged.
-Prefill of 8 × 256 tokens on CPU: 204 ms (teacher), 103 ms (naive), 119 ms (fixed), median of 10. Eight optimizer steps
-are a smoke test: they say nothing about what the gates can recover.
+Full path identical (max logit difference 0.0); saved gates re-evaluate to the same numbers; network fingerprint and
+teacher logits unchanged after every run; the 8-step run was repeated after the changes of this revision and gave
+the same numbers to the last digit.
+
+256 steps (lr 0.01, 2,048 tokens per step, 3 min on CPU): validation KL 1.396 (step 0, fixed) → 1.272 (16) → 1.202 (48)
+→ 1.175 (128) → 1.158 (256), still decreasing; the last step was selected. Recovery (naive − learned) / (naive −
+teacher) = 0.071. Factors after 256 steps, blocks 0, 2, ..., 14: attention 1.45 1.74 2.07 1.74 1.57 1.34 1.03 0.80;
+MLP 2.00 2.68 1.36 1.76 1.62 1.55 1.39 1.01 — not a uniform q, and the last blocks move towards 1 or below. Time:
+teacher forwards 78 s, student forward + backward 80 s, validation 15 s.
+
+`cluster/sbatch/depth_compress.sbatch` (smoke stage) was run locally on CPU against a copy of the test bed, with
+cutoff 4 and the last block of each group: check identical; test NLL teacher 0.7293, naive 1.2986, fixed 1.5147,
+learned (8 steps) 1.4381; the reloaded gates gave the same numbers.
+
+Prefill of 8 × 256 tokens on CPU, median of 10: 267 ms (teacher), 134 ms (naive), 134 ms (fixed), 133 ms (learned);
+an earlier run on the same machine gave 204, 103, 119 ms, so CPU timings vary with load. Eight optimizer steps are a
+smoke test, and 256 steps on a 13M byte-level model trained on 8M tokens say nothing about the target.
 
 ## Limits
 

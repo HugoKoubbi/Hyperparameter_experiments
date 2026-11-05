@@ -452,6 +452,18 @@ def file_sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+def network_fingerprint(model: nn.Module) -> str:
+    """sha256 over the name, dtype, shape and raw bytes of every parameter and buffer of the network in memory.
+
+    Taken before and after a run: equal fingerprints mean no original tensor changed by even one bit."""
+    h = hashlib.sha256()
+    for name, t in sorted([*model.named_parameters(), *model.named_buffers()], key=lambda item: item[0]):
+        t = t.detach().cpu().contiguous()
+        h.update(f"{name}|{t.dtype}|{tuple(t.shape)}|".encode())
+        h.update(t.reshape(-1).view(torch.uint8).numpy().tobytes())
+    return h.hexdigest()
+
+
 @dataclass
 class Source:
     checkpoint_dir: Path
@@ -589,6 +601,13 @@ def write_report(out: Path, results: dict) -> None:
         lines += ["", "Prefill latency (one forward over a fixed batch; not autoregressive decoding):", ""]
         lines += [f"- {arm}: median {r['median_ms']:.2f} ms (min {r['min_ms']:.2f}) on {r['device']}, batch "
                   f"{r['batch']}" for arm, r in results["latency"].items()]
+    if "source_preservation" in results:
+        sp = results["source_preservation"]
+        lines += ["", f"Trained network after the run: parameters and buffers unchanged "
+                      f"{sp['parameters_and_buffers_unchanged']} (sha256 {sp['network_fingerprint_after'][:12]}), "
+                      f"teacher logits unchanged {sp['teacher_logits_unchanged']}; full path vs. all blocks with unit "
+                      f"factors: max logit difference "
+                      f"{results['full_model_check']['max_abs_logit_difference_all_blocks_unit_factors']}."]
     lines += ["", "Every arm stores the full checkpoint: the student skips blocks at run time, so the executed "
                   "parameter count is lower but the resident memory is not."]
     (out / "report.md").write_text("\n".join(lines) + "\n")
@@ -697,18 +716,24 @@ def main(argv=None) -> None:
         plan = make_plan(len(model.applied_blocks()), args.cutoff, args.group_size, args.pattern)
         gates = ResidualGates(plan)
     gates.to(device)
-    out = args.out or Path(args.run_dir) / "compression" / f"cut{plan.cutoff}_g{plan.group_size}_{plan.pattern}"
-    out.mkdir(parents=True, exist_ok=True)
+    # One folder per mode, so that a later baseline or evaluate run never overwrites a fit's results.
+    out = args.out or (Path(args.run_dir) / "compression" / f"cut{plan.cutoff}_g{plan.group_size}_{plan.pattern}"
+                       / args.mode)
     val, test = heldout_windows(source.manifest, T, args.val_sequences, args.test_sequences)
     print(f"source {source.checkpoint_dir} (sha256 {source.sha256[:12]}), {architecture(model, source.cfg)}")
     print(f"plan: retained {plan.layers} of {plan.applied}; corrections {plan.corrections()}")
+    fingerprint_before = network_fingerprint(model)
+    with torch.no_grad():
+        teacher_before = model(test.x[:2].to(device))
 
     if args.mode == "check":
-        result = full_model_check(source, test, device)
+        result = {**full_model_check(source, test, device), "network_fingerprint": fingerprint_before}
         print(json.dumps(result, indent=2))
         return
+    out.mkdir(parents=True, exist_ok=True)
     results = {"source": source.identity(), "architecture": architecture(model, source.cfg), "plan": plan.to_dict(),
                "splits": {"validation": val.identity(), "test": test.identity()}, "seed": args.seed,
+               "args": {k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()},
                "code": ckpt.code_identity()}
     arms = ("teacher", "naive", "fixed")
     if args.mode == "fit":
@@ -739,6 +764,15 @@ def main(argv=None) -> None:
         results["latency"] = {a: prefill_latency(model, plan, a, test.x[:args.microbatch], device,
                                                   gates if a == "learned" else None) for a in arms}
     results["full_model_check"] = full_model_check(source, test, device)
+    with torch.no_grad():
+        teacher_after = model(test.x[:2].to(device))
+    fingerprint_after = network_fingerprint(model)
+    results["source_preservation"] = {"network_fingerprint_before": fingerprint_before,
+                                      "network_fingerprint_after": fingerprint_after,
+                                      "parameters_and_buffers_unchanged": fingerprint_before == fingerprint_after,
+                                      "teacher_logits_unchanged": bool(torch.equal(teacher_before, teacher_after))}
+    if not (fingerprint_before == fingerprint_after and torch.equal(teacher_before, teacher_after)):
+        raise RuntimeError(f"the trained network changed during the run: {results['source_preservation']}")
     write_report(out, results)
     write_plots(out, results)
     print((out / "report.md").read_text())
