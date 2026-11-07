@@ -89,8 +89,68 @@ STAGES = {
     "deep_pilot": {"family": "deep", "kind": "pilot", "time": "1-00:00:00"},
     "deep": {"family": "deep", "kind": "grid", "alphas": (0.5, 1.0), "depths": (8, 16, 32, 64), "seeds": 8,
              "mults": (1.0,), "time": "2-00:00:00", "after": "deep_pilot"},
+    # Shape-based stages (width x head_dim factorial; protocol H1 at scale and H10). Shapes come from shape() and the
+    # microbatch from microbatch_for(); the global batch stays 64 sequences x 512 tokens.
+    "width_pilot": {"family": "base", "kind": "pilot", "widths": (128, 512, 1024), "head_dims": (64,),
+                    "time": "1-00:00:00"},
+    # Sized for the cluster measured on 2026-11-07: one fast GPU (clust12) and slow ones (clust3/7/8). The full
+    # factorial (d_head 16/32/64, L up to 32 or 64, width 1024; ~1,000 fast GPU-hours) is in the protocol, Stage S.
+    "var": {"family": "base", "kind": "factorial", "widths": (128, 256, 512), "head_dims": (16, 64),
+            "alphas": (0.5, 1.0), "depths": {128: (8, 16), 256: (8, 16), 512: (8, 16)}, "seeds": 8,
+            "mults": None, "replicates": {"seeds": 4, "mult": 1.0}, "time": "2-00:00:00", "after": "width_pilot"},
+    "scale": {"family": "base", "kind": "factorial", "widths": (512,), "head_dims": (64,),
+              "alphas": (0.5, 1.0), "depths": {512: (8, 16, 32)}, "seeds": 3,
+              "mults": None, "time": "2-00:00:00", "after": "width_pilot"},
 }
 ALPHAS = (0.5, 0.75, 1.0)  # every alpha the shared L0 runs stand for
+GRID7 = tuple(2 ** (k / 2) for k in range(-2, 5))  # x0.5 ... x4, sqrt(2) spacing
+GRID5 = tuple(2 ** (k / 2) for k in range(-1, 4))  # x0.71 ... x2.83: the optimum moves up with depth (Stage A)
+STAGES["var"]["mults"] = STAGES["scale"]["mults"] = GRID5
+GLOBAL_SEQUENCES = 64  # 64 x 512 = 32,768 tokens per optimizer step, as in Stage A
+MEMORY_BUDGET_GB = 12.0  # what a 16 GB T4 holds with margin
+# GPU speeds measured on the pilot and Stage A (fp32): fast nodes 8.8, slow 1.55 TFLOP/s; Stage A got 51 fast / 67 slow.
+FAST_TFLOPS, SLOW_TFLOPS, SLOW_SHARE = 8.8, 1.55, 67 / 118
+MIX_TFLOPS = 1 / ((1 - SLOW_SHARE) / FAST_TFLOPS + SLOW_SHARE / SLOW_TFLOPS)
+
+
+def shape(width: int, head_dim: int) -> dict:
+    """Model shape of the factorial stages: SwiGLU width 11/4 x d_model, the base family's ratio (704 / 256)."""
+    if width % head_dim or (11 * width) % 4:
+        raise SystemExit(f"width {width} and head_dim {head_dim} do not give a valid shape")
+    return {"d_model": width, "head_dim": head_dim, "ffn_dim": 11 * width // 4}
+
+
+def memory_gb(width: int, head_dim: int, depth: int, microbatch: int, context: int = 512) -> float:
+    """Upper estimate of training memory (fp32): weights, grads and Adam states, saved activations, and the full
+    attention matrix as if the SDPA math kernel were used. Calibrated against a CPU peak of 7.7 GB at 512 x 64 x mb 4
+    (the estimate gives 12.2 GB there)."""
+    ffn = 11 * width // 4
+    params = depth * (4 * width * width + 3 * width * ffn + 2 * width) + 2 * 4096 * width
+    tokens = microbatch * context
+    activations = tokens * (6 * width + 4 * ffn) * 4 * depth
+    attention = microbatch * (width // head_dim) * context * context * 4 * depth
+    return (16 * params + activations + attention) / 1e9
+
+
+def microbatch_for(width: int, head_dim: int, depth: int) -> int:
+    """Largest microbatch (sequences, a divisor of 64, at most 32) whose memory estimate fits the budget."""
+    for mb in (32, 16, 8, 4, 2, 1):
+        if memory_gb(width, head_dim, depth, mb) <= MEMORY_BUDGET_GB:
+            return mb
+    raise SystemExit(f"width {width}, depth {depth} does not fit {MEMORY_BUDGET_GB} GB even with one sequence")
+
+
+def parse_centers(text: str | None, widths) -> dict | None:
+    """--center-lr: one LR for every width ('4e-3') or per width ('128:4e-3,512:2.8e-3,1024:2e-3')."""
+    if text is None:
+        return None
+    if ":" not in text:
+        return {w: float(text) for w in widths}
+    centers = {int(k): float(v) for k, v in (item.split(":") for item in text.split(","))}
+    missing = sorted(set(widths) - set(centers))
+    if missing:
+        raise SystemExit(f"--center-lr has no value for widths {missing}")
+    return centers
 
 # Key order matters: configs are compared as text, so the family values fill these slots in place.
 BASE = {
@@ -124,8 +184,14 @@ def whole_step_tokens(tokens: int, family: str = "base") -> int:
 
 
 def make_config(stage: str, name: str, alpha: float, depth: int, seed: int, lr: float, tokens: int,
-                family: str = "base") -> dict:
+                family: str = "base", width: int | None = None, head_dim: int | None = None) -> dict:
+    """A run config. With width and head_dim, the shape and microbatch come from shape() and microbatch_for()
+    instead of the family (the global batch is unchanged)."""
     raw = family_base(family)
+    if width is not None:
+        raw["model"].update(shape(width, head_dim))
+        mb = microbatch_for(width, head_dim, depth)
+        raw["data"].update(microbatch_sequences=mb, accumulation_steps=GLOBAL_SEQUENCES // mb)
     raw["model"]["depth"] = depth
     raw["param"]["alpha"] = alpha
     raw["optim"]["lr"] = lr
@@ -137,11 +203,12 @@ def make_config(stage: str, name: str, alpha: float, depth: int, seed: int, lr: 
     return raw
 
 
-def check_shared_reference(family: str = "base") -> None:
+def check_shared_reference(family: str = "base", width: int | None = None, head_dim: int | None = None) -> None:
     """At depth L0 every alpha must resolve to the same multipliers, or the L0 runs cannot be shared."""
     resolved = []
     for alpha in ALPHAS:
-        cfg = from_dict(make_config("check", "L0", alpha, L0, 0, 1e-3, whole_step_tokens(DEFAULT_TOKENS, family), family))
+        cfg = from_dict(make_config("check", "L0", alpha, L0, 0, 1e-3, whole_step_tokens(DEFAULT_TOKENS, family), family,
+                                    width, head_dim))
         validate(cfg)
         s = scaling_for(cfg)
         resolved.append((s.m_L, s.residual_multiplier, s.readout_multiplier, s.rules))
@@ -157,6 +224,8 @@ def design(stage: str, tokens: int, center_lr: float | None, seeds: int | None =
     spec = STAGES[stage]
     family = spec["family"]
     tokens = whole_step_tokens(tokens, family)
+    if "widths" in spec:
+        return design_shapes(stage, spec, tokens, center_lr, seeds, alphas)
     check_shared_reference(family)
     runs = []
     if spec["kind"] == "pilot":
@@ -178,6 +247,47 @@ def design(stage: str, tokens: int, center_lr: float | None, seeds: int | None =
                     name = f"{tag}_s{seed}_x{mult:g}"
                     runs.append({"name": name, "alphas": list(group), "depth": depth, "seed": seed, "lr": lr,
                                  "lr_mult": mult, "raw": make_config(stage, name, group[0], depth, seed, lr, tokens, family)})
+    return runs
+
+
+def design_shapes(stage: str, spec: dict, tokens: int, center_lr, seeds: int | None, alphas: tuple | None) -> list[dict]:
+    """Width x head_dim stages. center_lr: None (pilot), a float, or the --center-lr text (one LR or per width)."""
+    family, widths, head_dims = spec["family"], spec["widths"], spec["head_dims"]
+    runs = []
+
+    def add(name, group, depth, seed, lr, mult, width, head_dim, replicate=0):
+        runs.append({"name": name, "alphas": list(group), "depth": depth, "seed": seed, "lr": lr, "lr_mult": mult,
+                     "width": width, "head_dim": head_dim, "replicate": replicate,
+                     "raw": make_config(stage, name, group[0], depth, seed, lr, tokens, family, width, head_dim)})
+
+    for width in widths:
+        for head_dim in head_dims:
+            check_shared_reference(family, width, head_dim)
+    if spec["kind"] == "pilot":
+        for width in widths:
+            for head_dim in head_dims:
+                for lr in PILOT_LRS:
+                    add(f"W{width}_h{head_dim}_L{L0}_s0_lr{lr:.3e}", ALPHAS, L0, 0, lr, None, width, head_dim)
+        return runs
+    centers = center_lr if isinstance(center_lr, dict) else parse_centers(
+        None if center_lr is None else str(center_lr), widths)
+    if centers is None:
+        raise SystemExit(f"{stage} needs --center-lr (one LR, or per width as 128:4e-3,512:2.8e-3; "
+                         f"`summary {spec['after']}` prints them)")
+    alphas = tuple(alphas or spec["alphas"])
+    rep = spec.get("replicates")
+    for seed in range(seeds or spec["seeds"]):
+        for width in widths:
+            for head_dim in head_dims:
+                for mult in spec["mults"]:
+                    lr = centers[width] * mult
+                    for depth in spec["depths"][width]:
+                        for group in ([alphas] if depth == L0 else [(a,) for a in alphas]):
+                            tag = f"W{width}_h{head_dim}_" + (f"L{depth}" if depth == L0 else f"a{group[0]:g}_L{depth}")
+                            name = f"{tag}_s{seed}_x{mult:.3g}"
+                            add(name, group, depth, seed, lr, mult, width, head_dim)
+                            if rep and seed < rep["seeds"] and math.isclose(mult, rep["mult"]):
+                                add(name + "_r1", group, depth, seed, lr, mult, width, head_dim, replicate=1)
     return runs
 
 
@@ -209,6 +319,9 @@ def write(stage: str, runs: list[dict], settings: dict) -> dict:
             "params_total": counts["total"], "params_non_embedding": counts["non_embedding"],
             "train_flops": flops * cfg.train.train_tokens, "init_coupling": "same_integer (train.seed; uncoupled)",
         })
+        if "head_dim" in r:  # shape-based stages only, so the older manifests stay byte-identical
+            entries[-1].update(head_dim=r["head_dim"], replicate=r["replicate"],
+                               microbatch=cfg.data.microbatch_sequences)
     manifest = {"stage": stage, "protocol": "docs/seed_conditioned_transfer_campaign.md", "settings": settings,
                 "runs": entries}
     files[config_dir / "manifest.json"] = json.dumps(manifest, indent=2) + "\n"
@@ -225,8 +338,37 @@ def write(stage: str, runs: list[dict], settings: dict) -> dict:
     return manifest
 
 
+def gpu_hours(flops: float) -> tuple[float, float]:
+    """(hours if every run gets a fast node, hours at Stage A's node mix)."""
+    return flops / FAST_TFLOPS / 1e12 / 3600, flops / MIX_TFLOPS / 1e12 / 3600
+
+
+def print_shape_plan(manifest: dict) -> None:
+    runs = manifest["runs"]
+    print(f"stage {manifest['stage']}: {len(runs)} runs ({sum(r['replicate'] for r in runs)} replicates), "
+          f"{runs[0]['train_tokens']:,} tokens each, {runs[0]['global_batch_tokens']:,}-token batch, "
+          f"init seeds {sorted({r['init_seed'] for r in runs})}")
+    print(f"LR multipliers: {sorted({round(r['lr_mult'], 3) for r in runs if r['lr_mult']}) or 'pilot scan'}")
+    print(f"\n{'width':>5s} {'d_head':>6s} {'heads':>5s} {'L':>3s} {'alpha':>9s} {'params':>8s} {'mb':>3s} "
+          f"{'h/run fast':>10s} {'runs':>5s} {'h fast':>8s} {'h mix':>8s}")
+    groups = {}
+    for r in runs:
+        key = (r["width"], r["head_dim"], r["depth"], "/".join(f"{a:g}" for a in r["alphas"]))
+        groups.setdefault(key, []).append(r)
+    for (w, hd, L, al), g in sorted(groups.items()):
+        fast, mix = gpu_hours(sum(r["train_flops"] for r in g))
+        print(f"{w:5d} {hd:6d} {w // hd:5d} {L:3d} {al:>9s} {g[0]['params_total'] / 1e6:7.1f}M {g[0]['microbatch']:3d} "
+              f"{gpu_hours(g[0]['train_flops'])[0]:10.2f} {len(g):5d} {fast:8.1f} {mix:8.1f}")
+    fast, mix = gpu_hours(sum(r["train_flops"] for r in runs))
+    print(f"\ntotal: {fast:,.0f} GPU-hours if every run gets a fast node ({FAST_TFLOPS} TFLOP/s), "
+          f"{mix:,.0f} at Stage A's node mix ({MIX_TFLOPS:.1f} TFLOP/s effective)")
+    print(f"configs: {Path(runs[0]['config']).parent}/  runs: {Path(runs[0]['run_dir']).parent}/")
+
+
 def print_plan(manifest: dict, tflops: float) -> None:
     runs = manifest["runs"]
+    if "head_dim" in runs[0]:
+        return print_shape_plan(manifest)
     print(f"stage {manifest['stage']}: {len(runs)} runs, {runs[0]['train_tokens']:,} tokens each "
           f"({runs[0]['steps']} steps of {runs[0]['global_batch_tokens']:,} tokens), width {runs[0]['width']} "
           f"({runs[0]['heads']} heads), data_seed {sorted({r['data_seed'] for r in runs})}, "
@@ -258,6 +400,13 @@ def _sbatch_base(job_name: str, time_limit: str) -> list[str]:
     gres = env.get("CLUSTER_GRES", "gpu:1")
     if gres:
         cmd.append(f"--gres={gres}")
+    # Explicit node choice (visible in the printed command). Measured 2026-11-07: clust12 is the fast GPU node
+    # (8.8 TFLOP/s); clust3, clust7, clust8 run the same jobs about 5.5x slower. Each array task is its own job,
+    # so a nodelist applies per task.
+    if env.get("CLUSTER_NODELIST"):
+        cmd.append(f"--nodelist={env['CLUSTER_NODELIST']}")
+    if env.get("CLUSTER_EXCLUDE"):
+        cmd.append(f"--exclude={env['CLUSTER_EXCLUDE']}")
     (ROOT / "logs" / "cluster").mkdir(parents=True, exist_ok=True)
     return cmd
 
@@ -287,6 +436,8 @@ def run_record(entry: dict) -> dict:
     rec = {k: entry[k] for k in ("name", "config_alpha", "depth", "init_seed", "data_seed", "lr", "lr_mult",
                                  "train_tokens", "steps", "params_total", "train_flops")}
     rec["alphas"] = "/".join(f"{a:g}" for a in entry["alphas"])
+    rec["width"], rec["head_dim"] = entry["width"], entry.get("head_dim", entry["width"] // entry["heads"])
+    rec["replicate"] = entry.get("replicate", 0)
     status = json.loads((run_dir / "status.json").read_text())["status"] if (run_dir / "status.json").exists() else "missing"
     rec.update(status=status, final_val_loss=None, last_step=0, elapsed_s=None, tflops=None)
     metrics = run_dir / "metrics.jsonl"
@@ -354,17 +505,34 @@ def summary(stage: str) -> None:
         print(f"measured throughput: median {statistics.median(speeds):.2f} TFLOP/s over {len(speeds)} runs")
 
     if STAGES[stage]["kind"] == "pilot":
-        print(f"\n{'lr':>10s} {'status':>10s} {'step':>6s} {'final val loss':>15s}")
-        for r in sorted(rows, key=lambda r: r["lr"]):
-            loss = f"{r['final_val_loss']:.4f}" if r["final_val_loss"] is not None else "-"
-            print(f"{r['lr']:10.3e} {r['status']:>10s} {r['last_step']:6d} {loss:>15s}")
-        done = [r for r in rows if r["final_val_loss"] is not None]
-        if len(done) == len(rows):
-            best = min(done, key=lambda r: r["final_val_loss"])
-            edge = best["lr"] in (min(PILOT_LRS), max(PILOT_LRS))
-            nxt = next(s for s, v in STAGES.items() if v.get("after") == stage)
-            print(f"\nbest LR {best['lr']:.3e}{'  (at the edge of the scan: widen it first)' if edge else ''}")
-            print(f"next: .venv/bin/python cluster/seed_transfer.py {nxt} --center-lr {best['lr']:.3e}")
+        best_by_width = {}
+        for (w, hd) in sorted({(r["width"], r["head_dim"]) for r in rows}):
+            group = [r for r in rows if (r["width"], r["head_dim"]) == (w, hd)]
+            print(f"\nwidth {w}, head_dim {hd}\n{'lr':>10s} {'status':>10s} {'step':>6s} {'final val loss':>15s}")
+            for r in sorted(group, key=lambda r: r["lr"]):
+                loss = f"{r['final_val_loss']:.4f}" if r["final_val_loss"] is not None else "-"
+                print(f"{r['lr']:10.3e} {r['status']:>10s} {r['last_step']:6d} {loss:>15s}")
+            done = [r for r in group if r["final_val_loss"] is not None and math.isfinite(r["final_val_loss"])]
+            if len(done) == len(group):
+                best = min(done, key=lambda r: r["final_val_loss"])
+                edge = best["lr"] in (min(PILOT_LRS), max(PILOT_LRS))
+                best_by_width[w] = best["lr"]
+                print(f"best LR {best['lr']:.3e}{'  (at the edge of the scan: widen it first)' if edge else ''}")
+        nexts = [s for s, v in STAGES.items() if v.get("after") == stage]
+        if "widths" not in STAGES[stage]:
+            if len(best_by_width) == len({r["width"] for r in rows}):
+                print(f"\nnext: .venv/bin/python cluster/seed_transfer.py {nexts[0]} --center-lr {best_by_width.popitem()[1]:.3e}")
+            return
+        best_by_width.setdefault(256, 4e-3)  # width 256: the Stage A pilot
+        print()
+        for nxt in nexts:  # each next stage as soon as the widths it needs are done
+            missing = [w for w in STAGES[nxt]["widths"] if w not in best_by_width]
+            if missing:
+                print(f"{nxt}: waiting for width {missing}")
+                continue
+            centers = ",".join(f"{w}:{best_by_width[w]:.3e}" for w in STAGES[nxt]["widths"])
+            print(f"next: .venv/bin/python cluster/seed_transfer.py {nxt} --center-lr {centers}")
+        print("(width 256 uses the Stage A pilot's 4e-3)")
         return
 
     mults = sorted({r["lr_mult"] for r in rows})
@@ -411,35 +579,53 @@ def summary(stage: str) -> None:
 
 
 def init_mc(args: argparse.Namespace) -> None:
+    """Initialization Monte-Carlo for one family, or (--widths/--head-dims) for every (width, head_dim) cell.
+    At fixed width the weights do not depend on head_dim (same shapes, same seed), so the head_dim comparison is
+    paired: only the head split and the 1 / d_head attention scale change."""
     from depthlab import init_mc as imc
     from depthlab.data import fixed_windows
 
-    raw = make_config("init_mc", "x", 0.5, L0, 0, 1e-3, whole_step_tokens(DEFAULT_TOKENS, args.family), args.family)
-    if args.manifest:
-        raw["data"]["manifest"] = args.manifest
-    out_dir = Path(args.out_dir).resolve() if args.out_dir else ROOT / "results" / "seed_transfer" / f"init_mc_{args.family}"
-    w = raw["model"]["d_model"]
+    tokens_cfg = whole_step_tokens(DEFAULT_TOKENS, args.family)
+    grid = bool(args.widths or args.head_dims)
+    if grid and not (args.widths and args.head_dims):
+        raise SystemExit("give both --widths and --head-dims")
+    cells = [(w, h) for w in args.widths for h in args.head_dims] if grid else [None]
 
-    def at_depth(L):
+    def raw_for(cell):
+        raw = (make_config("init_mc", "x", 0.5, L0, 0, 1e-3, tokens_cfg, "base", cell[0], cell[1]) if cell
+               else make_config("init_mc", "x", 0.5, L0, 0, 1e-3, tokens_cfg, args.family))
+        if args.manifest:
+            raw["data"]["manifest"] = args.manifest
+        return raw
+
+    def at_depth(raw, L):
         cfg = from_dict(dict(raw, model=dict(raw["model"], depth=L)))
         validate(cfg)
         return cfg
 
-    per_seed = sum(parameter_counts(at_depth(L))["total"] for L in args.depths)
+    tag = "grid" if grid else args.family
+    out_dir = Path(args.out_dir).resolve() if args.out_dir else ROOT / "results" / "seed_transfer" / f"init_mc_{tag}"
     tokens = args.probe_sequences * args.probe_length
-    fwd = sum(flops_per_token(at_depth(L))["forward"] for L in args.depths)
-    print(f"init Monte-Carlo, family {args.family} (width {w}, head_dim {raw['model']['head_dim']}): depths "
-          f"{args.depths}, alphas {args.alphas}, seeds 0..{args.seeds - 1}, {args.probe_sequences} x "
-          f"{args.probe_length} validation tokens")
-    print(f"per seed: {per_seed / 1e6:,.0f}M parameters drawn, {fwd * tokens * len(args.alphas) / 1e12:.1f} TFLOP forward; "
-          f"total {per_seed * args.seeds / 1e9:.1f}G draws, {fwd * tokens * len(args.alphas) * args.seeds / 1e15:.2f} PFLOP")
+    draws = flops = 0
+    for cell in cells:
+        raw = raw_for(cell)
+        draws += sum(parameter_counts(at_depth(raw, L))["total"] for L in args.depths)
+        flops += sum(flops_per_token(at_depth(raw, L))["forward"] for L in args.depths) * tokens * len(args.alphas)
+    shapes = ", ".join(f"{c[0]}/{c[1]}" for c in cells) if grid else (
+        f"{raw_for(None)['model']['d_model']}/{raw_for(None)['model']['head_dim']}")
+    print(f"init Monte-Carlo ({tag}): width/head_dim {shapes}; depths {args.depths}, alphas {args.alphas}, "
+          f"seeds 0..{args.seeds - 1}, {args.probe_sequences} x {args.probe_length} validation tokens")
+    print(f"per seed: {draws / 1e6:,.0f}M parameters drawn, {flops / 1e12:.1f} TFLOP forward; total "
+          f"{draws * args.seeds / 1e9:.0f}G draws, {flops * args.seeds / 1e15:.1f} PFLOP")
     print(f"output: {out_dir}/ (samples.csv, summary.json, summary.md)")
     if args.submit:
         cmd = [".venv/bin/python", "cluster/seed_transfer.py", "init_mc", "--run", "--family", args.family,
                "--seeds", str(args.seeds), "--probe-sequences", str(args.probe_sequences),
                "--probe-length", str(args.probe_length), "--device", "cuda",
                "--depths", *map(str, args.depths), "--alphas", *map(str, args.alphas)]
-        sb = _sbatch_base(f"seedtr_init_mc_{args.family}", args.time or "0-12:00:00") + [
+        if grid:
+            cmd += ["--widths", *map(str, args.widths), "--head-dims", *map(str, args.head_dims)]
+        sb = _sbatch_base(f"seedtr_init_mc_{tag}", args.time or "0-12:00:00") + [
             "--output=logs/cluster/%x.%j.out", f"--wrap={shlex.join(cmd)}"]
         print(" ".join(sb[:-1]) + f" --wrap='{shlex.join(cmd)}'", flush=True)
         subprocess.run(sb, cwd=ROOT, check=True)
@@ -449,28 +635,46 @@ def init_mc(args: argparse.Namespace) -> None:
         return
     if (out_dir / "samples.csv").exists():
         raise SystemExit(f"{out_dir}/samples.csv exists; move it away to recompute")
-    x, y, _ = fixed_windows(raw["data"]["manifest"], "val", args.probe_sequences, args.probe_length)
+    x, y, _ = fixed_windows(raw_for(cells[0])["data"]["manifest"], "val", args.probe_sequences, args.probe_length)
     start = time.perf_counter()
+    rows, summaries = [], {}
+    for cell in cells:
+        raw = raw_for(cell)
+        label = f"W{raw['model']['d_model']}_h{raw['model']['head_dim']}"
 
-    def progress(depth, seed):
-        if seed == args.seeds - 1 or (seed + 1) % 32 == 0:
-            print(f"  L {depth:4d} seed {seed + 1:4d}/{args.seeds}  {time.perf_counter() - start:7.0f} s", flush=True)
+        def progress(depth, seed):
+            if seed == args.seeds - 1 or (seed + 1) % 32 == 0:
+                print(f"  {label} L {depth:4d} seed {seed + 1:4d}/{args.seeds}  {time.perf_counter() - start:7.0f} s",
+                      flush=True)
 
-    rows = imc.sample(raw, args.depths, args.alphas, range(args.seeds), x, y, args.device, progress)
-    summ = imc.summarise(rows)
+        cell_rows = imc.sample(raw, args.depths, args.alphas, range(args.seeds), x, y, args.device, progress)
+        for r in cell_rows:
+            r.update(width=raw["model"]["d_model"], head_dim=raw["model"]["head_dim"])
+        rows += cell_rows
+        summaries[label] = imc.summarise(cell_rows)
     out_dir.mkdir(parents=True, exist_ok=True)
     with open(out_dir / "samples.csv", "w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=list(rows[0]))
         writer.writeheader()
         writer.writerows(rows)
-    settings = {"family": args.family, "config": raw, "depths": args.depths, "alphas": args.alphas,
-                "seeds": args.seeds, "probe_sequences": args.probe_sequences, "probe_length": args.probe_length,
-                "device": args.device, "direction_seed": imc.DIRECTION_SEED, "seconds": time.perf_counter() - start}
-    (out_dir / "summary.json").write_text(json.dumps({"settings": settings, **summ}, indent=2) + "\n")
-    header = (f"# Initialization Monte-Carlo, family {args.family}\n\nWidth {w}, head_dim {raw['model']['head_dim']}, "
-              f"alpha_family with base_depth {L0}, init seeds 0..{args.seeds - 1} (same integer at every depth: "
-              f"paired, uncoupled), {args.probe_sequences} x {args.probe_length} fixed validation tokens.\n")
-    text = imc.format_summary(summ, header)
+    settings = {"family": args.family, "cells": [list(c) for c in cells] if grid else None, "config": raw_for(cells[0]),
+                "depths": args.depths, "alphas": args.alphas, "seeds": args.seeds,
+                "probe_sequences": args.probe_sequences, "probe_length": args.probe_length, "device": args.device,
+                "direction_seed": imc.DIRECTION_SEED, "seconds": time.perf_counter() - start}
+    if grid:
+        (out_dir / "summary.json").write_text(json.dumps({"settings": settings, "cells": summaries}, indent=2) + "\n")
+        text = imc.format_grid(summaries, f"# Initialization Monte-Carlo over width x head_dim\n\n"
+                               f"alpha_family, base width 256, base depth {L0}; init seeds 0..{args.seeds - 1} (same "
+                               f"integer at every depth and head_dim: paired); {args.probe_sequences} x "
+                               f"{args.probe_length} fixed validation tokens.\n")
+    else:
+        summ = summaries[next(iter(summaries))]
+        (out_dir / "summary.json").write_text(json.dumps({"settings": settings, **summ}, indent=2) + "\n")
+        w, hd = settings["config"]["model"]["d_model"], settings["config"]["model"]["head_dim"]
+        text = imc.format_summary(summ, f"# Initialization Monte-Carlo, family {args.family}\n\nWidth {w}, head_dim "
+                                  f"{hd}, alpha_family with base_depth {L0}, init seeds 0..{args.seeds - 1} (same "
+                                  f"integer at every depth: paired, uncoupled), {args.probe_sequences} x "
+                                  f"{args.probe_length} fixed validation tokens.\n")
     (out_dir / "summary.md").write_text(text + "\n")
     print(text)
 
@@ -479,7 +683,8 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("stage", choices=(*STAGES, "summary", "init_mc"))
     parser.add_argument("summary_stage", nargs="?", help="with `summary`: the stage to summarise")
-    parser.add_argument("--center-lr", type=float, default=None, help="grid stages: centre of the LR grid (eta_base)")
+    parser.add_argument("--center-lr", default=None,
+                        help="grid stages: centre of the LR grid (eta_base); shape stages also accept 128:4e-3,512:2.8e-3")
     parser.add_argument("--tokens", type=int, default=DEFAULT_TOKENS, help="train tokens per run")
     parser.add_argument("--seeds", type=int, default=None, help="init seeds 0..N-1 (default: the stage's; init_mc 256)")
     parser.add_argument("--alphas", type=float, nargs="+", default=None, help="override the stage's alphas")
@@ -496,7 +701,14 @@ def main(argv: list[str] | None = None) -> None:
     mc.add_argument("--probe-sequences", type=int, default=8)
     mc.add_argument("--probe-length", type=int, default=256)
     mc.add_argument("--manifest", default=None, help="dataset manifest for the probe windows (default: FineWeb 2B)")
-    mc.add_argument("--out-dir", default=None, help="output directory (default: results/seed_transfer/init_mc_<family>)")
+    mc.add_argument("--out-dir", default=None, help="output directory (default: results/seed_transfer/init_mc_<family|grid>)")
+    mc.add_argument("--widths", type=int, nargs="+", default=None,
+                    help="init_mc: grid over widths; shape stages: subset of the stage's widths")
+    mc.add_argument("--head-dims", type=int, nargs="+", default=None,
+                    help="init_mc: grid over head dimensions; shape stages: subset of the stage's head dimensions")
+    mc.add_argument("--max-depth", type=int, default=None, help="shape stages: drop depths above this")
+    mc.add_argument("--mults", type=float, nargs="+", default=None,
+                    help="shape stages: LR multipliers instead of the 7-point grid (e.g. 0.7071 1 1.4142 2 2.8284)")
     args = parser.parse_args(argv)
 
     if args.stage == "summary":
@@ -507,16 +719,49 @@ def main(argv: list[str] | None = None) -> None:
     if args.summary_stage is not None:
         raise SystemExit(f"unexpected argument {args.summary_stage!r}")
     if args.stage == "init_mc":
-        args.depths = args.depths or [8, 16, 32, 64, 128]
+        grid = bool(args.widths or args.head_dims)
+        args.depths = args.depths or ([8, 16, 32, 64] if grid else [8, 16, 32, 64, 128])
         args.alphas = args.alphas or [0.5, 0.75, 1.0]
-        args.seeds = args.seeds or 256
+        args.seeds = args.seeds or (128 if grid else 256)
         init_mc(args)
         return
-    runs = design(args.stage, args.tokens, args.center_lr, args.seeds,
-                  tuple(args.alphas) if args.alphas else None, tuple(args.depths) if args.depths else None)
     spec = STAGES[args.stage]
+    if "widths" in spec:
+        if args.depths:
+            raise SystemExit("--depths is not supported for the width x head_dim stages (use --max-depth)")
+        spec = dict(spec, widths=tuple(args.widths or spec["widths"]), head_dims=tuple(args.head_dims or spec["head_dims"]))
+        if args.mults:
+            if spec.get("replicates") and not any(math.isclose(m, spec["replicates"]["mult"]) for m in args.mults):
+                raise SystemExit(f"--mults must contain the replicate multiplier {spec['replicates']['mult']}")
+            spec["mults"] = tuple(args.mults)
+        if "depths" in spec:
+            spec["depths"] = {w: tuple(L for L in STAGES[args.stage]["depths"][w] if L <= (args.max_depth or 10**6))
+                              for w in spec["widths"]}
+        centers = parse_centers(args.center_lr, spec["widths"])
+        runs = design_shapes(args.stage, spec, whole_step_tokens(args.tokens, spec["family"]), centers, args.seeds,
+                             tuple(args.alphas) if args.alphas else None)
+        settings = {"family": spec["family"], "tokens": whole_step_tokens(args.tokens, spec["family"]),
+                    "widths": list(spec["widths"]), "head_dims": list(spec["head_dims"]),
+                    "center_lr": {str(k): v for k, v in centers.items()} if centers else None,
+                    "seeds": args.seeds or spec.get("seeds", 1),
+                    "alphas": list(args.alphas or spec.get("alphas", ALPHAS)),
+                    "depths": {str(k): list(v) for k, v in spec["depths"].items()} if "depths" in spec else {"all": [L0]},
+                    "reference_depth": L0, "lr_mults": list(spec["mults"]) if spec.get("mults") else None,
+                    "pilot_lrs": list(PILOT_LRS) if spec["kind"] == "pilot" else None,
+                    "replicates": spec.get("replicates"), "global_batch_sequences": GLOBAL_SEQUENCES,
+                    "memory_budget_gb": MEMORY_BUDGET_GB}
+        manifest = write(args.stage, runs, settings)
+        print_plan(manifest, args.tflops)
+        if args.submit:
+            submit(manifest, args)
+        else:
+            print("\ndry run: nothing submitted (add --submit on the cluster)")
+        return
+    center = None if args.center_lr is None else float(args.center_lr)
+    runs = design(args.stage, args.tokens, center, args.seeds,
+                  tuple(args.alphas) if args.alphas else None, tuple(args.depths) if args.depths else None)
     settings = {"family": spec["family"], "tokens": whole_step_tokens(args.tokens, spec["family"]),
-                "center_lr": args.center_lr, "seeds": args.seeds or spec.get("seeds", 1),
+                "center_lr": center, "seeds": args.seeds or spec.get("seeds", 1),
                 "alphas": list(args.alphas or spec.get("alphas", ALPHAS)),
                 "depths": list(args.depths or spec.get("depths", (L0,))), "reference_depth": L0,
                 "lr_mults": list(spec["mults"]) if "mults" in spec else None,

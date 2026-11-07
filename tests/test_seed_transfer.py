@@ -215,3 +215,72 @@ def test_init_mc_increment_scales_like_l_to_the_half_minus_alpha(tiny_manifest):
     assert abs(exps[(0.5, "inc_1")]["slope"]) < 0.15
     assert -0.65 < exps[(1.0, "inc_1")]["slope"] < -0.35
     assert "Exponents" in imc.format_summary(summ)
+
+
+# ------------------------------------------------------------------ width x head_dim stages (H1 at scale, H10)
+
+
+def test_shape_stages_design():
+    pilot = st.design("width_pilot", st.DEFAULT_TOKENS, None)
+    assert len(pilot) == 3 * len(st.PILOT_LRS)
+    var = st.design("var", st.DEFAULT_TOKENS, {128: 4e-3, 256: 4e-3, 512: 3e-3})
+    per_seed = 5 * 2 * 3 * (1 + 2 * 1)  # mults x head_dims x widths x (shared L0 + 2 alphas at L = 16)
+    replicates = 4 * 2 * 3 * (1 + 2 * 1)
+    assert len(var) == 8 * per_seed + replicates
+    assert sum(r["replicate"] for r in var) == replicates
+    cfgs = [_cfg(r["raw"]) for r in var]
+    assert len({config_hash(c) for c in cfgs}) == len(var) == len({r["name"] for r in var})
+    for r, c in zip(var, cfgs):
+        assert c.global_batch_tokens == 32768 and 64 % c.data.microbatch_sequences == 0
+        assert st.memory_gb(c.model.width, c.model.head_dim, c.model.depth, c.data.microbatch_sequences) <= st.MEMORY_BUDGET_GB
+        assert c.model.ffn_dim == 11 * c.model.width // 4 and c.model.head_dim == r["head_dim"]
+        assert c.optim.lr == pytest.approx({128: 4e-3, 256: 4e-3, 512: 3e-3}[c.model.width] * r["lr_mult"])
+    scale = st.design("scale", st.DEFAULT_TOKENS, 4e-3)
+    assert {(_cfg(r["raw"]).model.width, _cfg(r["raw"]).model.depth) for r in scale} == {(512, 8), (512, 16), (512, 32)}
+    assert {round(r["lr_mult"], 3) for r in scale} == {0.707, 1.0, 1.414, 2.0, 2.828}
+    # the full factorial is still reachable: 7-point grid via --mults (tested through design_shapes)
+    full = dict(st.STAGES["var"], head_dims=(16, 32, 64), mults=st.GRID7)
+    assert len(st.design_shapes("var", full, st.whole_step_tokens(st.DEFAULT_TOKENS), {128: 4e-3, 256: 4e-3, 512: 4e-3},
+                                1, None)) == 7 * 3 * 3 * 3 + 3 * 3 * 3  # one seed: 189 runs + 27 replicates (seed 0, x1)
+
+
+def test_replicates_differ_only_in_their_name():
+    var = {r["name"]: r for r in st.design("var", st.DEFAULT_TOKENS, 4e-3)}
+    reps = [r for r in var.values() if r["replicate"]]
+    assert reps
+    for r in reps:
+        a, b = copy.deepcopy(r["raw"]), copy.deepcopy(var[r["name"][:-3]]["raw"])
+        assert a["logging"]["name"] != b["logging"]["name"]
+        a["logging"]["name"] = b["logging"]["name"] = None
+        assert a == b
+
+
+def test_parse_centers_and_microbatch_rule():
+    assert st.parse_centers("4e-3", (128, 512)) == {128: 4e-3, 512: 4e-3}
+    assert st.parse_centers("128:4e-3,512:2e-3", (128, 512)) == {128: 4e-3, 512: 2e-3}
+    with pytest.raises(SystemExit, match="no value"):
+        st.parse_centers("128:4e-3", (128, 512))
+    assert st.microbatch_for(256, 64, 16) == 32  # Stage A's shape keeps Stage A's microbatch
+    assert st.microbatch_for(1024, 64, 32) < st.microbatch_for(512, 64, 32) <= st.microbatch_for(512, 64, 8)
+
+
+def test_weights_do_not_depend_on_head_dim_at_fixed_width():
+    """What makes head_dim comparisons paired, in the init Monte-Carlo and in training."""
+    tokens = st.whole_step_tokens(st.DEFAULT_TOKENS)
+    nets = []
+    for hd in (16, 32):
+        raw = st.make_config("t", "x", 0.5, 8, 0, 1e-3, tokens, "base", 128, hd)
+        nets.append(imc.draw(raw, 8, 5)[1].state_dict())
+    assert all(torch.equal(nets[0][k], nets[1][k]) for k in nets[0])
+
+
+def test_init_mc_grid_tables(tiny_manifest):
+    from depthlab.data import fixed_windows
+    x, y, _ = fixed_windows(tiny_manifest, "val", 2, 32)
+    summaries = {}
+    for hd in (16, 32):
+        raw = _tiny_raw(0.5)
+        raw["model"]["head_dim"] = hd
+        summaries[f"W64_h{hd}"] = imc.summarise(imc.sample(raw, [8, 16], [0.5, 1.0], range(4), x, y))
+    text = imc.format_grid(summaries)
+    assert "| 64 | 16 | 4 |" in text and "| 64 | 32 | 2 |" in text and "Depth exponent" in text

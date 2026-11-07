@@ -19,6 +19,7 @@ config=$(printf '%s' "$line" | cut -f1)
 run_dir=$(printf '%s' "$line" | cut -f2)
 [ -n "$config" ] && [ -n "$run_dir" ] || { echo "no line $SLURM_ARRAY_TASK_ID in $CAMPAIGN_RUNS" >&2; exit 1; }
 echo "task $SLURM_ARRAY_TASK_ID: $config -> $run_dir"
+echo "node $(hostname) gpu $(nvidia-smi --query-gpu=name --format=csv,noheader 2>/dev/null | head -1 || echo none)"
 
 status=$(sed -n 's/.*"status": "\([a-z]*\)".*/\1/p' "$run_dir/status.json" 2>/dev/null || true)
 case "$status" in

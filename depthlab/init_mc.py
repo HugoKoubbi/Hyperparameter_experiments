@@ -158,3 +158,38 @@ def format_summary(summary: dict, header: str = "") -> str:
         lines.append(f"| {d['alpha']:g} | {d['depth']} -> {d['next_depth']} | "
                      + " | ".join(ci(d[k]) for k in ("inc_1", "token_cos", "loss")) + " |")
     return "\n".join(lines)
+
+
+def format_grid(summaries: dict, header: str = "") -> str:
+    """Cross-cell tables for a width x head_dim grid: summaries = {"W<width>_h<head_dim>": summarise(...)}."""
+    lines = [header] if header else []
+    first = next(iter(summaries.values()))
+    alphas, depths = first["alphas"], first["depths"]
+    lines.append(f"{first['n_seeds']} init seeds per cell. Same seeds in every cell: at a fixed width the weights are "
+                 "identical across head_dim, so head_dim comparisons are paired.\n")
+
+    def cell(summary, a, L, key, stat):
+        c = next(c for c in summary["cells"] if c["alpha"] == a and c["depth"] == L)[key]
+        return "-" if c[stat] is None else f"{c[stat]:.4g}"
+
+    for key, stat, title in (("proj", "sd", "seed sd of proj (signed random-path readout)"),
+                             ("inc_1", "mean", "E[inc_1] = mean of rms(h_L - h_0) / rms(h_0)"),
+                             ("token_cos", "sd", "seed sd of the token cosine")):
+        for a in alphas:
+            lines += [f"### {title}, alpha = {a:g}", "",
+                      "| width | d_head | heads | " + " | ".join(f"L = {L}" for L in depths) + " |",
+                      "|---|---|---|" + "---|" * len(depths)]
+            for label, summ in summaries.items():
+                w, h = (int(x[1:]) for x in label.split("_"))
+                lines.append(f"| {w} | {h} | {w // h} | " + " | ".join(cell(summ, a, L, key, stat) for L in depths) + " |")
+            lines.append("")
+    lines += ["### Depth exponent of sd(proj) per cell (95% seed bootstrap; prediction 0.5 - alpha)", "",
+              "| width | d_head | " + " | ".join(f"alpha = {a:g}" for a in alphas) + " |", "|---|---|" + "---|" * len(alphas)]
+    for label, summ in summaries.items():
+        w, h = (int(x[1:]) for x in label.split("_"))
+        row = []
+        for a in alphas:
+            e = next(e for e in summ["exponents"] if e["alpha"] == a and e["observable"] == "proj")
+            row.append("-" if e["slope"] is None else f"{e['slope']:+.3f} [{e['lo']:+.2f}, {e['hi']:+.2f}]")
+        lines.append(f"| {w} | {h} | " + " | ".join(row) + " |")
+    return "\n".join(lines)
