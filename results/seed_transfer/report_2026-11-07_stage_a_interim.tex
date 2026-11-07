@@ -1,0 +1,342 @@
+% Interim report of the seed-transfer campaign (pilot + Stage A, 3 of 8 seeds).
+% Figures and tables come from cluster/seed_transfer_analysis.py --plot --latex (results/seed_transfer/stage_a/).
+% Build from this directory:
+%   latexmk -pdf -interaction=nonstopmode -halt-on-error report_2026-11-07_stage_a_interim.tex && latexmk -c
+
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[english]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[a4paper,margin=2.05cm,headheight=15pt,footskip=28pt]{geometry}
+\usepackage[dvipsnames,table]{xcolor}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{enumitem}
+\usepackage[most]{tcolorbox}
+\usepackage{fancyhdr}
+\usepackage{lastpage}
+\usepackage{titlesec}
+\usepackage{parskip}
+\usepackage{caption}
+\usepackage{float}
+\usepackage{xurl}
+\usepackage{hyperref}
+
+\definecolor{DepthNavy}{HTML}{17324D}
+\definecolor{DepthBlue}{HTML}{276A9C}
+\definecolor{DepthCyan}{HTML}{DDEFF7}
+\definecolor{DepthGreen}{HTML}{317A5B}
+\definecolor{DepthGreenLight}{HTML}{E8F5EE}
+\definecolor{DepthOrange}{HTML}{A95920}
+\definecolor{DepthOrangeLight}{HTML}{FFF0E4}
+\definecolor{DepthRed}{HTML}{A33A3A}
+\definecolor{DepthRedLight}{HTML}{FBEAEA}
+\definecolor{DepthGray}{HTML}{52514E}
+
+\hypersetup{colorlinks=true, linkcolor=DepthBlue, urlcolor=DepthBlue, citecolor=DepthBlue}
+\titleformat{\section}{\large\bfseries\color{DepthNavy}}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\normalsize\bfseries\color{DepthNavy}}{\thesubsection}{0.6em}{}
+\captionsetup{font=small, labelfont={bf,color=DepthNavy}}
+\setlist{itemsep=2pt, topsep=3pt}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\small\color{DepthGray}Seed-transfer campaign --- interim report}
+\rhead{\small\color{DepthGray}7 November 2026}
+\cfoot{\small\color{DepthGray}\thepage\ / \pageref*{LastPage}}
+\renewcommand{\headrulewidth}{0.3pt}
+
+% Figures and generated tables live in stage_a/; also works when compiled from the repository root.
+\graphicspath{{stage_a/}{results/seed_transfer/stage_a/}}
+\newcommand{\rdir}{}
+\IfFileExists{stage_a/tab_transfer.tex}{}{\renewcommand{\rdir}{results/seed_transfer/}}
+\newcommand{\tab}[1]{\input{\rdir stage_a/#1}}
+
+\newcommand{\lab}[3]{{\setlength{\fboxsep}{1.5pt}\colorbox{#2}{\textcolor{#1}{\footnotesize\textbf{#3}}}}}
+\newcommand{\supported}{\lab{DepthGreen}{DepthGreenLight}{supported}}
+\newcommand{\inconclusive}{\lab{DepthOrange}{DepthOrangeLight}{inconclusive}}
+\newcommand{\notsupported}{\lab{DepthRed}{DepthRedLight}{not supported}}
+\newcommand{\untested}{\lab{DepthGray}{white}{not tested}}
+\newcommand{\Lz}{L_0}
+
+\begin{document}
+
+\begin{center}
+  {\LARGE\bfseries\color{DepthNavy} Seed-conditioned transfer campaign}\\[4pt]
+  {\large Interim report: pilot and Stage A (3 of 8 seeds)}\\[4pt]
+  {\small\color{DepthGray} 7 November 2026 \quad$\cdot$\quad protocol \texttt{docs/seed\_conditioned\_transfer\_campaign.md}
+  \quad$\cdot$\quad statistics \texttt{results/seed\_transfer/stage\_a/analysis.json}}
+\end{center}
+
+\begin{tcolorbox}[colback=DepthCyan, colframe=DepthBlue, boxrule=0.5pt, arc=2pt, left=6pt, right=6pt,
+  title={\bfseries Summary}, coltitle=white, colbacktitle=DepthBlue]
+\textbf{Status.} Pilot: 8/8 runs. Stage A: 118 of 280 runs completed, 3 running. Init seeds 0--2 are complete
+(35 runs each) and are the only ones analysed. The deep pilot and the 256-seed initialization Monte-Carlo
+have not been submitted; the Monte-Carlo shown here is a local 32-seed run.
+\begin{itemize}[leftmargin=12pt]
+  \item The best base learning rate at the proxy depth $\Lz = 8$ is $\eta_{\mathrm{base}} = 4\times10^{-3}$.
+  \item From depth 8 to 16, $\alpha = 0.5$ and $0.75$ keep the optimum near the proxy's (inconclusive with three
+        seeds). $\alpha = 1$ moves it to at least $1.5\times$ the proxy's rate, beyond the grid. Using the proxy's
+        rate costs at most $0.035$ nats at depth 16 for every $\alpha$.
+  \item From depth 8 to 4, every rule needs a smaller rate than the grid contains (regret $0.08$--$0.14$ nats).
+  \item Seed effects are decided early: a run's deviation at step 250 (16\% of training) explains half of
+        its final deviation ($r^2 = 0.50$, 118 runs). Seeds are not consistently good or bad across learning rates.
+  \item At initialization, the random part of the residual stream scales as $L^{1/2-\alpha}$, as predicted
+        (exponents $0.05$, $-0.22$, $-0.51$ for $\alpha = 0.5, 0.75, 1$).
+\end{itemize}
+\end{tcolorbox}
+
+\section{What was run}
+
+\paragraph{Question.} The protocol asks whether hyperparameters tuned on a shallow Transformer transfer to a
+deeper one under the depth exponent $\alpha$: first on average over initialization seeds (population transfer,
+H1), later seed by seed (H2). This report covers population transfer, how large seed effects are, and the
+depth scaling of the initialization noise.
+
+\paragraph{Parameterization.} With $m_L = L/\Lz$ and $\Lz = 8$, every residual branch is scaled by
+$m_L^{-\alpha}$, and the hidden-matrix learning rate and block Adam~$\varepsilon$ are rescaled:
+\[
+  h_{\ell+1} = h_\ell + m_L^{-\alpha}\,F_\ell(h_\ell), \qquad
+  \eta_{\mathrm{hidden}} = \eta_{\mathrm{base}}\, m_L^{\alpha-1}, \qquad
+  \varepsilon_{\mathrm{block}} = \varepsilon_{\mathrm{base}}\, m_L^{-\alpha}.
+\]
+At initialization the block outputs $F_\ell$ are centred and nearly independent across blocks, so
+$h_L - h_0 = m_L^{-\alpha}\sum_\ell F_\ell$ has size $L^{1/2-\alpha}$. The noise stays of order one at
+$\alpha = 1/2$ (an SDE-like limit) and vanishes at $\alpha = 1$ (an ODE-like limit). At $L = \Lz$ every
+$\alpha$ gives the same model and optimizer, so those runs are shared by the three $\alpha$ families.
+
+\paragraph{Design.}
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{Pilot.} $L = 8$, init seed 0, $\eta_{\mathrm{base}} \in 1.25\times10^{-4}\cdot 2^k$ for $k = 0, \dots, 7$.
+  \item \textbf{Stage A.} $\alpha \in \{0.5, 0.75, 1\}$, $L \in \{4, 8, 16\}$, init seeds $0, \dots, 7$,
+        $\eta_{\mathrm{base}} = 4\times10^{-3} \times \{0.5, 0.75, 1, 1.5, 2\}$.
+  \item \textbf{Model and training.} Width 256 (4 heads of 64), FineWeb 2B with a 4096-token BPE vocabulary,
+        $5\times10^{7}$ training tokens, no gradient clipping.
+  \item \textbf{Data order.} Data seed 0 everywhere: every paired run sees the same batches in the same order.
+\end{itemize}
+Full details are in Appendix~\ref{app:details}.
+
+\paragraph{Not tested here.} Initializations are not coupled across depths. The init seed integer is shared, but
+the random draws are not aligned, so nothing here tests seed-conditioned transfer (H2); that needs Stage B.
+
+\section{Results at a glance}
+
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{4.3cm} X >{\raggedright\arraybackslash}p{2.35cm}}
+\toprule
+Question & Result (3 seeds; 95\% paired seed bootstrap) & Label \\
+\midrule
+Base LR at $\Lz = 8$ & Pilot optimum $4\times10^{-3}$ (one seed); Stage A vertex at $\times0.94$ [0.86, 1.05] & \supported \\
+H1, $8 \to 16$, $\alpha = 0.5$ & Optimum shift $+0.18$ [$-0.04$, $+1.60$] in $\log_2$; regret $0.035$ [0.00, 0.11] nats & \inconclusive \\
+H1, $8 \to 16$, $\alpha = 0.75$ & Shift $+0.28$ [$-0.26$, $+1.32$]; regret $0.000$ [0.00, 0.10] & \inconclusive \\
+H1, $8 \to 16$, $\alpha = 1$ & Shift $+1.13$ [$+0.61$, $+2.85$]: optimum $\geq 1.5\times$ the proxy's, at the grid edge; regret only $0.033$ [0.00, 0.11] & \notsupported{} (location) \\
+H1, $8 \to 4$, all $\alpha$ & Optimum below the grid; regret $0.111$ [0.09, 0.14], $0.084$ [0.00, 0.11], $0.137$ [0.08, 0.14] for $\alpha = 0.5, 0.75, 1$ & \notsupported{} ($0.5$, $1$) \inconclusive{} ($0.75$) \\
+H3 at init: noise $\propto L^{1/2-\alpha}$ & Exponents $0.05$ / $-0.22$ / $-0.51$ vs $0$ / $-0.25$ / $-0.5$ (local, 32 seeds) & \supported \\
+H3 after training: less seed spread at $\alpha = 1$ & Pooled seed sd $0.021$ / $0.024$ ($L = 4$ / $16$) vs $0.033$ / $0.065$ ($\alpha = 0.5$) and $0.050$ / $0.063$ ($0.75$) & \inconclusive \\
+Persistent seed quality within a depth & Seed main effect explains 2--39\% of seed variance; 20\% expected with none & \notsupported{} so far \\
+H2, seed-conditioned transfer & Requires coupled initialization (Stage B) & \untested \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+The best seed-mean loss falls with depth: $3.93$--$3.95$ nats at $L = 4$, $3.77$ at $L = 8$ and $3.66$--$3.69$
+at $L = 16$. No run diverged.
+
+\section{Learning-rate landscapes and transfer across depth}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{fig1_landscapes}
+  \caption{Final validation loss against the base learning rate, one panel per depth. Lines: mean over seeds
+  0--2; bands: $\pm$ one standard error; dots: individual seeds; stars: grid optimum. The dashed line is the
+  proxy optimum ($4\times10^{-3}$). At $L = 8$ the three rules coincide.}
+  \label{fig:landscapes}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.66\linewidth]{fig2_optimum_vs_depth}
+  \caption{Optimal learning rate relative to the proxy's, from the vertex of a quadratic in
+  $\log_2\eta$ fitted to the seed-mean landscape. Error bars: 95\% paired seed bootstrap. Shaded band: the grid.
+  Triangles: the optimum lies below the grid (no interior vertex).}
+  \label{fig:optimum}
+\end{figure}
+
+\begin{table}[H]
+  \centering\small
+  \caption{Transfer from the proxy depth $\Lz = 8$. \emph{Vertex}: optimum of the quadratic fit as a multiple of
+  $4\times10^{-3}$ ($\dagger$: outside the grid; \emph{edge}: no interior minimum). \emph{Shift}: vertex
+  minus the proxy's, in $\log_2$ units. \emph{Regret}: target loss at the proxy's grid optimum minus the target's
+  best grid loss. \emph{Pearson}: correlation of the proxy and target seed-mean landscapes. Brackets: 95\%
+  paired seed bootstrap.}
+  \label{tab:transfer}
+  \tab{tab_transfer}
+\end{table}
+
+\paragraph{Reading.}
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{Upward ($8 \to 16$).} $\alpha = 0.5$ and $0.75$ keep the optimum within a factor of about $1.2$
+        of the proxy's. $\alpha = 1$ pushes it towards larger learning rates. Its landscape is flat between
+        $\times1$ and $\times2$, so using the proxy rate costs little.
+  \item \textbf{Downward ($8 \to 4$).} Every rule needs a smaller rate than the grid contains.
+  \item \textbf{Overall.} In $\eta_{\mathrm{base}}$ units, the optimum grows with depth under all three rules,
+        fastest for $\alpha = 1$.
+  \item \textbf{Which direction matters.} $L = 4$ is below the reference depth, where depth-limit rules are
+        least expected to hold, so the upward direction is the relevant test.
+\end{itemize}
+
+\section{Seed variability}
+
+\begin{table}[H]
+  \centering\small
+  \caption{Seed-to-seed variability. \emph{Pooled seed sd}: root-mean of the per-learning-rate variances over
+  seeds. \emph{LR effect}: range of the seed-mean loss over the grid. \emph{Seed main-effect share}: fraction of
+  the seed-related sum of squares explained by a seed effect that is constant across learning rates. With no
+  persistent effect, its expectation is the degrees-of-freedom ratio $0.20$.}
+  \label{tab:variability}
+  \tab{tab_variability}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{fig3_early_start}
+  \caption{Left: each completed run's deviation from its cell mean (same $\alpha$, $L$ and learning rate) at
+  the first evaluation (step 250) against its final deviation; dashed: least-squares line through the origin.
+  Right: validation curves of the three seeds at $L = 8$, $\eta = 1.5\times$ proxy.}
+  \label{fig:early}
+\end{figure}
+
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{Size.} The seed sd is $0.02$--$0.07$ nats; the learning-rate effect across the grid is
+        $0.10$--$0.17$ nats (Table~\ref{tab:variability}).
+  \item \textbf{Heavy tail.} In a few cells one seed ends about $0.15$ nats away from the others
+        ($L = 8$ at $\times1.5$, $L = 16$ at $\times2$ for $\alpha \leq 0.75$, $L = 4$ at $\times0.75$). These runs
+        have no loss spikes and do not diverge. They start slowly (once, fast) and keep a roughly parallel gap
+        to the end (Figure~\ref{fig:early}, right).
+  \item \textbf{Early determination.} Across all 118 completed runs, the deviation at step 250 predicts the final
+        deviation: $r = 0.70$, $r^2 = 0.50$, slope $0.26$. Half of the final seed variance is fixed after 16\% of
+        training, and about a quarter of the early gap survives to the end at this horizon.
+  \item \textbf{$\alpha = 1$.} None of the six runs that deviate by more than $0.08$ nats is $\alpha = 1$. At
+        $L = 16$ its three $\times2$ runs end within $0.03$ nats of each other, which is why its seed sd is lowest.
+  \item \textbf{No persistent seed quality.} At a fixed depth, seeds are not consistently good or bad across
+        learning rates (seed main-effect shares $0.02$--$0.39$ around the null $0.20$). At this horizon the seed
+        effect behaves like a run-level event, not a stable property of the initialization.
+\end{itemize}
+
+\section{Initialization Monte-Carlo (local check)}
+
+\paragraph{Settings.} Deep family (width 512, 16 heads of 32), $L \in \{8, 16, 32, 64\}$, 32 init seeds,
+$4 \times 128$ tokens from the local \texttt{fineweb\_30k} sample, forward passes only. Each seed's network is
+drawn exactly as the training runs draw it, and the three values of $\alpha$ are evaluated on the same draw.
+
+\paragraph{Observables.}
+\begin{itemize}[leftmargin=12pt]
+  \item $\mathrm{inc}_1 = \mathrm{rms}(h_L - h_0)/\mathrm{rms}(h_0)$: how far the residual stream moves from the
+        embedding.
+  \item $\mathrm{proj} = \langle u, h_L - h_0\rangle/\mathrm{rms}(h_0)$, averaged over tokens, for a fixed unit
+        vector $u$: a signed, linear readout of the random path.
+\end{itemize}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{fig4_init_mc}
+  \caption{Initialization Monte-Carlo, 32 seeds. Left: mean increment $\mathbb{E}[\mathrm{inc}_1]$; right:
+  seed standard deviation of $\mathrm{proj}$. Dotted lines: $L^{1/2-\alpha}$ through the $L = 8$ point.}
+  \label{fig:initmc}
+\end{figure}
+
+\begin{table}[H]
+  \centering\small
+  \caption{Depth exponents $p$ in $\text{statistic} \propto L^{p}$ (95\% paired seed bootstrap).}
+  \label{tab:initexp}
+  \tab{tab_init_exponents}
+\end{table}
+
+\begin{table}[H]
+  \centering\small
+  \caption{Paired differences between consecutive depths, same seeds ($\pm$ 95\% Student-$t$ half-width).}
+  \label{tab:initdiff}
+  \tab{tab_init_differences}
+\end{table}
+
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{$\alpha = 1/2$:} the random increment stays of order one as depth grows.
+  \item \textbf{$\alpha = 1$:} it shrinks as $L^{-1/2}$, as predicted.
+  \item \textbf{Convergence of expectations.} The expected token cosine converges at $\alpha = 1/2$. Its successive
+        differences ($0.023$, $0.016$, $0.012$) shrink more slowly than $1/L$. That is not conclusive with 32 seeds
+        and four depths; the planned 256-seed run (depths up to 128) will settle it.
+\end{itemize}
+
+\section{Caveats}
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{Three seeds.} A three-seed bootstrap has only ten distinct resamples, so the intervals are
+        coarse. Seeds 3--7 are still running.
+  \item \textbf{Short horizon.} Each run trains on $5\times10^{7}$ tokens, and the optimal learning rate depends
+        on the horizon.
+  \item \textbf{Grid too narrow.} It does not bracket the optimum at $L = 4$ (all $\alpha$) or at $L = 16$ for
+        $\alpha = 1$.
+  \item \textbf{Hardware noise floor about $0.01$ nats.} The pilot's $4\times10^{-3}$ run and the identical Stage A
+        run ran on different GPU types; their first steps match exactly and they end at $3.821$ vs $3.830$.
+\end{itemize}
+
+\section{Next steps}
+\begin{enumerate}[leftmargin=14pt]
+  \item Let Stage A finish (seeds 3--7: 159 runs, about 60--70 GPU-hours at the observed GPU mix), then
+        regenerate this report (\texttt{cluster/seed\_transfer\_analysis.py -{}-plot -{}-latex}).
+  \item Bracket every optimum: add $\times0.25$ and $\times0.35$ at $L = 4$, and $\times3$ and $\times4$ at
+        $L = 16$ for $\alpha = 1$, with the same seeds.
+  \item Submit the deep pilot and the 256-seed initialization Monte-Carlo.
+  \item Characterise the early event: evaluate every 25 steps over the first 500, for a few slow- and fast-start
+        pairs.
+  \item Stage B (coupled initialization). Seed effects here are an early event and are not persistent across
+        learning rates, so a coupling must align the early dynamics to have a chance. Decide once Stage A is
+        complete.
+  \item Head-dimension dependence of depth transfer (protocol H10, Stage A-h). At fixed width 256, repeat the
+        transfer test with $d_{\mathrm{head}} \in \{16, 32, 64, 128\}$ (a 7-point learning-rate grid,
+        $\alpha \in \{0.5, 1\}$, $L \in \{8, 16, 32\}$, 4 seeds) and ask whether the optimum shift, the regret
+        and the seed sd depend on $d_{\mathrm{head}}$.
+\end{enumerate}
+
+\appendix
+
+\section{Run details}\label{app:details}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{3.3cm} X}
+\toprule
+Model & Width 256, 4 heads of 64, SwiGLU inner width 704, context 512, vocabulary 4096; depth 4 / 8 / 16 with
+        $5.3$M / $8.5$M / $15.0$M parameters \\
+Parameterization & \texttt{alpha\_family}, base width 256, base depth 8: hidden LR $\times m_L^{\alpha-1}$,
+        branch $\times m_L^{-\alpha}$, block Adam $\varepsilon \times m_L^{-\alpha}$; attention scale $1/d_{\mathrm{head}}$ \\
+Initialization & Normal, standard deviation $0.02$ (norm gains 1). The seed integer is shared across depths but
+        the draws are not aligned (\texttt{same\_integer}) \\
+Data & FineWeb 2B tokenized with BPE-4096. Data seed 0 for every run (same batches, same order). Validation:
+        256 fixed windows of 512 tokens \\
+Training & $49{,}971{,}200$ tokens = 1,525 steps of 32,768 tokens; AdamW ($\beta_1 = 0.9$, $\beta_2 = 0.95$,
+        $\varepsilon_{\mathrm{base}} = 10^{-8}$, weight decay $0.1$); no gradient clipping; 10\% linear warmup,
+        linear decay to $0.1\times$; fp32 \\
+Learning-rate grid & $\eta_{\mathrm{base}} = 4\times10^{-3} \times \{0.5, 0.75, 1, 1.5, 2\}$ \\
+Seeds & 3 seed families (0--2), paired across learning rates and depths \\
+Intervals & Student-$t$ for means; paired seed bootstrap (4,000 resamples) for optimum, shift and regret \\
+Compute & Training-loop wall time: pilot 2.0 GPU-hours; Stage A 49.8 GPU-hours so far. GPUs ran at $1.5$ or
+        $8.8$ TFLOP/s (67 / 51 runs) \\
+Failed / diverged & 0 / 0 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\section{All final losses (seeds 0--2)}\label{app:losses}
+{\small Bold: the best seed-mean learning rate for each $(\alpha, L)$.}
+{\small\tab{tab_per_seed}}
+
+\end{document}
