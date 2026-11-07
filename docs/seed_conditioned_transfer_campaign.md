@@ -188,6 +188,37 @@ Combine them multiplicatively with the existing width/depth rules. First verify 
 run a small factorial test of depth x batch x token horizon. Do not infer factorization from one diagonal
 scaling path.
 
+### H10. Does a larger head dimension d_head improve depth transfer?
+
+Added 2026-11-07 after the interim Stage A report (`results/seed_transfer/report_2026-11-07_stage_a_interim.pdf`).
+In Stage A (width 256, d_head 64, 4 heads), the depth 8 -> 16 optimum stays within a factor ~1.2 of the proxy
+optimum for alpha = 0.5 and 0.75. It moves up by a factor >= 1.5 for alpha = 1, and the seed spread is 0.02-0.07
+nats. Question: does the head dimension d_head change how well hyperparameters transfer across depth?
+
+Factor: d_head at fixed width d_model = 256, so heads = 256 / d_head. Parameter count, FLOPs and every
+width/depth multiplier are then identical across arms; only how the width is split into heads changes.
+Under muP the attention logit scale is 1 / d_head (`attn_scale = inv_head_dim`, as in Stage A).
+
+Hypothesis (direction to be measured, not assumed): the depth-transfer error depends on d_head,
+
+```text
+|shift(d_head, L)| = |log2 eta*(d_head, L) - log2 eta*(d_head, L0)|   and   regret(d_head, L)
+```
+
+decrease as d_head grows. Per-head quantities average over more coordinates, so per-head noise is smaller.
+The opposite is also plausible: fewer heads means less averaging across heads. Two limits frame it: many heads
+of fixed d_head (infinite-head) vs few wide heads (with the 1 / d_head scale, attention at initialization
+approaches uniform and heads become similar).
+
+Secondary measurements:
+
+- head-dimension transfer at L0: does eta*(d_head, L0) depend on d_head?
+- seed sd of the final loss against d_head, per alpha (which source of seed dependence the head split controls);
+- the early fast/slow-start event of Stage A: its frequency against d_head.
+
+Optional arm: attention scale 1 / sqrt(d_head) at the same d_head values, to separate the head dimension from the
+scale rule. At fixed d_head the two scales differ only by a constant, but across d_head they do not.
+
 ## Required implementation
 
 ### 1. Configuration schema
@@ -343,6 +374,20 @@ No coupling implementation is needed for this stage.
 
 This stage estimates seed variance, population landscape transfer and the compute needed for later stages. It
 does not test same-path transfer; label it accordingly.
+
+### Stage A-h: head-dimension dependence of depth transfer (H10, next after Stage A)
+
+- Width 256 fixed; d_head in {16, 32, 64, 128} (16 / 8 / 4 / 2 heads). The d_head = 64 arm is Stage A
+  (reuse its runs where the grid points coincide).
+- alpha in {0.5, 1.0}; depths L in {8, 16, 32}, with L0 = 8 shared across alphas as in Stage A.
+- LR grid: 7 points with factor sqrt(2) spacing, eta_base = 4e-3 x {0.35, ..., 2.83}. Stage A's 5-point grid
+  (x0.5-x2) did not bracket every optimum.
+- 4 init seeds, data_seed 0, the same 50M-token horizon and 32,768-token batch as Stage A.
+- Cost: FLOPs do not depend on d_head at fixed width. The three new arms (16, 32, 128) need about 90 GPU-hours if
+  every run gets a fast node (8.8 TFLOP/s), about 5x on slow nodes; without L = 32, about 35. Check SDPA throughput
+  at d_head 16 and 128 before trusting this estimate.
+- Report the optimum shift and regret against d_head with paired seed-bootstrap intervals, eta*(d_head, L0), and
+  the seed sd against d_head per alpha.
 
 ### Stage B: coupling validation
 
