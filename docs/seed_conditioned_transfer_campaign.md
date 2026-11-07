@@ -188,36 +188,37 @@ Combine them multiplicatively with the existing width/depth rules. First verify 
 run a small factorial test of depth x batch x token horizon. Do not infer factorization from one diagonal
 scaling path.
 
-### H10. Does a larger head dimension d_head improve depth transfer?
+### H10. Head dimension, width and the variance of the depth-transfer error
 
 Added 2026-11-07 after the interim Stage A report (`results/seed_transfer/report_2026-11-07_stage_a_interim.pdf`).
-In Stage A (width 256, d_head 64, 4 heads), the depth 8 -> 16 optimum stays within a factor ~1.2 of the proxy
-optimum for alpha = 0.5 and 0.75. It moves up by a factor >= 1.5 for alpha = 1, and the seed spread is 0.02-0.07
-nats. Question: does the head dimension d_head change how well hyperparameters transfer across depth?
+Stage A (width 256, d_head 64) gives a seed spread of 0.02-0.07 nats, partly set by an early fast/slow-start
+event. Question: for each head dimension d_head in {16, 32, 64, ...}, how does the seed-to-seed *variance* of the
+depth-transfer error change as the width W grows (more heads of the same size, heads = W / d_head)?
 
-Factor: d_head at fixed width d_model = 256, so heads = 256 / d_head. Parameter count, FLOPs and every
-width/depth multiplier are then identical across arms; only how the width is split into heads changes.
-Under muP the attention logit scale is 1 / d_head (`attn_scale = inv_head_dim`, as in Stage A).
-
-Hypothesis (direction to be measured, not assumed): the depth-transfer error depends on d_head,
+Per-seed transfer error. The proxy and target runs of seed s share the same seed integer and the same data
+order, so they are paired:
 
 ```text
-|shift(d_head, L)| = |log2 eta*(d_head, L) - log2 eta*(d_head, L0)|   and   regret(d_head, L)
+e_s(d_head, W, L) = log2 eta*_s(L) - log2 eta*_s(L0)
+r_s(d_head, W, L) = loss_s(L, eta*_s(L0)) - min_eta loss_s(L, eta)
 ```
 
-decrease as d_head grows. Per-head quantities average over more coordinates, so per-head noise is smaller.
-The opposite is also plausible: fewer heads means less averaging across heads. Two limits frame it: many heads
-of fixed d_head (infinite-head) vs few wide heads (with the 1 / d_head scale, attention at initialization
-approaches uniform and heads become similar).
+Here eta*_s is the optimum of seed s's own landscape: the vertex of a quadratic in log2 eta over the LR grid.
 
-Secondary measurements:
+- Primary statistics: Var_s(e) and Var_s(r) against W at fixed d_head, and against d_head at fixed W.
+- Mean_s(e) is the population transfer error of H1.
 
-- head-dimension transfer at L0: does eta*(d_head, L0) depend on d_head?
-- seed sd of the final loss against d_head, per alpha (which source of seed dependence the head split controls);
-- the early fast/slow-start event of Stage A: its frequency against d_head.
+Hypotheses, to be measured rather than assumed:
 
-Optional arm: attention scale 1 / sqrt(d_head) at the same d_head values, to separate the head dimension from the
-scale rule. At fixed d_head the two scales differ only by a constant, but across d_head they do not.
+- (a) At fixed d_head, Var_s(e) decreases as W grows. A decay like 1/W points to a finite-width fluctuation. A
+  plateau points to a width-independent part, such as the depth noise expected at alpha = 0.5 but not at alpha = 1.
+- (b) The decay rate or the plateau depends on d_head: many small heads vs few large ones.
+
+Noise floor. GPU nondeterminism (0.009 nats between GPU types in Stage A) makes per-seed optima noisy too.
+Duplicate runs (same config, same seed) estimate this floor, which is subtracted from Var_s(e).
+
+Power. With n seeds, the sd of e is known to about 1/sqrt(2(n-1)): 27% at n = 8, 18% at n = 16. A factor-2
+change in sd needs about 8 seeds per cell; a factor 1.5 needs about 16.
 
 ## Required implementation
 
@@ -375,19 +376,24 @@ No coupling implementation is needed for this stage.
 This stage estimates seed variance, population landscape transfer and the compute needed for later stages. It
 does not test same-path transfer; label it accordingly.
 
-### Stage A-h: head-dimension dependence of depth transfer (H10, next after Stage A)
+### Stage A-h: variance of the transfer error over d_head x width (H10, next after Stage A)
 
-- Width 256 fixed; d_head in {16, 32, 64, 128} (16 / 8 / 4 / 2 heads). The d_head = 64 arm is Stage A
-  (reuse its runs where the grid points coincide).
-- alpha in {0.5, 1.0}; depths L in {8, 16, 32}, with L0 = 8 shared across alphas as in Stage A.
-- LR grid: 7 points with factor sqrt(2) spacing, eta_base = 4e-3 x {0.35, ..., 2.83}. Stage A's 5-point grid
-  (x0.5-x2) did not bracket every optimum.
-- 4 init seeds, data_seed 0, the same 50M-token horizon and 32,768-token batch as Stage A.
-- Cost: FLOPs do not depend on d_head at fixed width. The three new arms (16, 32, 128) need about 90 GPU-hours if
-  every run gets a fast node (8.8 TFLOP/s), about 5x on slow nodes; without L = 32, about 35. Check SDPA throughput
-  at d_head 16 and 128 before trusting this estimate.
-- Report the optimum shift and regret against d_head with paired seed-bootstrap intervals, eta*(d_head, L0), and
-  the seed sd against d_head per alpha.
+- d_head in {16, 32, 64} (128 optional where W >= 256) x width W in {128, 256, 512} (1024 only if the trend needs
+  it); heads = W / d_head.
+- muP width scaling with base width 256 and attention scale 1 / d_head. The optimal eta_base should then not
+  depend on W; the deep pilot (W = 512, d_head 32) checks one point.
+- alpha = 0.5 (main) and alpha = 1 (control, at least at d_head = 64). Proxy L0 = 8, target L = 16 (32 optional).
+- LR grid: 5-7 points with sqrt(2) spacing that bracket the optimum. Stage A's grid did not bracket it everywhere.
+- Seeds: at least 8 per cell, preferably 16 (see Power under H10). data_seed 0, 50M tokens, 32,768-token batch.
+- Duplicates: for each (d_head, W), repeat the central LR for 4 seeds to estimate the noise floor.
+- Cost at 8.8 TFLOP/s (fast nodes), alpha = 0.5, L 8 -> 16, 5 LRs, 8 seeds:
+  - 3 x 3 grid of (d_head, W): about 145 GPU-hours;
+  - alpha = 1 control at d_head = 64: about 30;
+  - W = 1024: about 380 more;
+  - 16 seeds doubles everything; slow nodes are about 5-6x slower.
+  - W = 256, d_head = 64 reuses Stage A.
+- Report Var_s(e) and Var_s(r) (minus the duplicate floor) against W per d_head and alpha, with seed-bootstrap
+  intervals, plus Mean_s(e) and the per-cell landscapes.
 
 ### Stage B: coupling validation
 

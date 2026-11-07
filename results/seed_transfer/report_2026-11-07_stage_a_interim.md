@@ -81,9 +81,10 @@ Settings: deep family (width 512, 16 heads of 32), L = 8–64, 32 seeds, 4 × 12
    pairs.
 5. Stage B (coupled initialization). Seed effects here are an early event and not persistent across LRs, so a
    coupling must align the early dynamics to have a chance. Decide once Stage A is complete.
-6. Head-dimension dependence of depth transfer (protocol H10, Stage A-h). At fixed width 256, repeat the transfer
-   test with d_head in {16, 32, 64, 128} (7-point LR grid, alpha in {0.5, 1}, L in {8, 16, 32}, 4 seeds) and ask
-   whether the optimum shift, the regret and the seed sd depend on d_head.
+6. Variance of the transfer error over head dimension x width (protocol H10, Stage A-h). For d_head in {16, 32, 64}
+   and width in {128, 256, 512}, measure how the seed-to-seed variance of each seed's own optimum shift (8 -> 16)
+   changes as the width grows, at alpha = 0.5 (alpha = 1 as control). Use >= 8 seeds and duplicate runs to subtract
+   the hardware noise floor.
 
 ## Run details (protocol reporting)
 

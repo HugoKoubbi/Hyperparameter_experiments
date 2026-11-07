@@ -300,10 +300,10 @@ drawn exactly as the training runs draw it, and the three values of $\alpha$ are
   \item Stage B (coupled initialization). Seed effects here are an early event and are not persistent across
         learning rates, so a coupling must align the early dynamics to have a chance. Decide once Stage A is
         complete.
-  \item Head-dimension dependence of depth transfer (protocol H10, Stage A-h). At fixed width 256, repeat the
-        transfer test with $d_{\mathrm{head}} \in \{16, 32, 64, 128\}$ (a 7-point learning-rate grid,
-        $\alpha \in \{0.5, 1\}$, $L \in \{8, 16, 32\}$, 4 seeds) and ask whether the optimum shift, the regret
-        and the seed sd depend on $d_{\mathrm{head}}$.
+  \item Variance of the transfer error over head dimension $\times$ width (protocol H10, Stage A-h). For
+        $d_{\mathrm{head}} \in \{16, 32, 64\}$ and width $W \in \{128, 256, 512\}$, measure how the seed-to-seed
+        variance of each seed's own optimum shift ($8 \to 16$) changes as $W$ grows, at $\alpha = 0.5$ ($\alpha = 1$
+        as control). Use at least 8 seeds and duplicate runs to subtract the hardware noise floor.
 \end{enumerate}
 
 \appendix
