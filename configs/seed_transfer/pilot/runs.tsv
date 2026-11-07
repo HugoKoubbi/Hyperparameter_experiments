@@ -1,0 +1,8 @@
+configs/seed_transfer/pilot/L8_s0_lr1.250e-04.json	runs/seed_transfer/pilot/L8_s0_lr1.250e-04
+configs/seed_transfer/pilot/L8_s0_lr2.500e-04.json	runs/seed_transfer/pilot/L8_s0_lr2.500e-04
+configs/seed_transfer/pilot/L8_s0_lr5.000e-04.json	runs/seed_transfer/pilot/L8_s0_lr5.000e-04
+configs/seed_transfer/pilot/L8_s0_lr1.000e-03.json	runs/seed_transfer/pilot/L8_s0_lr1.000e-03
+configs/seed_transfer/pilot/L8_s0_lr2.000e-03.json	runs/seed_transfer/pilot/L8_s0_lr2.000e-03
+configs/seed_transfer/pilot/L8_s0_lr4.000e-03.json	runs/seed_transfer/pilot/L8_s0_lr4.000e-03
+configs/seed_transfer/pilot/L8_s0_lr8.000e-03.json	runs/seed_transfer/pilot/L8_s0_lr8.000e-03
+configs/seed_transfer/pilot/L8_s0_lr1.600e-02.json	runs/seed_transfer/pilot/L8_s0_lr1.600e-02

@@ -1,0 +1,56 @@
+{
+  "model": {
+    "vocab_size": 4096,
+    "context_length": 512,
+    "d_model": 256,
+    "depth": 4,
+    "head_dim": 64,
+    "ffn_dim": 704,
+    "attn_scale": "inv_head_dim",
+    "attn_backend": "sdpa"
+  },
+  "param": {
+    "preset": "alpha_family",
+    "alpha": 0.5,
+    "base_width": 256,
+    "base_depth": 8,
+    "init_std": 0.02
+  },
+  "optim": {
+    "name": "adamw",
+    "lr": 0.004,
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "grad_clip": null,
+    "warmup_tokens": 4997120,
+    "decay": "linear",
+    "min_lr_ratio": 0.1
+  },
+  "data": {
+    "manifest": "data/fineweb_2b/manifest.json",
+    "microbatch_sequences": 32,
+    "accumulation_steps": 2,
+    "data_seed": 0,
+    "val_sequences": 256,
+    "probe_sequences": 16,
+    "probe_length": 512
+  },
+  "train": {
+    "seed": 5,
+    "train_tokens": 49971200,
+    "log_interval_steps": 10,
+    "eval_interval_steps": 250,
+    "checkpoint_interval_steps": 250,
+    "keep_full_checkpoints": 1,
+    "device": "cuda",
+    "precision": "fp32"
+  },
+  "logging": {
+    "wandb": true,
+    "project": "depthlab-seed-transfer",
+    "entity": null,
+    "name": "seedtr-stage_a-a0.5_L4_s5_x1",
+    "mode": "online",
+    "save_checkpoints": false
+  }
+}
