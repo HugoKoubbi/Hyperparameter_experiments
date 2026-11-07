@@ -376,24 +376,37 @@ No coupling implementation is needed for this stage.
 This stage estimates seed variance, population landscape transfer and the compute needed for later stages. It
 does not test same-path transfer; label it accordingly.
 
-### Stage A-h: variance of the transfer error over d_head x width (H10, next after Stage A)
+### Stage S: deeper and wider (H1 at scale, H10); planned 2026-11-07 for a 2,000 GPU-hour budget
 
-- d_head in {16, 32, 64} (128 optional where W >= 256) x width W in {128, 256, 512} (1024 only if the trend needs
-  it); heads = W / d_head.
-- muP width scaling with base width 256 and attention scale 1 / d_head. The optimal eta_base should then not
-  depend on W; the deep pilot (W = 512, d_head 32) checks one point.
-- alpha = 0.5 (main) and alpha = 1 (control, at least at d_head = 64). Proxy L0 = 8, target L = 16 (32 optional).
-- LR grid: 5-7 points with sqrt(2) spacing that bracket the optimum. Stage A's grid did not bracket it everywhere.
-- Seeds: at least 8 per cell, preferably 16 (see Power under H10). data_seed 0, 50M tokens, 32,768-token batch.
-- Duplicates: for each (d_head, W), repeat the central LR for 4 seeds to estimate the noise floor.
-- Cost at 8.8 TFLOP/s (fast nodes), alpha = 0.5, L 8 -> 16, 5 LRs, 8 seeds:
-  - 3 x 3 grid of (d_head, W): about 145 GPU-hours;
-  - alpha = 1 control at d_head = 64: about 30;
-  - W = 1024: about 380 more;
-  - 16 seeds doubles everything; slow nodes are about 5-6x slower.
-  - W = 256, d_head = 64 reuses Stage A.
-- Report Var_s(e) and Var_s(r) (minus the duplicate floor) against W per d_head and alpha, with seed-bootstrap
-  intervals, plus Mean_s(e) and the per-cell landscapes.
+Implemented in `cluster/seed_transfer.py` (stages `width_pilot`, `var`, `scale`, and `init_mc --widths --head-dims`).
+Shapes: SwiGLU width 11/4 x d_model; muP width scaling with base width 256; attention scale 1 / d_head; the
+microbatch shrinks with width x depth (memory estimate <= 12 GB) while the batch stays 32,768 tokens; 50M tokens;
+data_seed 0; LR grid eta_base = centre x {0.5, 0.71, 1, 1.41, 2, 2.83, 4}.
+
+Cluster capacity measured 2026-11-07: clust12 holds the only fast GPU (one GPU, MPS enabled); clust3, clust7 and
+clust8 are about 5.5x slower. `SBATCH_EXCLUDE='clust[3-12]'` was set but not applied to the Stage A arrays. A
+1,000-fast-hour plan would take about six weeks on clust12 alone, so the default stages are sized down:
+
+| Step | Stage | Design | GPU-h, fast GPU | GPU-h, Stage A node mix |
+|---|---|---|---|---|
+| 0 | `width_pilot` | L0 = 8, d_head 64, W in {128, 512, 1024}, one seed, 8 LRs: centres the grids, tests muP width transfer | 11 | 42 |
+| 0 | `init_mc --widths 128 256 512 1024 --head-dims 16 32 64 128` | 128 seeds, L 8-64, forward only: seed variance of the random path against W, d_head and heads at initialization | ~2 | ~3 |
+| 1 | `var` (H10) | W in {128, 256, 512} x d_head in {16, 64} (2-32 heads; 128/16 and 512/64 both have 8 heads); alpha in {0.5, 1}; L 8 -> 16; 5 LRs (x0.71-x2.83); 8 seeds + 4 duplicate seeds at the centre LR | 180 | 659 |
+| 1 | `scale` (H1 at scale) | W = 512, d_head 64, L in {8, 16, 32}; alpha in {0.5, 1}; 5 LRs; 3 seeds | 57 | 207 |
+
+Routing:
+
+- `var` runs on clust12 only (`CLUSTER_NODELIST=clust12`). One GPU type means one hardware noise floor, which the
+  duplicates measure. Runs execute one at a time: about 7-8 days.
+- `scale`, `width_pilot` and `init_mc` run on the other nodes (`CLUSTER_EXCLUDE=clust12`), in parallel.
+- Total: about 500-600 GPU-hours, roughly a quarter of the 2,000-hour budget, in about a week of wall time.
+- Full factorial (d_head 16/32/64, L up to 32 or 64, W = 1024; about 1,000 fast GPU-hours): pass `--head-dims`
+  and `--mults` and extend the depth tables in `STAGES`. It needs more fast GPUs than the cluster has.
+
+The analysis of `var` needs per-seed optima: the vertex of each seed's own landscape at L0 and at the target, giving
+e_s and r_s (H10). It also needs the duplicate-run floor and a regression of log Var_s(e) on log W and log d_head;
+the diagonal cells with constant heads = W / d_head (8 heads: 128/16, 256/32, 512/64) separate a heads effect from
+a width effect.
 
 ### Stage B: coupling validation
 
