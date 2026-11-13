@@ -234,17 +234,20 @@ class Transformer(nn.Module):
         self.readout = Readout(cfg.width, cfg.vocab_size)
 
     def forward(self, idx: torch.Tensor, trace: dict | None = None, layers: list[int] | None = None,
-                branch_scale: float = 1.0, branch_factors: list[tuple] | None = None) -> torch.Tensor:
+                branch_scale: float = 1.0, branch_factors: list[tuple] | None = None,
+                block_overrides: dict | None = None) -> torch.Tensor:
         """Logits of the full network, or of the sub-network that applies only `layers`.
 
         `layers` lists positions in the applied stack (0 .. depth * loop_count - 1, see `applied_blocks`), in the
         order they run; skipped blocks are not computed. `branch_scale` multiplies every applied branch, e.g.
         applied / len(layers) to keep the total residual step of a uniformly thinned stack. `branch_factors` gives
         one (g_attention, g_mlp) pair per applied position (see Block.forward), e.g. learned residual factors.
+        `block_overrides` maps an applied position to a module with Block's forward signature that runs in place of
+        that block (e.g. an adapted copy; the network's own block is then not used).
         """
         if idx.shape[1] > self.cfg.context_length:
             raise ValueError(f"sequence length {idx.shape[1]} exceeds context_length {self.cfg.context_length}")
-        h = self.backbone(self.embedding(idx), trace, layers, branch_scale, branch_factors)
+        h = self.backbone(self.embedding(idx), trace, layers, branch_scale, branch_factors, block_overrides)
         _record(trace, "resid_final", h)
         x = self.final_norm(h)
         _record(trace, "final_norm_out", x)
@@ -257,13 +260,16 @@ class Transformer(nn.Module):
         return [(f"block{i}", block) for i, block in enumerate(self.blocks)]
 
     def backbone(self, h: torch.Tensor, trace: dict | None, layers: list[int] | None = None,
-                 branch_scale: float = 1.0, branch_factors: list[tuple] | None = None) -> torch.Tensor:
+                 branch_scale: float = 1.0, branch_factors: list[tuple] | None = None,
+                 block_overrides: dict | None = None) -> torch.Tensor:
         applied = self.applied_blocks()
         positions = list(range(len(applied))) if layers is None else list(layers)
         if branch_factors is not None and len(branch_factors) != len(positions):
             raise ValueError(f"{len(branch_factors)} branch factor pairs for {len(positions)} applied blocks")
         for j, position in enumerate(positions):
             prefix, block = applied[position]
+            if block_overrides is not None and position in block_overrides:
+                block = block_overrides[position]
             h = block(h, trace, prefix, branch_scale, None if branch_factors is None else branch_factors[j])
         return h
 

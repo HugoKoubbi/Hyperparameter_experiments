@@ -1,5 +1,6 @@
 """Depth compression with learned residual factors: the scientific invariants of depthlab/compress.py."""
 
+import copy
 import math
 from pathlib import Path
 
@@ -8,8 +9,8 @@ import torch
 from torch import nn
 
 from depthlab.compress import (FitSettings, Group, Plan, ResidualGates, Source, Windows, arm_logits,
-                               calibration_windows, evaluate, fit, freeze, kl_sum, load_artifact, make_plan,
-                               network_fingerprint, nll_sum, save_artifact, validate_plan)
+                               calibration_windows, evaluate, fit, freeze, init_gates_from, kl_sum, load_artifact,
+                               make_plan, network_fingerprint, nll_sum, save_artifact, validate_plan, weight_change)
 from depthlab.data import fixed_windows
 from depthlab.model import RMSNorm
 from depthlab.train import build
@@ -271,3 +272,152 @@ def test_saved_gates_reproduce_the_student_and_refuse_another_source(tiny_manife
     other, other_cfg = net(depth=4)
     with pytest.raises(ValueError, match="architecture"):
         load_artifact(tmp_path / "gates", _source(other, other_cfg))
+
+
+# ---- 11. compressed ranges: blocks after the range run intact ------------------------------------------------------
+
+def test_range_plan_keeps_the_blocks_after_the_range_intact():
+    plan = make_plan(10, cutoff=0, stop=6)
+    assert plan.layers == [0, 2, 4, 6, 7, 8, 9] and plan.name == "range0-6_g2_first"
+    assert plan.corrections() == [2, 2, 2, 1, 1, 1, 1] and plan.gated() == [True] * 3 + [False] * 4
+    assert make_plan(10, cutoff=1, stop=6, pattern="last").layers == [0, 2, 4, 5, 6, 7, 8, 9]
+    three = make_plan(16, cutoff=0, group_size=3, stop=12)
+    assert three.layers == [0, 3, 6, 9, 12, 13, 14, 15] and three.corrections() == [3] * 4 + [1] * 4
+    assert make_plan(10, 2, stop=10) == make_plan(10, 2) and make_plan(10, 2).name == "cut2_g2_first"
+    assert Plan.from_dict(plan.to_dict()) == plan
+    old = make_plan(10, 2).to_dict()
+    del old["stop"]  # an artifact saved before ranges existed
+    assert Plan.from_dict(old) == make_plan(10, 2)
+    for bad in ({"cutoff": 4, "stop": 2}, {"cutoff": 0, "stop": 11}):
+        with pytest.raises(ValueError):
+            make_plan(10, **bad)
+    with pytest.raises(ValueError):  # a block after the compressed range may not be compressed
+        validate_plan(Plan(6, 0, 2, "first", (Group(0, 2, 0), Group(2, 4, 2), Group(4, 6, 4)), stop=4))
+
+
+# ---- 12. more expressive corrections -------------------------------------------------------------------------------
+
+def test_a_block_override_by_an_identical_copy_changes_nothing():
+    model, _ = net(depth=4)
+    idx = tokens()
+    with torch.no_grad():
+        assert torch.equal(model(idx, block_overrides={2: copy.deepcopy(model.blocks[2])}), model(idx))
+        changed = copy.deepcopy(model.blocks[2])
+        changed.mlp.w_down.mul_(2.0)
+        assert not torch.equal(model(idx, block_overrides={2: changed}), model(idx))
+        assert torch.equal(model(idx, layers=[0, 1, 3], block_overrides={2: changed}), model(idx, layers=[0, 1, 3]))
+
+
+@pytest.mark.parametrize("kind", ["channel", "lora", "full"])
+def test_every_correction_starts_at_the_fixed_correction(kind):
+    model, _ = net(depth=6)
+    plan = make_plan(6, cutoff=0, stop=4)
+    gates = ResidualGates(plan, kind, model, rank=4)
+    idx = tokens()
+    with torch.no_grad():
+        learned = arm_logits(model, idx, plan, "learned", gates)
+        if kind == "channel":  # a vector of q instead of the scalar q: equal up to float rounding of s q
+            assert torch.allclose(learned, arm_logits(model, idx, plan, "fixed"), rtol=1e-6, atol=0)
+        else:  # B = 0 and exact copies: bitwise the scalar correction
+            assert torch.equal(learned, arm_logits(model, idx, plan, "learned", ResidualGates(plan)))
+    width = model.cfg.width
+    gated = len(gates.slots)
+    if kind == "channel":
+        assert gates.n_trainable() == 2 * gated * width
+    elif kind == "lora":
+        matrices = sum(sum(p.shape) for p in model.blocks[0].parameters() if p.dim() == 2)
+        assert gates.n_trainable() == 2 * gated + gated * 4 * matrices
+    else:
+        assert gates.n_trainable() == 2 * gated + gated * sum(p.numel() for p in model.blocks[0].parameters())
+
+
+def _fit_small(kind, manifest, plan, model, **settings):
+    gates = ResidualGates(plan, kind, model, rank=4, seed=3)
+    s = FitSettings(lr=0.05, microbatch=4, eval_every=1, adapter_lr=0.01 if kind in ("lora", "full") else None,
+                    **settings)
+    result = fit(model, plan, gates, calibration_windows(manifest, 32, 16, seed=1), _heldout(manifest)[0], s,
+                 torch.device("cpu"), QUIET)
+    return gates, s, result
+
+
+@pytest.mark.parametrize("kind", ["channel", "lora", "full"])
+def test_expressive_corrections_train_only_their_own_tensors(tiny_manifest, kind):
+    model, cfg = net(depth=6, manifest=tiny_manifest)
+    plan = make_plan(6, cutoff=0, stop=4)
+    before, fingerprint, idx = _snapshot(model), network_fingerprint(model), tokens()
+    with torch.no_grad():
+        full_before = model(idx)
+    gates, _, result = _fit_small(kind, tiny_manifest, plan, model)
+    after = _snapshot(model)
+    assert before.keys() == after.keys() and all(torch.equal(before[k], after[k]) for k in before)
+    assert network_fingerprint(model) == fingerprint
+    with torch.no_grad():
+        assert torch.equal(model(idx), full_before)
+    assert all(not p.requires_grad for p in model.parameters())
+    assert result["best_val_kl"] <= result["history"][0]["val_kl"]
+    if kind == "channel":
+        assert gates.delta_attn.shape == (len(gates.slots), cfg.model.width)
+        assert gates.delta_attn.std(-1).min() > 0  # the channels moved apart
+    else:
+        assert all(v > 0 for v in weight_change(gates, model).values())
+        if kind == "lora":  # the copies' own matrices stay frozen: only A and B moved
+            assert all(not p.requires_grad for n, p in gates.adapted.named_parameters() if n.endswith("original"))
+            assert all(torch.equal(m.parametrizations.w_down.original, model.blocks[int(k)].mlp.w_down)
+                       for k, b in gates.adapted.items() for m in [b.mlp])
+
+
+@pytest.mark.parametrize("kind", ["channel", "lora", "full"])
+def test_saved_corrections_reproduce_the_student(tiny_manifest, tmp_path, kind):
+    model, cfg = net(depth=6, manifest=tiny_manifest)
+    plan = make_plan(6, cutoff=0, stop=4)
+    gates, settings, result = _fit_small(kind, tiny_manifest, plan, model)
+    source = _source(model, cfg)
+    save_artifact(tmp_path / "gates", gates, plan, source, settings, result, {}, seed=1)
+    loaded, loaded_plan, payload = load_artifact(tmp_path / "gates", source)
+    assert loaded.kind == kind and loaded_plan == plan
+    if kind == "lora":  # the frozen copies of the network's matrices are rebuilt from the source, not stored
+        assert not any(k.endswith("original") for k in payload["gate_state"])
+    idx = tokens()
+    with torch.no_grad():
+        assert torch.equal(arm_logits(model, idx, loaded_plan, "learned", loaded),
+                           arm_logits(model, idx, plan, "learned", gates))
+
+
+def test_merged_low_rank_updates_give_the_same_student():
+    model, _ = net(depth=6)
+    plan = make_plan(6, cutoff=0, stop=4)
+    gates = ResidualGates(plan, "lora", model, rank=4)
+    with torch.no_grad():
+        for p in gates.adapter_parameters():
+            p.add_(0.1 * torch.randn(p.shape, generator=torch.Generator().manual_seed(p.numel())))
+    idx = tokens()
+    merged = gates.merged_overrides()
+    with torch.no_grad():
+        reference = arm_logits(model, idx, plan, "learned", gates)
+        factors = [(float(a), float(m)) for a, m in gates.branch_factors()]
+        out = model(idx, layers=plan.layers, branch_factors=factors, block_overrides=merged)
+    assert torch.allclose(out, reference, rtol=1e-5, atol=1e-5)
+    assert all(not p.requires_grad for b in merged.values() for p in b.parameters())
+    assert all(not hasattr(m, "parametrizations") for b in merged.values() for m in b.modules())
+    with torch.no_grad():  # merging left the trainable student as it was
+        assert torch.equal(arm_logits(model, idx, plan, "learned", gates), reference)
+    assert all(hasattr(b.mlp, "parametrizations") for b in gates.adapted.values())
+
+
+def test_gates_can_start_from_a_scalar_fit(tiny_manifest, tmp_path):
+    model, cfg = net(depth=6, manifest=tiny_manifest)
+    plan = make_plan(6, cutoff=0, stop=4)
+    scalar, settings, result = _fit_small("scalar", tiny_manifest, plan, model)
+    source = _source(model, cfg)
+    save_artifact(tmp_path / "scalar", scalar, plan, source, settings, result, {}, seed=1)
+    lora = ResidualGates(plan, "lora", model, rank=2)
+    init_gates_from(lora, tmp_path / "scalar", source, plan)
+    assert torch.equal(lora.delta_attn, scalar.delta_attn) and torch.equal(lora.delta_mlp, scalar.delta_mlp)
+    idx = tokens()
+    with torch.no_grad():  # B = 0: the lora student starts exactly at the scalar fit
+        assert torch.equal(arm_logits(model, idx, plan, "learned", lora), arm_logits(model, idx, plan, "learned", scalar))
+    channel = ResidualGates(plan, "channel", model)
+    init_gates_from(channel, tmp_path / "scalar", source, plan)
+    assert torch.equal(channel.delta_attn, scalar.delta_attn[:, None].expand_as(channel.delta_attn))
+    with pytest.raises(ValueError, match="another plan"):
+        init_gates_from(ResidualGates(make_plan(6, 0)), tmp_path / "scalar", source, make_plan(6, 0))
