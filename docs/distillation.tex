@@ -1,0 +1,995 @@
+% Depth compression by distillation of residual step sizes: methods under study and status.
+% Build from the repository root with:
+%   mkdir -p output/pdf
+%   latexmk -pdf -interaction=nonstopmode -halt-on-error -file-line-error \
+%     -outdir=output/pdf docs/distillation.tex
+
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[english]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[a4paper,margin=2.05cm,headheight=15pt,footskip=28pt]{geometry}
+\usepackage[dvipsnames,table]{xcolor}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{listings}
+\usepackage[most]{tcolorbox}
+\usepackage{fancyhdr}
+\usepackage{lastpage}
+\usepackage{titlesec}
+\usepackage{parskip}
+\usepackage{xurl}
+\usepackage[section]{placeins}
+\usepackage{pgfplots}
+\usepgfplotslibrary{groupplots}
+\usetikzlibrary{decorations.pathreplacing}
+\pgfplotsset{compat=1.18}
+\usepackage{hyperref}
+
+\definecolor{DepthNavy}{HTML}{17324D}
+\definecolor{DepthBlue}{HTML}{276A9C}
+\definecolor{DepthCyan}{HTML}{DDEFF7}
+\definecolor{DepthGreen}{HTML}{317A5B}
+\definecolor{DepthGreenLight}{HTML}{E8F5EE}
+\definecolor{DepthOrange}{HTML}{A95920}
+\definecolor{DepthOrangeLight}{HTML}{FFF0E4}
+\definecolor{DepthRed}{HTML}{9E3B3B}
+\definecolor{DepthGray}{HTML}{56616C}
+\definecolor{DepthLight}{HTML}{F4F7F9}
+\definecolor{CodeBg}{HTML}{F7F9FA}
+\definecolor{CodeRule}{HTML}{D7DEE4}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=DepthBlue,
+  urlcolor=DepthBlue,
+  citecolor=DepthBlue,
+  pdftitle={Depth compression by distillation of residual step sizes},
+  pdfauthor={Run Ceremade project},
+  pdfsubject={Methods under study and status of the experiments}
+}
+
+\setlength{\parindent}{0pt}
+\renewcommand{\arraystretch}{1.18}
+\setlist[itemize]{leftmargin=1.45em,itemsep=0.25em,topsep=0.3em}
+\setlist[enumerate]{leftmargin=1.65em,itemsep=0.35em,topsep=0.35em}
+
+\titleformat{\section}{\Large\bfseries\color{DepthNavy}}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\large\bfseries\color{DepthBlue}}{\thesubsection}{0.55em}{}
+\titlespacing*{\section}{0pt}{1.8em}{0.6em}
+\titlespacing*{\subsection}{0pt}{1.3em}{0.4em}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\color{DepthGray}\textbf{depthlab} depth compression}
+\fancyhead[R]{\small\color{DepthGray}Distillation of residual step sizes}
+\fancyfoot[L]{\small\color{DepthGray}State: 6 November 2026}
+\fancyfoot[R]{\small\color{DepthGray}Page \thepage\ of \pageref*{LastPage}}
+\renewcommand{\headrulewidth}{0.35pt}
+\renewcommand{\footrulewidth}{0pt}
+
+\lstset{basicstyle=\ttfamily\small, backgroundcolor=\color{CodeBg}, frame=single, rulecolor=\color{CodeRule},
+  framesep=6pt, breaklines=true, columns=fullflexible, keepspaces=true, showstringspaces=false, upquote=true}
+
+\newtcolorbox{summarybox}[1][]{enhanced, breakable, colback=DepthCyan, colframe=DepthBlue, boxrule=0.65pt,
+  arc=1.5mm, left=2.5mm, right=2.5mm, top=2mm, bottom=2mm, title={#1}, fonttitle=\bfseries, coltitle=white,
+  before upper={\raggedright}}
+\newtcolorbox{warningbox}[1][]{enhanced, breakable, colback=DepthOrangeLight, colframe=DepthOrange,
+  boxrule=0.65pt, arc=1.5mm, left=2.5mm, right=2.5mm, top=2mm, bottom=2mm, title={#1}, fonttitle=\bfseries,
+  coltitle=white, before upper={\raggedright}}
+\newtcolorbox{resultbox}[1][]{enhanced, breakable, colback=DepthGreenLight, colframe=DepthGreen,
+  boxrule=0.65pt, arc=1.5mm, left=2.5mm, right=2.5mm, top=2mm, bottom=2mm, title={#1}, fonttitle=\bfseries,
+  coltitle=white, before upper={\raggedright}}
+
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\KL}{\mathrm{KL}}
+\newcommand{\Lbase}{L_{\mathrm{base}}}
+\newcommand{\target}{\textcolor{DepthGreen}{\textbf{target}}}
+\newcommand{\testbed}{\textcolor{DepthOrange}{\textbf{test bed}}}
+
+\begin{document}
+
+{\color{DepthBlue}\rule{\textwidth}{2.2pt}}\\[0.5cm]
+{\LARGE\bfseries\color{DepthNavy} Depth compression of a CompleteP transformer\\[0.15cm]
+by distillation of residual step sizes}\\[0.35cm]
+{\large\color{DepthGray}The methods under study, how they are compared, and what has been measured so far}\\[0.25cm]
+{\color{DepthBlue}\rule{\textwidth}{0.8pt}}
+
+\begin{summarybox}[In short]
+\textbf{Question.} A trained 16-block CompleteP transformer degrades badly when blocks are deleted. If the network
+is read as an Euler discretization of an ODE in depth, deleting every other block should be compensated by doubling
+the step of the blocks that remain. Does restoring the step size, and then learning it, recover the full model?
+
+\textbf{Methods.} Five ways of running a sub-network of the same frozen model: the full model (teacher), naive
+pruning, a global rescale (earlier experiments), a fixed group correction (the ODE coarsening), and a learned
+correction obtained by distillation from the teacher, with two scalars per retained block and every original weight
+frozen.
+
+\textbf{Status.} Pilot, early ranges and richer corrections have been run on the target (131k test tokens; full model
+2.93 nats per token). Three findings:
+\begin{itemize}
+  \item \textbf{The ODE correction never helps}: doubling (or tripling) the step of the retained blocks is worse than
+        naive pruning in all six plans tried.
+  \item \textbf{Where to compress matters most}: keeping 12 of 16 blocks, removing blocks 0, 2, 4, 6 costs a KL of
+        0.43 nats with learned step sizes; removing blocks 9, 11, 13, 15 costs 1.81.
+  \item \textbf{Step sizes alone recover little; adapting the retained blocks recovers most}: keeping every other
+        block (8 of 16), learned step sizes recover 7\% of the gap to the full model, rank-8 updates of the retained
+        blocks 66\%, fully trained copies 80\% (test NLL 3.43), at the same 1.93$\times$ prefill speed-up.
+\end{itemize}
+\end{summarybox}
+
+\tableofcontents
+
+% ======================================================================================================================
+\section{The model and the depth-as-time reading}
+
+\paragraph{Target checkpoint.} \code{runs/fineweb\_2b\_completep}, step 7630: a decoder-only transformer of width
+512 and depth $L=16$, SwiGLU MLP of width 1024, byte-pair vocabulary of 4096 tokens, context 512, untied readout,
+46{,}154{,}240 parameters (41{,}959{,}424 in the blocks). It was trained with AdamW on 2.0B FineWeb tokens in
+float32 with the CompleteP parameterization \cite{completep}, $\alpha=1$, base depth $\Lbase=2$ and base width 256.
+Its validation loss at the end of training is 3.048 nats per token on the first 128 validation windows.
+
+\paragraph{Blocks.} Each block is pre-norm, with RMSNorm $N$ (with a gain), no biases and no dropout. Writing
+$A_\ell$ and $M_\ell$ for the attention and MLP branches of block $\ell\in\{0,\dots,L-1\}$,
+\begin{equation}\label{eq:block}
+  u_\ell = h_\ell + s\, A_\ell\big(N(h_\ell)\big), \qquad
+  h_{\ell+1} = u_\ell + s\, M_\ell\big(N(u_\ell)\big), \qquad
+  s = \Big(\frac{L}{\Lbase}\Big)^{-\alpha} = \frac{\Lbase}{L} = \frac18 .
+\end{equation}
+The same multiplier $s$ is applied to both branches. It is \emph{not} $1/L$: it is $\Lbase/L$. The logits are
+$\tfrac12\, W_{\mathrm{out}} N(h_L)$ (the factor $\tfrac12$ is the CompleteP readout multiplier $1/m_w$ with
+$m_w = 512/256$). The unit of removal throughout is a whole block (attention and MLP together).
+
+\paragraph{The ODE reading.} Write $h_{\ell+1} = h_\ell + s\,F_\ell(h_\ell)$ for the whole block update. With
+$t_\ell = \ell/L$, \eqref{eq:block} is one explicit Euler step of size $1/L$ for
+\[
+  \frac{dh}{dt} = \Lbase\, F(h,t), \qquad t\in[0,1],
+\]
+\emph{provided} that $F_\ell = F(\cdot, t_\ell)$ for a field $F$ that varies smoothly in $t$. CompleteP chooses
+$\alpha=1$ so that every block contributes an update of order $1/L$ and the features of all layers keep learning as
+$L$ grows \cite{completep}; it does not make the trained weights depend smoothly on depth. Whether trained residual
+networks do approach such a limit is a separate question \cite{sander}. The experiment below tests one consequence of
+the smooth reading: if it held, merging two consecutive steps into one step of twice the size would cost little.
+
+% ======================================================================================================================
+\section{Sub-networks: which blocks run, and with which step}
+
+A sub-network keeps the embedding, the final norm and the readout, and runs an ordered subset $S$ of the original
+blocks. A retained block may multiply each branch's multiplier by a factor:
+\begin{equation}\label{eq:student}
+  u = h + s\, g^{A}_\ell\, A_\ell\big(N(h)\big), \qquad
+  h' = u + s\, g^{M}_\ell\, M_\ell\big(N(u)\big), \qquad \ell \in S .
+\end{equation}
+Each retained block receives the current activation of the sub-network, not a cached activation of the full model.
+Skipped blocks are not computed at all, so the saving in compute is real.
+
+\paragraph{Plans.} A plan compresses a range $[k, b)$ of blocks with groups of $q$ blocks ($q=2$ unless stated):
+\begin{itemize}
+  \item blocks $0,\dots,k-1$ form an intact prefix and blocks $b,\dots,L-1$ an intact suffix: they run with $g=1$
+        and carry no trainable factor. $b=L$ (no intact suffix) is the default and the only case run before the
+        pilot;
+  \item the range $k,\dots,b-1$ is cut into consecutive groups of $q$ blocks; one block of each group runs, either
+        the \emph{first} or the \emph{last} (two distinct selections, each with its own factors);
+  \item a range whose length is not a multiple of $q$ ends with a shorter group; a group of one block runs
+        unchanged with $g=1$.
+\end{itemize}
+For each group the code records its start, its end, the retained block, the omitted blocks, the group length $q$ and
+its fixed correction $q$. Plans are validated: the groups tile the range, there is exactly one representative per
+group, nothing after $b$ is compressed, and the retained indices are unique and increasing.
+Figure~\ref{fig:plans} shows examples.
+
+\begin{figure}[!htb]
+\centering
+\begin{tikzpicture}[x=0.82cm, y=0.78cm, every node/.style={font=\scriptsize}]
+  \tikzset{
+    keep/.style={draw=DepthNavy, fill=DepthGray!35, minimum width=0.68cm, minimum height=0.5cm},
+    gated/.style={draw=DepthBlue, fill=DepthBlue!35, minimum width=0.68cm, minimum height=0.5cm},
+    skip/.style={draw=DepthGray!70, dashed, fill=white, minimum width=0.68cm, minimum height=0.5cm, text=DepthGray!70}
+  }
+  % row labels
+  \node[anchor=east, font=\small] at (-0.6, 0) {teacher};
+  \node[anchor=east, font=\small] at (-0.6,-1) {$k=0$, first};
+  \node[anchor=east, font=\small] at (-0.6,-2) {$k=8$, first};
+  \node[anchor=east, font=\small] at (-0.6,-3) {$k=8$, last};
+  \foreach \i in {0,...,15} {
+    \node at (\i, 0.65) {\i};
+    \node[keep] at (\i,0) {1};
+    % k = 0, first: even blocks run with g = 2
+    \pgfmathparse{int(mod(\i,2))}
+    \ifnum\pgfmathresult=0 \node[gated] at (\i,-1) {$g$}; \else \node[skip] at (\i,-1) {}; \fi
+    % k = 8
+    \ifnum\i<8
+      \node[keep] at (\i,-2) {1};
+      \node[keep] at (\i,-3) {1};
+    \else
+      \pgfmathparse{int(mod(\i,2))}
+      \ifnum\pgfmathresult=0
+        \node[gated] at (\i,-2) {$g$}; \node[skip] at (\i,-3) {};
+      \else
+        \node[skip] at (\i,-2) {}; \node[gated] at (\i,-3) {$g$};
+      \fi
+    \fi
+  }
+  \draw[DepthNavy, decorate, decoration={brace, amplitude=4pt, mirror}] (-0.4,-3.45) -- (7.4,-3.45)
+    node[midway, below=4pt] {intact prefix $[0,k)$, $g=1$};
+  \draw[DepthBlue, decorate, decoration={brace, amplitude=4pt, mirror}] (7.6,-3.45) -- (15.4,-3.45)
+    node[midway, below=4pt] {groups of two; the block marked $g$ runs, the dashed one is skipped};
+  % range [0, 8), last block of each pair; [8, 16) intact
+  \node[anchor=east, font=\small] at (-0.6,-4.9) {$[0,8)$, last};
+  \foreach \i in {0,...,15} {
+    \ifnum\i<8
+      \pgfmathparse{int(mod(\i,2))}
+      \ifnum\pgfmathresult=1 \node[gated] at (\i,-4.9) {$g$}; \else \node[skip] at (\i,-4.9) {}; \fi
+    \else
+      \node[keep] at (\i,-4.9) {1};
+    \fi
+  }
+\end{tikzpicture}
+\caption{Plans on the 16-block target. Grey: block run with its trained step ($g=1$). Blue: retained block of a
+compressed group, whose step is multiplied by $g$ (1 for naive pruning, $q=2$ for the fixed correction, learned for
+the distilled correction). Dashed: block not computed. $k=0$ keeps 8 blocks, $k=8$ keeps 12. Last row: an early
+range, $[0,8)$ compressed with the last block of each pair and $[8,16)$ intact (12 blocks).}
+\label{fig:plans}
+\end{figure}
+
+% ======================================================================================================================
+\section{The methods}
+
+All methods use the same checkpoint, tokenizer, windows and plan; they differ only in the factors $g$ of
+\eqref{eq:student}. Table~\ref{tab:methods} summarizes them.
+
+\begin{table}[!htb]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}l>{\raggedright\arraybackslash}p{1.5cm}>{\raggedright\arraybackslash}Xcl@{}}
+\toprule
+Method & Blocks run & Factor $g$ on a retained block & Trained & Status \\
+\midrule
+Teacher                 & all 16  & 1 (the trained network, bitwise) & 0 & reference \\
+Naive pruning           & $|S|$   & 1 & 0 & \target{} \\
+Global rescale          & $|S|$   & $L/|S|$ on \emph{every} retained block, prefix included & 0 & \target{} (earlier runs) \\
+Fixed group correction  & $|S|$   & $q=2$ in compressed groups, 1 in the prefix and a singleton group & 0 & \target{} \\
+Learned (distillation)  & $|S|$   & $q\,e^{\delta}$, $\delta$ fitted, one per branch & 2 per group & \target{} pilot \\
+\midrule
+\multicolumn{5}{@{}l}{\emph{More expressive learned corrections (Section~\ref{sec:expressive}), same blocks run:}} \\
+Per channel             & $|S|$   & $q\,e^{\delta}$, one per branch and channel & $2\times 512$ per group & \target{} pilot plan \\
+Low rank (rank $r$)     & $|S|$   & scalar $g$, and $W + BA/\sqrt r$ for every matrix of the retained block
+                                    & $7{,}168\,r+2$ per group & \target{} pilot plan \\
+Full copy               & $|S|$   & scalar $g$, and every parameter of the retained block trained (a copy)
+                                    & 2.6M per group & \target{} pilot plan \\
+\bottomrule
+\end{tabularx}
+\caption{The methods. ``Trained'' counts trainable parameters per compressed group on the target; every original
+weight stays frozen (the last two methods train a \emph{copy} of the retained block). \target: measured on the
+target checkpoint; \testbed: measured only on the small local model used to check the pipeline.}
+\label{tab:methods}
+\end{table}
+
+\subsection{Teacher}
+The full network as trained. In the code it is the forward pass with no layer list and no factors; the tests check
+that it is bitwise identical to the forward pass before the change, and that running all 16 blocks with unit
+factors is bitwise identical too.
+
+\subsection{Naive pruning}
+Run the retained blocks with their trained step: $g=1$. Each skipped block removes an update $s\,F_\ell$ that
+nothing replaces.
+
+\subsection{Global rescale (earlier experiments)}
+The earlier self-speculative-decoding analysis (\code{depthlab speculate -{}-rescale}) multiplied every retained
+block by the global ratio $L/|S|$, so that the sum of the steps stays $L s$. With an intact prefix this also rescales
+the prefix, which the plans of this study never do. At $k=0$ with groups of two it coincides with the fixed group
+correction below (both multiply every retained block by 2), which gives an independent check of the new code
+(Section~\ref{sec:results}).
+
+\subsection{Fixed group correction: the ODE coarsening}
+In a group of $q$ blocks, $q$ Euler steps of size $s$ are replaced by one step of size $q s$: $g^A_\ell = g^M_\ell = q$
+for the retained block of each compressed group, $g=1$ in the prefix and in a singleton group. The correction is
+local to each group: with $L=10$, $k=2$, the six retained blocks get $(1,1,2,2,2,2)$, not the global ratio $10/6$.
+A test checks the defining property: in a stack whose blocks all add the same constant update, the fixed correction
+preserves the total displacement exactly, while naive pruning scales it by $|S|/L$.
+
+\subsection{Learned correction: distillation of the step sizes}\label{sec:learned}
+The factors of each compressed group become trainable,
+\[
+  g^A_\ell = q\, e^{\delta^A_\ell}, \qquad g^M_\ell = q\, e^{\delta^M_\ell}, \qquad \delta = 0 \text{ at initialization},
+\]
+so the learned arm starts exactly at the fixed correction; the exponential keeps $g>0$ and lets it go above or below
+$q$. There is one scalar per branch of each retained block, constant over tokens and examples: 16 scalars for $k=0$.
+They are fitted by distillation from the teacher \cite{hinton}, with the forward Kullback--Leibler divergence at
+temperature~1 on the same ground-truth prefixes:
+\begin{equation}\label{eq:kl}
+  \mathcal{L}(\delta) = \frac{1}{|\mathcal{T}|} \sum_{t\in\mathcal{T}} \sum_{v} p_T(v\mid x_{<t})
+  \Big(\log p_T(v\mid x_{<t}) - \log p_S^{\delta}(v\mid x_{<t})\Big),
+\end{equation}
+over all target positions $\mathcal{T}$ of a step, computed in float32 with the full vocabulary. With gradient
+accumulation the sum is divided by the total number of positions of the step, not averaged over micro-batches.
+An optional ground-truth cross-entropy term exists but has weight 0 in every run reported here.
+
+\paragraph{What is frozen, and how the gradient flows.} Every original parameter has \code{requires\_grad=False}
+and the model is in evaluation mode (it has no dropout). The teacher runs without autograd; the student runs
+\emph{with} autograd, so the gradient of \eqref{eq:kl} reaches the factors of early blocks through all the later
+frozen blocks. The optimizer (Adam, constant learning rate $0.01$, no weight decay, no clipping, no bound and no
+penalty on $\delta$) owns exactly the two tensors $\delta^A,\delta^M$; this is asserted at run time. A non-finite loss,
+gradient or factor stops the fit.
+
+\paragraph{Selection.} The validation KL is computed every few steps, step 0 (the fixed correction) included, and
+the factors with the lowest validation KL are kept. The learned arm can therefore not be worse than the fixed
+correction on the validation windows, but it can be on the test windows.
+
+\subsection{More expressive corrections}\label{sec:expressive}
+Two scalars per block can only rescale the retained update (Section~\ref{sec:heuristic}); the pilot shows that this
+recovers 7\% of the gap at convergence. The following corrections act on directions as well. They run exactly the
+same blocks as naive pruning, use the same objective \eqref{eq:kl}, the same selection and the same windows, and all
+start from the fixed correction (or from a saved scalar fit, below):
+\begin{itemize}
+  \item \textbf{Per channel}: $g^A_\ell, g^M_\ell \in \mathbb{R}^{512}$, $g = q\,e^{\delta}$ elementwise on the
+        branch output, i.e.\ a diagonal linear map after each branch. $2\times 512$ parameters per compressed group.
+  \item \textbf{Low rank}: the scalar factors, and a copy of the retained block in which every matrix $W$ (query,
+        key and value; output; gate and up; down) becomes $W + BA/\sqrt{r}$, with $A\in\mathbb{R}^{r\times
+        d_{\mathrm{in}}}$ drawn from $\mathcal{N}(0, 1/d_{\mathrm{in}})$ and $B=0$ at initialization, so the copy is
+        bitwise the trained block (rank-stabilized LoRA scaling). The copy's $W$ stays frozen; $A$ and $B$ train.
+        Merged into $W$ after the fit, the student has exactly the cost of naive pruning.
+  \item \textbf{Full copy}: the scalar factors and a copy of the retained block whose parameters (matrices and norm
+        gains) all train. It is the most a fixed set of retained blocks can do, the upper reference of this family.
+\end{itemize}
+The gates use Adam at $0.01$ as before; the copies use Adam at $10^{-3}$ (low rank) or $10^{-4}$ (full copy),
+starting hypotheses checked only on the test bed. The copies are deep copies held by the correction, never by the
+model: the frozen network, its fingerprint and the teacher are unchanged, and tests check it. With
+\code{-{}-init-gates}, the gates start from a saved scalar fit on the same plan, so that step 0 of a richer fit is
+the scalar optimum and its gain over it is measured directly.
+
+\paragraph{What these runs can and cannot show.} The low-rank and full corrections train copies of the retained
+blocks by distillation: they no longer test step-size compensation, but how much of the removed computation the
+retained blocks can absorb. A small rank that recovers most of the gap would say that the removed blocks' work is
+low-dimensional relative to the retained blocks.
+
+\subsection{What should the factors be? A first-order heuristic}\label{sec:heuristic}
+This section is a local reading of the methods, used to interpret the results; it is not a prediction. Take a group
+$\{\ell,\ell+1\}$ whose first block is retained, and for clarity one factor $g$ for the whole block. Over the group,
+the teacher and the student map $h$ to
+\[
+  \Phi(h) = h + sF_\ell(h) + sF_{\ell+1}\big(h + sF_\ell(h)\big), \qquad \Psi_g(h) = h + g\,s F_\ell(h).
+\]
+Expanding $F_{\ell+1}$ around $h$,
+\[
+  \Phi(h) - \Psi_g(h) = s\big[(1-g)F_\ell(h) + F_{\ell+1}(h)\big] + R, \qquad
+  \|R\| \le s^2\, \mathrm{Lip}(F_{\ell+1})\, \|F_\ell(h)\| .
+\]
+Neglecting $R$ and averaging over tokens, the squared error is a quadratic in $g$:
+\[
+  \E\|\Phi-\Psi_g\|^2 = \E\|\Phi-\Psi_{g^\star}\|^2 + s^2 (g-g^\star)^2\, \E\|F_\ell\|^2, \qquad
+  g^\star = 1 + \rho_\ell, \qquad \rho_\ell = \frac{\E\langle F_{\ell+1}(h), F_\ell(h)\rangle}{\E\|F_\ell(h)\|^2}.
+\]
+$\rho_\ell$ is the regression coefficient of the skipped update on the retained one. Three consequences:
+\begin{itemize}
+  \item \textbf{Identical consecutive blocks} ($F_{\ell+1}=F_\ell$, the smooth ODE case) give $\rho=1$ and $g^\star=2=q$:
+        the fixed correction. \textbf{Orthogonal updates} give $g^\star=1$: naive pruning. Anti-correlated updates give
+        $g^\star<1$.
+  \item \textbf{The fixed correction beats naive pruning if and only if $g^\star > 3/2$}, i.e. $\rho_\ell>1/2$: $g=2$
+        is closer to $g^\star$ than $g=1$. With equal norms this means a cosine above $1/2$ between the two updates.
+  \item \textbf{No scalar recovers the rest.} At $g^\star$ the error is $s^2\big(\E\|F_{\ell+1}\|^2 -
+        \rho_\ell^2\, \E\|F_\ell\|^2\big)$: the part of the skipped update orthogonal to the retained one.
+\end{itemize}
+With one factor per branch the same computation gives a $2\times 2$ least-squares problem. At initialization, CompleteP
+draws the blocks independently with zero-mean output projections, so $\E\langle F_{\ell+1},F_\ell\rangle=0$ and
+$\rho_\ell=0$: an ODE-like alignment between consecutive blocks would have to be created by training.
+
+\begin{warningbox}[Limits of this heuristic]
+$s=1/8$ is not small (the relative update of a block reaches 0.7 of the residual norm on the target,
+Figure~\ref{fig:skip}), so $R$ need not be negligible; the objective \eqref{eq:kl} weighs errors by their effect
+through all later blocks, the final norm and the readout, not by their Euclidean norm; and errors made in one group
+change the inputs of the next. The learned factors may therefore differ from $1+\rho_\ell$. $\rho_\ell$ itself has not
+been measured yet (Section~\ref{sec:next}); read through this heuristic, the pilot's factors below 1
+(Section~\ref{sec:pilot}) would mean anti-correlated consecutive updates, which only a direct measurement can confirm.
+\end{warningbox}
+
+% ======================================================================================================================
+\section{Protocol}
+
+\paragraph{Data.} Windows of 512 tokens with the next-token targets shifted by one; they may cross documents, have no
+padding, and every position is a target. The dataset manifest must have the sha256 recorded in the checkpoint, which
+fixes the tokenizer and the splits.
+\begin{itemize}
+  \item \textbf{Calibration} (fitting the factors): windows of the training split, in the order of a permutation
+        seeded by 1234. The teacher was trained on this split.
+  \item \textbf{Validation} (selecting the factors): the first $n_{\mathrm{val}}$ windows of the validation split.
+  \item \textbf{Test} (final comparison only): the next $n_{\mathrm{test}}$ windows of the validation split. The
+        validation split is made of documents never trained on, and validation and test windows do not overlap.
+\end{itemize}
+Window identities, token counts, the seed, the tokenizer identity and the code revision are written to the results.
+
+\paragraph{Metrics.} For every method: test NLL in nats per token, perplexity $e^{\mathrm{NLL}}$, the difference
+with the teacher, the KL \eqref{eq:kl} from the teacher on the same prefixes, the number of blocks run and of trainable
+scalars, and every factor. When the denominator is clearly positive,
+\[
+  \text{recovery} = \frac{\mathrm{NLL}_{\mathrm{naive}} - \mathrm{NLL}_{\mathrm{learned}}}
+                         {\mathrm{NLL}_{\mathrm{naive}} - \mathrm{NLL}_{\mathrm{teacher}}},
+\]
+not clamped: a negative value means worse than naive pruning. Prefill latency is one forward over a fixed batch,
+after warm-up and with device synchronization; there is no KV cache, so it says nothing about token-by-token
+generation. Every method keeps the whole checkpoint in memory: fewer parameters are \emph{used}, not stored.
+
+\paragraph{Correctness checks.} Tests on small networks (\code{tests/test\_compress.py}) check: bitwise identity of the
+full path; every original parameter and buffer unchanged after fitting, and another configuration's factors
+untouched; only the two $\delta$ tensors trainable, with finite non-zero gradients for the first and last gated
+blocks; gradients equal to central finite differences in float64 (relative error $10^{-6}$); skipped blocks never run
+and retained ones run once, in order; the constant-update displacement property above; zero KL for identical
+distributions and no effect of masked positions; the teacher NLL equal to the repository's evaluator; saved factors
+reproducing the student bitwise, and refusing another checkpoint or architecture. In addition, every real run hashes
+all parameters and buffers and keeps the teacher logits of two windows before and after, and stops if either changed.
+
+% ======================================================================================================================
+\section{Results so far}\label{sec:results}
+
+\subsection{Earlier layer skipping on the target}
+These numbers come from the earlier speculative-decoding analysis, on validation windows 0--15 (8{,}192 tokens), with
+the full model at 2.759 nats per token on these windows.
+
+\begin{table}[!htb]
+\centering\small
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Blocks run & no rescale: NLL / KL & global rescale: NLL / KL (factor) \\
+\midrule
+all 16 & 2.759 / 0 & --- \\
+$0,2,\dots,14$ & 5.370 / 2.551 & 5.977 / 3.168 ($\times 2$) \\
+$0,3,\dots,15$ & 5.655 / 2.845 & 6.737 / 3.890 ($\times 8/3$) \\
+$0,4,8,12$ & 6.149 / 3.326 & 7.386 / 4.561 ($\times 4$) \\
+$0,\dots,7$ (first 8) & 5.698 / 2.861 & 5.874 / 3.040 ($\times 2$) \\
+$0,\dots,11$ (first 12) & 4.566 / 1.751 & 4.560 / 1.752 ($\times 4/3$) \\
+\bottomrule
+\end{tabular}
+\caption{Target, validation windows 0--15. Scaling up the retained steps never helped by more than 0.006 nats, and
+usually hurt.}
+\label{tab:earlier}
+\end{table}
+
+Removing a single block (Figure~\ref{fig:skip}, left) costs 0.04--0.07 nats for blocks 0--4, but 0.29--0.54 nats for
+each of blocks 7--15. The relative size of a block's update, the mean over tokens of
+$\|sF_\ell(h_\ell)\|/\|h_\ell\|$ (right; the statistic of
+Csordás et al.\ \cite{csordas}, also computed for 20 pretrained models in the \code{prenorm-probe} repository), grows
+from 0.18 to 0.70 with depth after training, against 0.17--0.30 at initialization. The late blocks are the ones that
+both change the residual most and matter most individually; a plan that compresses ``after a cutoff'' compresses
+exactly those.
+
+\begin{figure}[!htb]
+\centering
+\begin{tikzpicture}
+\begin{groupplot}[group style={group size=2 by 1, horizontal sep=1.7cm},
+  width=0.47\textwidth, height=5.0cm, xlabel={original block $\ell$}, xmin=-0.7, xmax=15.7,
+  xtick={0,2,...,14}, tick label style={font=\scriptsize}, label style={font=\small},
+  title style={font=\small}, ymajorgrids, grid style={DepthGray!20}]
+\nextgroupplot[title={(a) cost of removing block $\ell$ alone}, ylabel={$\Delta$NLL (nats/token)}, ymin=0,
+  ybar, bar width=4.5pt]
+\addplot[fill=DepthBlue!70, draw=DepthBlue] coordinates {(0,0.066) (1,0.056) (2,0.036) (3,0.059) (4,0.074)
+  (5,0.130) (6,0.210) (7,0.432) (8,0.471) (9,0.347) (10,0.453) (11,0.345) (12,0.291) (13,0.486) (14,0.539)
+  (15,0.501)};
+\nextgroupplot[title={(b) relative update of block $\ell$}, ylabel={$\|s F_\ell\| / \|h_\ell\|$ (mean)}, ymin=0,
+  legend style={font=\scriptsize, at={(0.03,0.97)}, anchor=north west, draw=none, fill=white, fill opacity=0.8}]
+\addplot[DepthNavy, thick, mark=*, mark size=1.4pt] coordinates {(0,0.178) (1,0.188) (2,0.196) (3,0.224)
+  (4,0.250) (5,0.315) (6,0.355) (7,0.451) (8,0.441) (9,0.451) (10,0.478) (11,0.472) (12,0.487) (13,0.575)
+  (14,0.642) (15,0.700)};
+\addlegendentry{trained}
+\addplot[DepthGray, dashed, mark=o, mark size=1.4pt] coordinates {(0,0.169) (1,0.176) (2,0.185) (3,0.200)
+  (4,0.212) (5,0.230) (6,0.248) (7,0.261) (8,0.272) (9,0.288) (10,0.299) (11,0.299) (12,0.298) (13,0.304)
+  (14,0.301) (15,0.298)};
+\addlegendentry{initialization}
+\end{groupplot}
+\end{tikzpicture}
+\caption{Target. (a) Increase of the validation NLL when only block $\ell$ is skipped (windows 0--15). (b) Mean
+over tokens of the norm of the block update relative to the residual it is added to (16 validation windows).}
+\label{fig:skip}
+\end{figure}
+
+\subsection{Smoke run on the target}
+Plan $k=0$, first block of each group: blocks $0,2,\dots,14$ run (8 of 16), all with a compressed group. Calibration:
+64 training windows (32{,}768 tokens), 8 Adam steps of 4{,}096 tokens. Validation: windows 0--15. Test: windows 16--47
+(16{,}384 tokens). One GPU.
+
+\begin{table}[!htb]
+\centering\small
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Method & Blocks & Trained & Test NLL & $\Delta$ vs teacher & KL from teacher \\
+\midrule
+Teacher & 16 & 0 & 3.216 & --- & 0 \\
+Naive pruning & 8 & 0 & 5.529 & $+2.313$ & 2.327 \\
+Fixed correction ($g=2$) & 8 & 0 & 6.040 & $+2.824$ & 2.835 \\
+Learned, 8 steps & 8 & 16 & 5.883 & $+2.667$ & 2.681 \\
+\bottomrule
+\end{tabular}
+\caption{Target, smoke run. Recovery $-0.153$. Learned factors after 8 steps: attention 1.85--2.08, MLP 1.85--2.09.}
+\label{tab:smoke}
+\end{table}
+
+\begin{resultbox}[What the smoke run establishes]
+\begin{itemize}
+  \item \textbf{The ODE coarsening hurts on the target}: the fixed correction is 0.51 nats worse than naive pruning on
+        test windows that the earlier runs did not use. In the heuristic of Section~\ref{sec:heuristic} this means
+        $\rho_\ell < 1/2$ on average.
+  \item \textbf{The new code reproduces the old one}: the validation KL of the fixed correction at step 0, 3.16847,
+        equals the KL of the earlier $\times 2$ stride-2 draft on the same windows, 3.168468, computed by different code.
+  \item \textbf{The learned arm is not trained yet}: Adam moves each $\delta$ by about the learning rate per step, so
+        8 steps move $g$ by at most about 8\%; the validation KL was still falling at a constant rate
+        ($3.168 \to 3.119 \to 3.073 \to 3.029 \to 2.988$ at steps 0, 2, 4, 6, 8).
+  \item \textbf{Invariants on the real checkpoint}: full path bitwise equal to the trained network; all parameters,
+        buffers and teacher logits unchanged after the run.
+  \item \textbf{Prefill}: 20.1\,ms against 39.0\,ms for the full model (batch $8\times 512$, median of 10), a
+        $1.94\times$ speed-up for half the blocks.
+\end{itemize}
+\end{resultbox}
+
+The teacher scores 2.76, 3.05 and 3.22 nats per token on validation windows 0--15, 0--127 and 16--47: the
+validation split varies a lot between windows, and 32 test windows are too few for conclusions. The pilot uses 256.
+
+\subsection{Pilot on the target}\label{sec:pilot}
+Same plan ($k=0$, blocks $0,2,\dots,14$ run). Calibration: 1{,}953 training windows (999{,}424 tokens), one pass,
+244 Adam steps of 4{,}096 tokens at learning rate 0.01. Validation: windows 0--195 (100{,}352 tokens), evaluated
+every 8 steps. Test: windows 196--451 (131{,}072 tokens). One GPU; about 70\,s of compute in total (teacher forwards
+9\,s, student forward and backward 13\,s, validation 48\,s).
+
+\begin{table}[!htb]
+\centering\small
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Method & Blocks & Trained & Test NLL & $\Delta$ vs teacher & KL from teacher \\
+\midrule
+Teacher & 16 & 0 & 2.929 & --- & 0 \\
+Naive pruning & 8 & 0 & 5.445 & $+2.516$ & 2.483 \\
+Fixed correction ($g=2$) & 8 & 0 & 6.028 & $+3.099$ & 3.056 \\
+Learned, 244 steps & 8 & 16 & \textbf{5.258} & $+2.329$ & \textbf{2.292} \\
+\bottomrule
+\end{tabular}
+\caption{Target, pilot, 256 test windows. Recovery $0.074$. Perplexity: teacher 18.7, naive 231.5, fixed 414.9,
+learned 192.0. Selected step 232 (validation KL 2.2050).}
+\label{tab:pilot}
+\end{table}
+
+\begin{figure}[!htb]
+\centering
+\begin{tikzpicture}
+\begin{groupplot}[group style={group size=2 by 1, horizontal sep=1.7cm},
+  width=0.47\textwidth, height=5.0cm, tick label style={font=\scriptsize}, label style={font=\small},
+  title style={font=\small}, ymajorgrids, grid style={DepthGray!20}]
+\nextgroupplot[title={(a) validation KL during the fit}, xlabel={Adam step (4{,}096 tokens each)},
+  ylabel={KL from teacher}]
+\addplot[DepthGreen, thick, mark=*, mark size=1.1pt] coordinates {(0,2.9375) (8,2.7685) (16,2.6388) (24,2.5415)
+  (32,2.4656) (40,2.4070) (48,2.3614) (56,2.3266) (64,2.2998) (72,2.2794) (80,2.2633) (88,2.2509) (96,2.2415)
+  (104,2.2344) (112,2.2289) (120,2.2243) (128,2.2204) (136,2.2171) (144,2.2145) (152,2.2123) (160,2.2109)
+  (168,2.2096) (176,2.2083) (184,2.2074) (192,2.2071) (200,2.2066) (208,2.2060) (216,2.2055) (224,2.2054)
+  (232,2.2050) (240,2.2052) (244,2.2051)};
+\nextgroupplot[title={(b) learned factors, target and test bed}, xlabel={original block $\ell$},
+  ylabel={factor $g$}, xtick={0,2,...,14}, ymin=0.4, ymax=3.3, ytick={0.5,1,1.5,2,2.5,3},
+  legend columns=2,
+  legend style={font=\scriptsize, at={(0.5,1.0)}, anchor=north, draw=none, fill=white, fill opacity=0.85}]
+\addplot[DepthGreen, thick, mark=*, mark size=1.4pt] coordinates {(0,0.843) (2,0.839) (4,1.495) (6,1.889)
+  (8,1.294) (10,1.789) (12,0.607) (14,0.781)};
+\addlegendentry{target, attention}
+\addplot[DepthGreen, thick, dashed, mark=square*, mark size=1.4pt] coordinates {(0,1.013) (2,2.003) (4,1.454)
+  (6,1.134) (8,1.000) (10,0.843) (12,0.631) (14,1.136)};
+\addlegendentry{target, MLP}
+\addplot[DepthOrange, mark=*, mark size=1.1pt] coordinates {(0,1.449) (2,1.737) (4,2.070) (6,1.736)
+  (8,1.574) (10,1.341) (12,1.028) (14,0.804)};
+\addlegendentry{test bed, attention}
+\addplot[DepthOrange, dashed, mark=square*, mark size=1.1pt] coordinates {(0,2.002) (2,2.675) (4,1.356) (6,1.757)
+  (8,1.619) (10,1.549) (12,1.387) (14,1.012)};
+\addlegendentry{test bed, MLP}
+\addplot[black, densely dotted, domain=0:14] {2};
+\addplot[DepthGray, dotted, thick, domain=0:14] {1};
+\end{groupplot}
+\end{tikzpicture}
+\caption{Target, pilot. (a) Validation KL against the number of Adam steps; step 0 is the fixed correction. It
+changes by less than 0.003 over the last 60 steps. (b) Selected factors per retained block (green), with the 256-step
+factors of the test bed (orange) for comparison; dotted lines: $g=2$ (fixed) and $g=1$ (naive).}
+\label{fig:pilot}
+\end{figure}
+
+\begin{resultbox}[What the pilot establishes]
+\begin{itemize}
+  \item \textbf{Learned step sizes beat both untrained arms}: 0.187 nats below naive pruning and 0.770 below the
+        fixed correction on 131k test tokens. The smoke run's learned arm (worse than naive) was only undertrained.
+  \item \textbf{But they recover 7.4\% of the gap}, as on the test bed (7.1\%): the KL from the teacher stays at 2.29.
+  \item \textbf{The fit has converged}: the validation KL went from 2.938 to 2.205 and has been flat since about step
+        180 (Figure~\ref{fig:pilot}a). More calibration tokens or steps would not change the conclusion: 16 scalars
+        are not enough at this compression.
+  \item \textbf{The optimum is near naive pruning, not the ODE coarsening}: the factors average 1.19 (attention) and
+        1.15 (MLP), against $q=2$. Seven of the 16 are at 1 or below; block 12 shrinks both branches to about 0.6.
+  \item \textbf{No smooth profile in depth}: the factors range from 0.61 to 2.00 with no trend, and neighbouring
+        retained blocks differ by up to 1.2 (Figure~\ref{fig:pilot}b). Some still drifted at the end (the smallest attention factor went from 0.61 to 0.59
+        while the KL stayed flat), so the loss is nearly flat in some directions and single values are poorly
+        determined. As on the test bed, the last blocks end at or below 1; unlike the test bed, the attention of
+        blocks 0 and 2 goes below 1.
+  \item \textbf{Speed and integrity}: prefill 20.5\,ms against 39.6\,ms for the full model ($1.93\times$, same for
+        the three 8-block arms); network fingerprint and teacher logits unchanged, full path bitwise equal.
+\end{itemize}
+\end{resultbox}
+
+\begin{warningbox}[Limits of the pilot]
+One seed, one plan, one learning rate. The results store means only, not per-window values, so the 0.187-nat
+difference has no error bar (it is paired, on the same 131k tokens). The cluster copy of the code is not a git
+checkout: the code is identified by its package hash (\code{e02c5656\ldots}), not by a commit.
+\end{warningbox}
+
+\subsection{Where to compress (target)}\label{sec:early}
+Scalar gates, as in the pilot: 1M calibration tokens (244 Adam steps), the same validation and test windows. Every
+fit converged: the validation KL changed by at most 0.002 over the last quarter of each fit.
+
+\begin{table}[!htb]
+\centering\small
+\begin{tabular}{@{}clcccc@{}}
+\toprule
+Blocks & Plan (blocks removed) & Naive KL & Fixed KL & Learned KL (NLL) & Recovery \\
+\midrule
+12 & $[0,8)$, last (0, 2, 4, 6) & 0.758 & 0.977 & \textbf{0.430} (3.364) & 0.437 \\
+12 & $[0,8)$, first (1, 3, 5, 7) & 0.901 & 1.194 & 0.746 (3.692) & 0.171 \\
+12 & $k=8$, first (9, 11, 13, 15) & 1.887 & 2.306 & 1.811 (4.780) & 0.039 \\
+\midrule
+8 & $[0,12)$ in triples, first (keeps 0, 3, 6, 9, 12--15) & 2.041 & 3.296 & \textbf{1.904} (4.863) & 0.067 \\
+8 & $[0,12)$ in triples, last (keeps 2, 5, 8, 11, 12--15) & 2.444 & 3.301 & 2.110 (5.078) & 0.133 \\
+8 & $k=0$, first (keeps 0, 2, \dots, 14; the pilot) & 2.483 & 3.056 & 2.292 (5.258) & 0.074 \\
+\bottomrule
+\end{tabular}
+\caption{Target, 256 test windows, teacher NLL 2.929. KL from the teacher in nats per token; learned arm with 8 (or
+16) scalars. Prefill of $8\times 512$ tokens: 40.2\,ms (teacher), 30.5\,ms (12 blocks), 20.9\,ms (8 blocks).}
+\label{tab:early}
+\end{table}
+
+\begin{resultbox}[What the early ranges establish]
+\begin{itemize}
+  \item \textbf{Early blocks are far cheaper to remove}: at 12 blocks, removing 0, 2, 4, 6 with learned step sizes
+        costs a KL of 0.430 (NLL $+0.435$); removing 9, 11, 13, 15 costs 1.811 ($+1.851$), 4.2 times more. Naive
+        pruning of the early range (0.758) already beats the learned late range. This is what Figure~\ref{fig:skip}a
+        predicted from single-block removals.
+  \item \textbf{Step sizes help much more early}: recovery 0.44 and 0.17 in the early range against 0.04 in the late
+        one. The early learned factors are all above 1 (1.02 to 2.33; blocks 1, 3, 5, 7: attention 1.37, 1.87, 1.22,
+        1.19, MLP 2.33, 1.26, 1.06, 1.03), the late ones fall below 1 (attention of block 12: 0.61). In the heuristic of
+        Section~\ref{sec:heuristic}, early consecutive blocks would be more aligned than late ones; $\rho_\ell$ has not
+        been measured.
+  \item \textbf{Which block of a group runs matters, and not in one direction}: with pairs, keeping the odd blocks
+        (removing block 0) is better (0.430 against 0.746); with triples, keeping the first block (keeping block 0)
+        is better (1.904 against 2.110), and the triples that keep the last block remove both block 0 and block 1.
+  \item \textbf{At 8 blocks the early range helps less}: 1.904 against 2.292 for every other block; with scalars,
+        halving the depth stays expensive (NLL $+1.93$).
+  \item \textbf{The fixed correction is worse than naive pruning in all five plans}, by up to 1.26 nats of KL with
+        triples ($g=3$).
+\end{itemize}
+\end{resultbox}
+
+\subsection{Richer corrections (target)}\label{sec:expressive-target}
+The pilot's plan (8 blocks: $0,2,\dots,14$), the gates started from the pilot's selected factors, 4M further
+calibration tokens (976 Adam steps of 4{,}096 tokens), validation every 16 steps, default learning rates (gates 0.01,
+low-rank copies $10^{-3}$, full copies $10^{-4}$). About 3 minutes of compute per fit on one GPU.
+
+\begin{table}[!htb]
+\centering\small
+\begin{tabular}{@{}lrccccc@{}}
+\toprule
+Correction & Trained & Test NLL & $\Delta$ vs teacher & KL & Recovery & Selected step \\
+\midrule
+Naive pruning & 0 & 5.445 & $+2.516$ & 2.483 & 0 & --- \\
+Scalar (pilot) & 16 & 5.258 & $+2.329$ & 2.292 & 0.074 & 232 \\
+Per channel & 8{,}192 & 4.615 & $+1.686$ & 1.652 & 0.330 & 880 \\
+Low rank, $r=8$ & 458{,}768 & 3.788 & $+0.859$ & 0.833 & 0.659 & 976 \\
+Low rank, $r=32$ & 1{,}835{,}024 & 3.616 & $+0.687$ & 0.667 & 0.727 & 960 \\
+Full copies & 20{,}979{,}728 & \textbf{3.430} & $+0.501$ & \textbf{0.484} & \textbf{0.801} & 928 \\
+\bottomrule
+\end{tabular}
+\caption{Target, 256 test windows, 8 of 16 blocks run. Perplexity: teacher 18.7, naive 231.5, scalar 192.0, per
+channel 101.0, rank 8 44.2, rank 32 37.2, full copies 30.9. Prefill: 20.8--20.9\,ms for every 8-block arm (the
+low-rank updates merged), 40.2\,ms for the teacher.}
+\label{tab:expressive}
+\end{table}
+
+\begin{figure}[!htb]
+\centering
+\begin{tikzpicture}
+\begin{groupplot}[group style={group size=2 by 1, horizontal sep=1.7cm},
+  width=0.47\textwidth, height=5.2cm, tick label style={font=\scriptsize}, label style={font=\small},
+  title style={font=\small}, ymajorgrids, grid style={DepthGray!20}]
+\nextgroupplot[title={(a) validation KL during the fits}, xlabel={calibration tokens (millions)},
+  ylabel={KL from teacher}, ymin=0.3, ymax=3.0,
+  legend style={font=\scriptsize, at={(0.97,0.97)}, anchor=north east, draw=none, fill=white, fill opacity=0.85}]
+\addplot[DepthGray, thick, mark=*, mark size=0.9pt] coordinates {(0.000,2.9375) (0.131,2.4656) (0.262,2.2998)
+  (0.393,2.2415) (0.524,2.2204) (0.655,2.2109) (0.786,2.2071) (0.918,2.2054) (0.999,2.2051)};
+\addlegendentry{scalar (pilot)}
+\addplot[DepthOrange, thick] coordinates {(1.000,2.2050) (1.262,1.7630) (1.524,1.6796) (1.786,1.6397)
+  (2.049,1.6206) (2.311,1.6087) (2.573,1.6011) (2.835,1.5959) (3.097,1.5920) (3.359,1.5879) (3.621,1.5859)
+  (3.884,1.5851) (4.146,1.5843) (4.408,1.5815) (4.670,1.5801) (4.932,1.5821) (4.998,1.5814)};
+\addlegendentry{per channel}
+\addplot[DepthBlue, thick, dashed] coordinates {(1.000,2.2050) (1.262,1.3258) (1.524,1.1682) (1.786,1.0800)
+  (2.049,1.0245) (2.311,0.9810) (2.573,0.9490) (2.835,0.9256) (3.097,0.9072) (3.359,0.8888) (3.621,0.8713)
+  (3.884,0.8574) (4.146,0.8449) (4.408,0.8352) (4.670,0.8279) (4.932,0.8199) (4.998,0.8187)};
+\addlegendentry{low rank 8}
+\addplot[DepthBlue, thick] coordinates {(1.000,2.2050) (1.262,1.2323) (1.524,1.0548) (1.786,0.9547)
+  (2.049,0.8939) (2.311,0.8457) (2.573,0.8059) (2.835,0.7848) (3.097,0.7612) (3.359,0.7406) (3.621,0.7197)
+  (3.884,0.7018) (4.146,0.6875) (4.408,0.6747) (4.670,0.6625) (4.932,0.6553) (4.998,0.6556)};
+\addlegendentry{low rank 32}
+\addplot[DepthGreen, thick] coordinates {(1.000,2.2050) (1.262,0.9879) (1.524,0.8307) (1.786,0.7454)
+  (2.049,0.6922) (2.311,0.6450) (2.573,0.6171) (2.835,0.5916) (3.097,0.5724) (3.359,0.5523) (3.621,0.5351)
+  (3.884,0.5214) (4.146,0.5021) (4.408,0.4912) (4.670,0.4806) (4.932,0.5001) (4.998,0.4918)};
+\addlegendentry{full copies}
+\nextgroupplot[xmode=log, title={(b) test KL against trained parameters}, xlabel={trained parameters},
+  ylabel={KL from teacher (test)}, ymin=0, ymax=2.9, xmin=8, xmax=4e7]
+\addplot[DepthNavy, thick, mark=*, mark size=1.6pt] coordinates {(16,2.292) (8192,1.652) (458768,0.833)
+  (1835024,0.667) (20979728,0.484)};
+\addplot[DepthGray, dashed, domain=8:4e7, samples=2] {2.483};
+\node[font=\scriptsize, text=DepthGray, anchor=south east] at (axis cs:3e7,2.483) {naive};
+\node[font=\scriptsize, anchor=north west] at (axis cs:16,2.25) {scalar};
+\node[font=\scriptsize, anchor=south west] at (axis cs:8192,1.66) {channel};
+\node[font=\scriptsize, anchor=north east] at (axis cs:458768,0.80) {$r=8$};
+\node[font=\scriptsize, anchor=south west] at (axis cs:1835024,0.69) {$r=32$};
+\node[font=\scriptsize, anchor=south] at (axis cs:20979728,0.52) {full};
+\end{groupplot}
+\end{tikzpicture}
+\caption{Target, pilot plan. (a) Validation KL; the richer corrections start from the pilot's factors after its 1M
+tokens. The low-rank and full fits were still improving at the end. (b) Test KL of the selected state against the
+number of trained parameters.}
+\label{fig:expressive}
+\end{figure}
+
+\begin{resultbox}[What the richer corrections establish]
+\begin{itemize}
+  \item \textbf{The 7\% ceiling was a limit of the correction, not of the plan}: with the same 8 blocks, the KL goes
+        from 2.29 (scalars) to 0.48 (full copies), and the test NLL from 5.26 to 3.43.
+  \item \textbf{Most of the gain is cheap}: rank-8 updates (459k trained parameters, 1.1\% of the 42M block
+        parameters) recover 66\% of the gap; rank 32 recovers 73\%, full copies (21M) 80\%. One factor per channel
+        (8k) recovers 33\%: a diagonal map helps, mixing directions helps much more.
+  \item \textbf{Not converged}: over the last quarter of the fit the validation KL still fell by 0.031 (rank 8),
+        0.039 (rank 32) and 0.021 (full; noisy at the end: 0.474 at step 928, 0.492 at step 976). The numbers are
+        what 4M tokens at these learning rates give, not what the corrections can reach.
+  \item \textbf{No overfitting}: the training KL of the last evaluations (0.82, 0.66, 0.49) matches the validation KL.
+  \item \textbf{How much the copies moved}: $\|W'-W\|/\|W\|$ is 0.10--0.16 for rank 8 (largest in block 0, 0.16;
+        smallest in block 14, 0.10), 0.10--0.14 for rank 32 and 0.09--0.11 for the full copies.
+  \item \textbf{No cost at inference}: once merged, the low-rank student runs in the time of naive pruning (20.84
+        against 20.85\,ms), 1.93$\times$ faster than the teacher.
+\end{itemize}
+\end{resultbox}
+
+\begin{warningbox}[Limits of these runs]
+One seed per configuration and no per-window values, so no error bars. The learning rates of the copies were only
+checked on the test bed. The richer corrections saw 4M tokens more than the scalar fits, but those had converged.
+The low-rank and full corrections no longer test step-size compensation: they distill the retained blocks. The code
+on the cluster has another package hash than the local copy (\code{7fbb8776\ldots}): the synchronization copies but
+never deletes, so the cluster probably holds other modules too; the runs used options that exist only in the new
+\code{compress.py}.
+\end{warningbox}
+
+\subsection{Longer fit on the local test bed}
+The test bed is a 13M-parameter CompleteP model of the same depth (width 256, $s=1/8$), trained on 8.2M byte-level
+TinyStories tokens. It checks the pipeline; its numbers say nothing about the target. With $k=0$, 256 Adam steps of
+2{,}048 tokens (3 minutes on a laptop CPU):
+
+\begin{table}[!htb]
+\centering\small
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Method & Blocks & Test NLL & $\Delta$ vs teacher & KL from teacher \\
+\midrule
+Teacher & 16 & 0.729 & --- & 0 \\
+Naive pruning & 8 & 2.026 & $+1.297$ & 1.268 \\
+Fixed correction & 8 & 2.169 & $+1.440$ & 1.408 \\
+Learned, 8 steps & 8 & 2.090 & $+1.361$ & 1.331 \\
+Learned, 256 steps & 8 & 1.934 & $+1.204$ & 1.173 \\
+\bottomrule
+\end{tabular}
+\caption{Test bed, 32 test windows. Recovery after 256 steps: 0.071.}
+\label{tab:testbed}
+\end{table}
+
+\begin{figure}[!htb]
+\centering
+\begin{tikzpicture}
+\begin{groupplot}[group style={group size=2 by 1, horizontal sep=1.7cm},
+  width=0.47\textwidth, height=5.0cm, tick label style={font=\scriptsize}, label style={font=\small},
+  title style={font=\small}, ymajorgrids, grid style={DepthGray!20}]
+\nextgroupplot[title={(a) validation KL during the fit}, xlabel={Adam step}, ylabel={KL from teacher},
+  legend style={font=\scriptsize, draw=none, fill=white, fill opacity=0.8}]
+\addplot[DepthBlue, thick, mark=*, mark size=1.2pt] coordinates {(0,1.396) (16,1.2712) (32,1.2218) (48,1.2021)
+  (64,1.1926) (80,1.186) (96,1.1813) (112,1.1773) (128,1.1746) (144,1.172) (160,1.1701) (176,1.1675) (192,1.1653)
+  (208,1.1636) (224,1.1604) (240,1.1587) (256,1.1581)};
+\addlegendentry{test bed, 256 steps}
+\nextgroupplot[title={(b) learned factors after 256 steps}, xlabel={original block $\ell$}, ylabel={factor $g$},
+  xtick={0,2,...,14}, ymin=0.5, ymax=3.7, ytick={1,2,3},
+  legend columns=2,
+  legend style={font=\scriptsize, at={(0.97,0.97)}, anchor=north east, draw=none, fill=white, fill opacity=0.8}]
+\addplot[DepthBlue, thick, mark=*, mark size=1.4pt] coordinates {(0,1.449) (2,1.737) (4,2.070) (6,1.736)
+  (8,1.574) (10,1.341) (12,1.028) (14,0.804)};
+\addlegendentry{attention}
+\addplot[DepthOrange, thick, mark=square*, mark size=1.4pt] coordinates {(0,2.002) (2,2.675) (4,1.356) (6,1.757)
+  (8,1.619) (10,1.549) (12,1.387) (14,1.012)};
+\addlegendentry{MLP}
+\addplot[black, dashed, domain=0:14] {2};
+\addlegendentry{fixed $q=2$}
+\addplot[DepthGray, dotted, thick, domain=0:14] {1};
+\addlegendentry{naive}
+\end{groupplot}
+\end{tikzpicture}
+\caption{Test bed, $k=0$, first block of each group. (a) Validation KL against the number of Adam steps (step 0 is
+the fixed correction); still decreasing at step 256. (b) Learned factors per retained block.}
+\label{fig:testbed}
+\end{figure}
+
+On the test bed, learned factors beat both naive pruning and the fixed correction after enough steps (Table
+\ref{tab:testbed}), but recover only 7\% of the gap to the teacher; the factors are far from uniform, and in the last
+blocks they move to 1 or below, as if the skipped and retained updates were close to orthogonal there
+(Section~\ref{sec:heuristic}). The pilot on the target reproduces the same recovery (7.4\%) with different factors.
+
+\subsection{Test bed: early ranges and richer corrections}\label{sec:testbed-next}
+These runs check the new code paths before the target runs; the numbers are the test bed's (32 test windows, teacher
+NLL 0.729) and say nothing about the target.
+
+\begin{table}[!htb]
+\centering\small
+\begin{tabular}{@{}llccc@{}}
+\toprule
+Blocks run & Plan (blocks removed) & Naive: NLL / KL & Fixed: NLL / KL \\
+\midrule
+12 & $[0,8)$, first (1, 3, 5, 7) & 1.310 / 0.559 & 1.334 / 0.585 \\
+12 & $[0,8)$, last (0, 2, 4, 6) & \textbf{1.086 / 0.341} & 1.485 / 0.741 \\
+12 & $k=8$, first (9, 11, 13, 15) & 1.382 / 0.633 & 1.547 / 0.795 \\
+\midrule
+8 & $[0,12)$ in triples, first (keeps 0, 3, 6, 9, 12--15) & \textbf{1.793 / 1.045} & 1.967 / 1.220 \\
+8 & $k=0$, first (keeps 0, 2, \dots, 14) & 2.026 / 1.268 & 2.169 / 1.408 \\
+\bottomrule
+\end{tabular}
+\caption{Test bed, untrained arms. At an equal number of blocks, compressing the early range costs less than
+compressing the late one, and the fixed correction is again worse than naive pruning everywhere.}
+\label{tab:testbed-early}
+\end{table}
+
+\begin{table}[!htb]
+\centering\small
+\begin{tabular}{@{}lrccc@{}}
+\toprule
+Correction ($k=0$, 8 blocks) & Trained & Test NLL & KL from teacher & Recovery \\
+\midrule
+Naive pruning & 0 & 2.026 & 1.268 & 0 \\
+Scalar, 256 steps & 16 & 1.934 & 1.173 & 0.071 \\
+Per channel, $+64$ steps & 4{,}096 & 1.610 & 0.848 & 0.321 \\
+Low rank $r=8$, $+64$ steps & 266{,}256 & 1.304 & 0.548 & 0.557 \\
+Full copy, $+64$ steps & 6{,}426{,}640 & 1.097 & 0.343 & 0.716 \\
+\bottomrule
+\end{tabular}
+\caption{Test bed, richer corrections started from the 256-step scalar fit and trained for 64 more steps (131k
+tokens, default learning rates). All validation curves were still falling at the last step. Relative weight change
+of the copies: 0.055--0.063 (low rank), 0.039--0.045 (full).}
+\label{tab:testbed-expressive}
+\end{table}
+
+On the test bed, every richer correction moves far beyond the scalar ceiling within 64 steps: the default learning
+rates make progress, and the expected ordering (channel < low rank < full copy) holds. This is a pipeline check,
+not a result: the test bed is a 13M byte-level model trained on 8M tokens.
+
+% ======================================================================================================================
+\section{Reading the results}
+
+\begin{itemize}
+  \item \textbf{The smooth-ODE reading fails at this resolution.} On the target, multiplying the step of the retained
+        blocks by the group size is worse than not compensating at all in all six plans (Tables~\ref{tab:pilot}
+        and~\ref{tab:early}), and the global rescale was never better by more than 0.006 nats. The best scalar step
+        sizes are close to 1 on average (1.17 at $k=0$), not $q$, and vary irregularly with depth.
+  \item \textbf{Where to compress matters more than how.} At 12 blocks, removing four early blocks with learned step
+        sizes costs a KL of 0.43; removing four late blocks costs 1.81, and no step size fixes that (recovery 0.04).
+        This matches the single-block costs of Figure~\ref{fig:skip}a, and the early learned factors (all above 1)
+        differ in kind from the late ones (some below 1).
+  \item \textbf{Scalars cannot replace a block; adapted blocks largely can.} At 8 blocks, the best scalar factors
+        recover 7\% of the gap, one factor per channel 33\%, rank-8 updates of the retained blocks 66\% and full
+        copies 80\% (Table~\ref{tab:expressive}). What is missing after pruning is mostly directions, and a
+        low-rank change of each retained block (1\% of the block parameters) supplies most of them.
+  \item \textbf{What these results do and do not show.} Learned step sizes beat naive pruning on the target, so
+        step-size compensation helps, a little; they do not show a neural-ODE limit, which would need, for example,
+        factors consistent across cutoffs and depth budgets and independent of which block of a group is kept (the
+        choice of block changes the KL by up to 0.3). The low-rank and full corrections are distillation of the
+        retained blocks; they say how much of the removed computation the remaining blocks can absorb, not how the
+        trained network discretizes anything.
+\end{itemize}
+
+% ======================================================================================================================
+\section{Next experiments}\label{sec:next}
+
+Done on the target: the pilot, the early ranges and the richer corrections on the pilot's plan. Next, in order;
+items 1--3 need no new code (item 1 is a ready cluster stage), items 4--6 do.
+\begin{enumerate}
+  \item \textbf{Richer corrections on the best early plans} (\code{STAGE=combined}, ready, checked on the test
+        bed): rank 8 and full copies on $[0,8)$ keeping the last block of each pair (12 blocks, scalar KL 0.43) and on
+        $[0,12)$ in triples keeping the first block (8 blocks, scalar KL 1.90), each started from its scalar fit, 4M
+        tokens. Expected to give the best students so far at each budget.
+  \item \textbf{Longer fits and the learning rate of the copies}: the low-rank and full fits were still improving
+        after 4M tokens; a run of 16M tokens and two learning rates per correction would show where they stop.
+  \item \textbf{Error bars}: two more seeds of the calibration order for the main configurations.
+  \item \textbf{Per-window test values} in \code{results.json}, for paired error bars on the differences between arms.
+  \item \textbf{Measure $\rho_\ell$ directly}: evaluate $F_\ell(h_\ell)$ and $F_{\ell+1}(h_\ell)$ on validation
+        tokens, for each branch, and compare $1+\rho_\ell$ with the learned factors, early and late.
+  \item \textbf{Block-pair distillation}: fit the copy of a retained block to reproduce its group of teacher blocks
+        locally, then distill end to end; a possibly better start for the full copies.
+\end{enumerate}
+Shared weights across depths, in the spirit of LayerDrop \cite{layerdrop} and DynaBERT \cite{dynabert}, would change
+the full model and need a separate teacher.
+
+Related post-training compensations: Prune\&Comp \cite{prunecomp} rescales magnitudes without training; LAGR
+\cite{lagr} trains more expressive gated bridges around the removed layers. Neither is identical to the corrections
+here: the low-rank and full corrections adapt the retained block itself and add no module, so the student keeps the
+cost of naive pruning.
+
+\paragraph{Use as a draft model.} The same sub-networks serve as drafts for self-speculative decoding
+\cite{leviathan}: the expected acceptance of one drafted token at temperature 1 is $1-\mathrm{TV}(p_T,p_S)$, and
+Pinsker's inequality bounds $\mathrm{TV}\le\sqrt{\KL/2}$. Lowering the KL \eqref{eq:kl} is therefore the relevant
+objective for that use as well. Since the square root is concave, the mean acceptance is at least
+$1-\sqrt{\overline{\KL}/2}$: at least 0.54 for the best 12-block student (KL 0.43) and 0.51 for the 8-block full
+copies (KL 0.48), against a vacuous bound for the scalar students at $k=0$ (KL $>2$). These are lower bounds; the
+acceptance itself has not been measured for these students.
+
+% ======================================================================================================================
+\appendix
+\section{Commands and files}\label{app:commands}
+
+Code: \code{depthlab/compress.py}; documentation: \code{docs/depth\_compression.md}; branch \code{depth-compression}.
+From the project root on the cluster:
+\begin{lstlisting}[language=bash]
+# smoke run (8 steps), as run on 6 November 2026
+sbatch -p gpu --gres=gpu:1 -c 4 -t 01:00:00 -J compress \
+  -o logs/cluster/compress.%j.out --wrap ".venv/bin/python -m depthlab.compress \
+  --run-dir runs/fineweb_2b_completep --mode fit --cutoff 0 --calib-tokens 32768 \
+  --max-steps 8 --eval-every 2 --latency --device cuda"
+
+# pilot, as run on 6 November 2026
+sbatch -p gpu --gres=gpu:1 -c 4 -t 01:00:00 -J compress_pilot \
+  -o logs/cluster/compress_pilot.%j.out --wrap ".venv/bin/python -m depthlab.compress \
+  --run-dir runs/fineweb_2b_completep --mode fit --cutoff 0 --calib-tokens 1000000 \
+  --microbatch 8 --accumulation 1 --val-sequences 196 --test-sequences 256 \
+  --eval-every 8 --latency --device cuda \
+  --out runs/fineweb_2b_completep/compression/cut0_g2_first/pilot"
+
+# early ranges (5 scalar fits) and richer corrections (4 fits from the pilot's gates), as run on 6 November
+# 2026; one GPU each
+STAGE=early bash cluster/submit_compress.sh runs/fineweb_2b_completep
+STAGE=expressive bash cluster/submit_compress.sh runs/fineweb_2b_completep
+# rank 8 and full copies on the two best early plans (needs the early stage's scalar fits)
+STAGE=combined bash cluster/submit_compress.sh runs/fineweb_2b_completep
+
+# one fit by hand: an early range, or a richer correction started from a scalar fit
+.venv/bin/python -m depthlab.compress --run-dir runs/fineweb_2b_completep --mode fit \
+  --stop 8 --pattern last --calib-tokens 1000000 --val-sequences 196 --test-sequences 256 \
+  --eval-every 8 --latency --device cuda
+.venv/bin/python -m depthlab.compress --run-dir runs/fineweb_2b_completep --mode fit \
+  --correction lora --rank 8 --init-gates runs/fineweb_2b_completep/compression/cut0_g2_first/pilot/gates \
+  --calib-tokens 4000000 --val-sequences 196 --test-sequences 256 --eval-every 16 --latency --device cuda
+
+# a saved set of factors on the test windows
+.venv/bin/python -m depthlab.compress --run-dir runs/fineweb_2b_completep \
+  --mode evaluate --gates runs/fineweb_2b_completep/compression/cut0_g2_first/fit/gates \
+  --device cuda
+\end{lstlisting}
+Each run writes \code{report.md}, \code{results.json} and, for a fit, \code{gates/} (factors, plan, checkpoint
+sha256, splits, settings, history) under \code{runs/<run>/compression/<plan>/<mode>/}, where \code{<plan>} is
+\code{cut<k>\_g<q>\_<first|last>} for a compressed suffix and \code{range<k>-<b>\_g<q>\_<first|last>} otherwise, and
+\code{<mode>} is \code{fit} for scalar gates, \code{fit\_channel}, \code{fit\_lora<r>} or \code{fit\_full}.
+
+\begin{thebibliography}{9}
+\bibitem{completep} N.~Dey et al. Don't be lazy: CompleteP enables compute-efficient deep transformers.
+  \href{https://arxiv.org/abs/2505.01618}{arXiv:2505.01618}, 2025.
+\bibitem{sander} M.~E.~Sander, P.~Ablin, G.~Peyré. Do residual neural networks discretize neural ordinary
+  differential equations? NeurIPS 2022, \href{https://arxiv.org/abs/2205.14612}{arXiv:2205.14612}.
+\bibitem{hinton} G.~Hinton, O.~Vinyals, J.~Dean. Distilling the knowledge in a neural network.
+  \href{https://arxiv.org/abs/1503.02531}{arXiv:1503.02531}, 2015.
+\bibitem{csordas} R.~Csordás, C.~D.~Manning, C.~Potts. Do language models use their depth efficiently?
+  NeurIPS 2025.
+\bibitem{leviathan} Y.~Leviathan, M.~Kalman, Y.~Matias. Fast inference from transformers via speculative decoding.
+  ICML 2023, \href{https://arxiv.org/abs/2211.17192}{arXiv:2211.17192}.
+\bibitem{layerdrop} A.~Fan, E.~Grave, A.~Joulin. Reducing transformer depth on demand with structured dropout.
+  ICLR 2020, \href{https://arxiv.org/abs/1909.11556}{arXiv:1909.11556}.
+\bibitem{dynabert} L.~Hou et al. DynaBERT: Dynamic BERT with adaptive width and depth. NeurIPS 2020,
+  \href{https://arxiv.org/abs/2004.04037}{arXiv:2004.04037}.
+\bibitem{prunecomp} Prune\&Comp: Free lunch for layer-pruned LLMs via iterative pruning with magnitude compensation.
+  \href{https://arxiv.org/abs/2507.18212}{arXiv:2507.18212}, 2025.
+\bibitem{lagr} Compensate layer pruning with adaptive gated residuals for efficient compression.
+  \url{https://link.springer.com/chapter/10.1007/978-981-92-3520-9_23}.
+\end{thebibliography}
+
+\end{document}
