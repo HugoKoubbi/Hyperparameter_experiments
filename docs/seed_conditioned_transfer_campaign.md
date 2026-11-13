@@ -376,16 +376,24 @@ No coupling implementation is needed for this stage.
 This stage estimates seed variance, population landscape transfer and the compute needed for later stages. It
 does not test same-path transfer; label it accordingly.
 
-### Stage S: deeper and wider (H1 at scale, H10); planned 2026-11-07 for a 2,000 GPU-hour budget
+### Stage S: deeper and wider (H1 at scale, H10)
 
 Implemented in `cluster/seed_transfer.py` (stages `width_pilot`, `var`, `scale`, and `init_mc --widths --head-dims`).
 Shapes: SwiGLU width 11/4 x d_model; muP width scaling with base width 256; attention scale 1 / d_head; the
 microbatch shrinks with width x depth (memory estimate <= 12 GB) while the batch stays 32,768 tokens; 50M tokens;
 data_seed 0; LR grid eta_base = centre x {0.5, 0.71, 1, 1.41, 2, 2.83, 4}.
 
-Cluster capacity measured 2026-11-07: clust12 holds the only fast GPU (one GPU, MPS enabled); clust3, clust7 and
-clust8 are about 5.5x slower. `SBATCH_EXCLUDE='clust[3-12]'` was set but not applied to the Stage A arrays. A
-1,000-fast-hour plan would take about six weeks on clust12 alone, so the default stages are sized down:
+Resources (corrected 2026-11-09):
+
+- **Ceremade cluster.** T4 and P4 GPUs with no hour limit. The limit is wall time and the number of GPUs. clust12
+  holds the only fast GPU (one GPU, MPS enabled); clust3, clust7 and clust8 are about 5.5x slower.
+  `SBATCH_EXCLUDE='clust[3-12]'` was set but not applied to the Stage A arrays.
+- **Memory.** A P4 has 8 GB, so microbatches are sized for 7 GB by default (`SEEDTR_GPU_MEMORY_GB`). Width 1024
+  at depth >= 32 does not fit there at all in fp32 with Adam.
+- **Jean-Zay.** 2,000 A100 GPU-hours, untouched as of 2026-11-09. It is the place for the deeper and wider models:
+  full `scale` (width 512-1024, depth up to 64), and the full `var` factorial if wanted.
+
+The default stages are sized for the Ceremade cluster's wall time (GPU-hour columns: compute time, not a budget):
 
 | Step | Stage | Design | GPU-h, fast GPU | GPU-h, Stage A node mix |
 |---|---|---|---|---|
@@ -399,9 +407,11 @@ Routing:
 - `var` runs on clust12 only (`CLUSTER_NODELIST=clust12`). One GPU type means one hardware noise floor, which the
   duplicates measure. Runs execute one at a time: about 7-8 days.
 - `scale`, `width_pilot` and `init_mc` run on the other nodes (`CLUSTER_EXCLUDE=clust12`), in parallel.
-- Total: about 500-600 GPU-hours, roughly a quarter of the 2,000-hour budget, in about a week of wall time.
-- Full factorial (d_head 16/32/64, L up to 32 or 64, W = 1024; about 1,000 fast GPU-hours): pass `--head-dims`
-  and `--mults` and extend the depth tables in `STAGES`. It needs more fast GPUs than the cluster has.
+- Wall time: about a week on the Ceremade cluster. Hours are not limited there.
+- Full factorial (d_head 16/32/64, L up to 32 or 64, W = 1024; about 1,000 T4-equivalent hours): pass
+  `--head-dims` and `--mults` and extend the depth tables in `STAGES`. It belongs on Jean-Zay: the A100s are
+  several times faster per GPU than a T4 in fp32, more in bf16, and many run in parallel. This needs a Jean-Zay
+  submission path (account, modules, offline W&B) and `SEEDTR_GPU_MEMORY_GB`.
 
 The analysis of `var` needs per-seed optima: the vertex of each seed's own landscape at L0 and at the target, giving
 e_s and r_s (H10). It also needs the duplicate-run floor and a regression of log Var_s(e) on log W and log d_head;

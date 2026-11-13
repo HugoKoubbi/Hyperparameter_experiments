@@ -261,7 +261,7 @@ def test_parse_centers_and_microbatch_rule():
     with pytest.raises(SystemExit, match="no value"):
         st.parse_centers("128:4e-3", (128, 512))
     assert st.microbatch_for(256, 64, 16) == 32  # Stage A's shape keeps Stage A's microbatch
-    assert st.microbatch_for(1024, 64, 32) < st.microbatch_for(512, 64, 32) <= st.microbatch_for(512, 64, 8)
+    assert st.microbatch_for(1024, 64, 16) < st.microbatch_for(512, 64, 16) <= st.microbatch_for(512, 64, 8)
 
 
 def test_weights_do_not_depend_on_head_dim_at_fixed_width():

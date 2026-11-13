@@ -28,8 +28,8 @@
   },
   "data": {
     "manifest": "data/fineweb_2b/manifest.json",
-    "microbatch_sequences": 16,
-    "accumulation_steps": 4,
+    "microbatch_sequences": 8,
+    "accumulation_steps": 8,
     "data_seed": 0,
     "val_sequences": 256,
     "probe_sequences": 16,

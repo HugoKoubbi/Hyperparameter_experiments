@@ -38,7 +38,7 @@
     ],
     "replicates": null,
     "global_batch_sequences": 64,
-    "memory_budget_gb": 12.0
+    "memory_budget_gb": 7.0
   },
   "runs": [
     {
@@ -277,7 +277,7 @@
       "name": "W512_h64_L8_s0_lr1.250e-04",
       "config": "configs/seed_transfer/width_pilot/W512_h64_L8_s0_lr1.250e-04.json",
       "run_dir": "runs/seed_transfer/width_pilot/W512_h64_L8_s0_lr1.250e-04",
-      "config_hash": "094967f3651deaefc4cecc08e4d567068fcdab5fa6b2dcd51480e3280482f485",
+      "config_hash": "66f9efc5928b142408c8ca66d5e1f307d7267b7885ca539f8454f575ff6550ff",
       "alphas": [
         0.5,
         0.75,
@@ -300,13 +300,13 @@
       "init_coupling": "same_integer (train.seed; uncoupled)",
       "head_dim": 64,
       "replicate": 0,
-      "microbatch": 32
+      "microbatch": 16
     },
     {
       "name": "W512_h64_L8_s0_lr2.500e-04",
       "config": "configs/seed_transfer/width_pilot/W512_h64_L8_s0_lr2.500e-04.json",
       "run_dir": "runs/seed_transfer/width_pilot/W512_h64_L8_s0_lr2.500e-04",
-      "config_hash": "33fe3d2323fdb719fc5e6b69e4cfe972a079daa6f7226d341cad0cc2df5ae3e7",
+      "config_hash": "72e2dea5a21c1bb526154eac0f810d15dff226208b0809e62b1240870711f130",
       "alphas": [
         0.5,
         0.75,
@@ -329,13 +329,13 @@
       "init_coupling": "same_integer (train.seed; uncoupled)",
       "head_dim": 64,
       "replicate": 0,
-      "microbatch": 32
+      "microbatch": 16
     },
     {
       "name": "W512_h64_L8_s0_lr5.000e-04",
       "config": "configs/seed_transfer/width_pilot/W512_h64_L8_s0_lr5.000e-04.json",
       "run_dir": "runs/seed_transfer/width_pilot/W512_h64_L8_s0_lr5.000e-04",
-      "config_hash": "4733928f192a152ba7787e9219addbe30aec6a6e0a07ea62ae717f3c6623ce86",
+      "config_hash": "55f751a7193ba4de8ad07572123ec7d0e0d57b412ddcca3f551aafdfa501034b",
       "alphas": [
         0.5,
         0.75,
@@ -358,13 +358,13 @@
       "init_coupling": "same_integer (train.seed; uncoupled)",
       "head_dim": 64,
       "replicate": 0,
-      "microbatch": 32
+      "microbatch": 16
     },
     {
       "name": "W512_h64_L8_s0_lr1.000e-03",
       "config": "configs/seed_transfer/width_pilot/W512_h64_L8_s0_lr1.000e-03.json",
       "run_dir": "runs/seed_transfer/width_pilot/W512_h64_L8_s0_lr1.000e-03",
-      "config_hash": "4c4b2906a9ccfe1f5f2c7d927a839ca4d58c5b7e7f661bc1fa78805244c85bb4",
+      "config_hash": "9fa8074930c5cbec88b3773ca7c3f8d1df0a0e5fce9638303e38d0a8f2a77db3",
       "alphas": [
         0.5,
         0.75,
@@ -387,13 +387,13 @@
       "init_coupling": "same_integer (train.seed; uncoupled)",
       "head_dim": 64,
       "replicate": 0,
-      "microbatch": 32
+      "microbatch": 16
     },
     {
       "name": "W512_h64_L8_s0_lr2.000e-03",
       "config": "configs/seed_transfer/width_pilot/W512_h64_L8_s0_lr2.000e-03.json",
       "run_dir": "runs/seed_transfer/width_pilot/W512_h64_L8_s0_lr2.000e-03",
-      "config_hash": "3bd9caa389c3c346c2f166fbb9d65bd82e4fe7c9ae8f21d87da2a58fd161bf48",
+      "config_hash": "ebd10a57201a0fc534d7a89dbf31a187af7fa2a78fbe62982148cb5876566211",
       "alphas": [
         0.5,
         0.75,
@@ -416,13 +416,13 @@
       "init_coupling": "same_integer (train.seed; uncoupled)",
       "head_dim": 64,
       "replicate": 0,
-      "microbatch": 32
+      "microbatch": 16
     },
     {
       "name": "W512_h64_L8_s0_lr4.000e-03",
       "config": "configs/seed_transfer/width_pilot/W512_h64_L8_s0_lr4.000e-03.json",
       "run_dir": "runs/seed_transfer/width_pilot/W512_h64_L8_s0_lr4.000e-03",
-      "config_hash": "a67fae4af7f580defc9bb9f56cff71fc20333590e465888cd07a59ace2b9a85b",
+      "config_hash": "79ee429928bc0c5282710d039a490e4e2483e9838a071e99e4b19ccfb7563d2a",
       "alphas": [
         0.5,
         0.75,
@@ -445,13 +445,13 @@
       "init_coupling": "same_integer (train.seed; uncoupled)",
       "head_dim": 64,
       "replicate": 0,
-      "microbatch": 32
+      "microbatch": 16
     },
     {
       "name": "W512_h64_L8_s0_lr8.000e-03",
       "config": "configs/seed_transfer/width_pilot/W512_h64_L8_s0_lr8.000e-03.json",
       "run_dir": "runs/seed_transfer/width_pilot/W512_h64_L8_s0_lr8.000e-03",
-      "config_hash": "aaedb254d20b037b865a61929300af38f9088fc8331af5337a726603409f7b21",
+      "config_hash": "da910c26eef20ee7c4babbc5b4703df9c22cd1bec91c951b6f18bdd6acdf319b",
       "alphas": [
         0.5,
         0.75,
@@ -474,13 +474,13 @@
       "init_coupling": "same_integer (train.seed; uncoupled)",
       "head_dim": 64,
       "replicate": 0,
-      "microbatch": 32
+      "microbatch": 16
     },
     {
       "name": "W512_h64_L8_s0_lr1.600e-02",
       "config": "configs/seed_transfer/width_pilot/W512_h64_L8_s0_lr1.600e-02.json",
       "run_dir": "runs/seed_transfer/width_pilot/W512_h64_L8_s0_lr1.600e-02",
-      "config_hash": "bb29fb982e7700cc945f17154c56d6cd3d0ce2e13bff4b3f64d592d4f133509f",
+      "config_hash": "87f71b23965f7431eb7785a60573632c5212ecf64bf910b6e3ac66c0225a6a65",
       "alphas": [
         0.5,
         0.75,
@@ -503,13 +503,13 @@
       "init_coupling": "same_integer (train.seed; uncoupled)",
       "head_dim": 64,
       "replicate": 0,
-      "microbatch": 32
+      "microbatch": 16
     },
     {
       "name": "W1024_h64_L8_s0_lr1.250e-04",
       "config": "configs/seed_transfer/width_pilot/W1024_h64_L8_s0_lr1.250e-04.json",
       "run_dir": "runs/seed_transfer/width_pilot/W1024_h64_L8_s0_lr1.250e-04",
-      "config_hash": "732abe9c2a883fe7b2dee0bf34df120ce6321e033edf4be42f277420462c7a96",
+      "config_hash": "8cfd195b994516af456651934409735c4661963abab682ba44035b101ed95026",
       "alphas": [
         0.5,
         0.75,
@@ -532,13 +532,13 @@
       "init_coupling": "same_integer (train.seed; uncoupled)",
       "head_dim": 64,
       "replicate": 0,
-      "microbatch": 16
+      "microbatch": 8
     },
     {
       "name": "W1024_h64_L8_s0_lr2.500e-04",
       "config": "configs/seed_transfer/width_pilot/W1024_h64_L8_s0_lr2.500e-04.json",
       "run_dir": "runs/seed_transfer/width_pilot/W1024_h64_L8_s0_lr2.500e-04",
-      "config_hash": "a55b0ec3e152d1ddfab09b67f49f0588fbf5ff9e1dfacf253aafc008167be94f",
+      "config_hash": "7175039d09f3d74eff96afadbdce139ede4a309bbd350423aaaca919e21040ce",
       "alphas": [
         0.5,
         0.75,
@@ -561,13 +561,13 @@
       "init_coupling": "same_integer (train.seed; uncoupled)",
       "head_dim": 64,
       "replicate": 0,
-      "microbatch": 16
+      "microbatch": 8
     },
     {
       "name": "W1024_h64_L8_s0_lr5.000e-04",
       "config": "configs/seed_transfer/width_pilot/W1024_h64_L8_s0_lr5.000e-04.json",
       "run_dir": "runs/seed_transfer/width_pilot/W1024_h64_L8_s0_lr5.000e-04",
-      "config_hash": "a4a6cff6ec128f35fc0cc530814b3b45a8043b98d519631d81041b57f4839f6e",
+      "config_hash": "12b57bf6310538e1f9c6a207195f8606ef9e0d51e8773341b5bffa89b18349a8",
       "alphas": [
         0.5,
         0.75,
@@ -590,13 +590,13 @@
       "init_coupling": "same_integer (train.seed; uncoupled)",
       "head_dim": 64,
       "replicate": 0,
-      "microbatch": 16
+      "microbatch": 8
     },
     {
       "name": "W1024_h64_L8_s0_lr1.000e-03",
       "config": "configs/seed_transfer/width_pilot/W1024_h64_L8_s0_lr1.000e-03.json",
       "run_dir": "runs/seed_transfer/width_pilot/W1024_h64_L8_s0_lr1.000e-03",
-      "config_hash": "d68f737d294f665cd1ab9cdc5b1b005438d3e2667c90807ed5af058bb0b55d3c",
+      "config_hash": "6f6b86c42d6e782a7eda76d302d363c6b7cea27e5fd271f73e31151a15d52d97",
       "alphas": [
         0.5,
         0.75,
@@ -619,13 +619,13 @@
       "init_coupling": "same_integer (train.seed; uncoupled)",
       "head_dim": 64,
       "replicate": 0,
-      "microbatch": 16
+      "microbatch": 8
     },
     {
       "name": "W1024_h64_L8_s0_lr2.000e-03",
       "config": "configs/seed_transfer/width_pilot/W1024_h64_L8_s0_lr2.000e-03.json",
       "run_dir": "runs/seed_transfer/width_pilot/W1024_h64_L8_s0_lr2.000e-03",
-      "config_hash": "247b80ed4b83230f1ac838a48c6222907388cfd0c0f58a9d2a029a329b82a233",
+      "config_hash": "25c642371ffc6edc27af39d93157952822c0e6dc0ace2132bb3cf0def08f58f5",
       "alphas": [
         0.5,
         0.75,
@@ -648,13 +648,13 @@
       "init_coupling": "same_integer (train.seed; uncoupled)",
       "head_dim": 64,
       "replicate": 0,
-      "microbatch": 16
+      "microbatch": 8
     },
     {
       "name": "W1024_h64_L8_s0_lr4.000e-03",
       "config": "configs/seed_transfer/width_pilot/W1024_h64_L8_s0_lr4.000e-03.json",
       "run_dir": "runs/seed_transfer/width_pilot/W1024_h64_L8_s0_lr4.000e-03",
-      "config_hash": "a373090d81ac49a93d71c551ec273cccbad80bf131621ee977cc2904dd982f35",
+      "config_hash": "e27e4d9d3ec5532812f37da79c796b8ebe0d792e62b2aa716cadbafd8e573735",
       "alphas": [
         0.5,
         0.75,
@@ -677,13 +677,13 @@
       "init_coupling": "same_integer (train.seed; uncoupled)",
       "head_dim": 64,
       "replicate": 0,
-      "microbatch": 16
+      "microbatch": 8
     },
     {
       "name": "W1024_h64_L8_s0_lr8.000e-03",
       "config": "configs/seed_transfer/width_pilot/W1024_h64_L8_s0_lr8.000e-03.json",
       "run_dir": "runs/seed_transfer/width_pilot/W1024_h64_L8_s0_lr8.000e-03",
-      "config_hash": "be4b18508e71546324ccdc9ac887cc8ad275f2d2a697d6a2a9fd594175661cf2",
+      "config_hash": "b8a20ed46b931a615b21462d001987c4c07e496a1ae68bd80086a5c948a60c2e",
       "alphas": [
         0.5,
         0.75,
@@ -706,13 +706,13 @@
       "init_coupling": "same_integer (train.seed; uncoupled)",
       "head_dim": 64,
       "replicate": 0,
-      "microbatch": 16
+      "microbatch": 8
     },
     {
       "name": "W1024_h64_L8_s0_lr1.600e-02",
       "config": "configs/seed_transfer/width_pilot/W1024_h64_L8_s0_lr1.600e-02.json",
       "run_dir": "runs/seed_transfer/width_pilot/W1024_h64_L8_s0_lr1.600e-02",
-      "config_hash": "bbf8c1b72773977120c9f3f2fa782ad30570a310bd1881179a0e9bf3ac7e7e64",
+      "config_hash": "b7741ef52b48bbc546eae18a65a8a696c585c4b73f698e1b5b4e28e4379d023a",
       "alphas": [
         0.5,
         0.75,
@@ -735,7 +735,7 @@
       "init_coupling": "same_integer (train.seed; uncoupled)",
       "head_dim": 64,
       "replicate": 0,
-      "microbatch": 16
+      "microbatch": 8
     }
   ]
 }

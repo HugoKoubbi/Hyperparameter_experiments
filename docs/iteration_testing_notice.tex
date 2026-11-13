@@ -1,0 +1,949 @@
+% Build from the repository root with:
+%   mkdir -p output/pdf
+%   latexmk -pdf -interaction=nonstopmode -halt-on-error -file-line-error \
+%     -outdir=output/pdf docs/iteration_testing_notice.tex
+%
+% Direct fallback (run twice for the table of contents):
+%   pdflatex -interaction=nonstopmode -halt-on-error -file-line-error \
+%     -output-directory=output/pdf docs/iteration_testing_notice.tex
+
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[english]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[a4paper,margin=2.05cm,headheight=15pt,footskip=28pt]{geometry}
+\usepackage[dvipsnames,table]{xcolor}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{enumitem}
+\usepackage{listings}
+\usepackage[most]{tcolorbox}
+\usepackage{fancyhdr}
+\usepackage{lastpage}
+\usepackage{titlesec}
+\usepackage{parskip}
+\usepackage{needspace}
+\usepackage{xurl}
+\usepackage{hyperref}
+
+\definecolor{DepthNavy}{HTML}{17324D}
+\definecolor{DepthBlue}{HTML}{276A9C}
+\definecolor{DepthCyan}{HTML}{DDEFF7}
+\definecolor{DepthGreen}{HTML}{317A5B}
+\definecolor{DepthGreenLight}{HTML}{E8F5EE}
+\definecolor{DepthOrange}{HTML}{A95920}
+\definecolor{DepthOrangeLight}{HTML}{FFF0E4}
+\definecolor{DepthRed}{HTML}{9E3B3B}
+\definecolor{DepthRedLight}{HTML}{FBECEC}
+\definecolor{DepthGray}{HTML}{56616C}
+\definecolor{DepthLight}{HTML}{F4F7F9}
+\definecolor{CodeBg}{HTML}{F7F9FA}
+\definecolor{CodeRule}{HTML}{D7DEE4}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=DepthBlue,
+  urlcolor=DepthBlue,
+  citecolor=DepthBlue,
+  pdftitle={Iterating and Testing New Ideas in depthlab},
+  pdfauthor={Run Ceremade project},
+  pdfsubject={Operational notice for controlled experiments and implementation changes}
+}
+
+\setlength{\parindent}{0pt}
+\setlength{\LTpre}{0.5em}
+\setlength{\LTpost}{0.5em}
+\renewcommand{\arraystretch}{1.18}
+\setlist[itemize]{leftmargin=1.45em,itemsep=0.25em,topsep=0.3em}
+\setlist[enumerate]{leftmargin=1.65em,itemsep=0.35em,topsep=0.35em}
+
+\titleformat{\section}
+  {\Large\bfseries\color{DepthNavy}}
+  {\thesection}{0.6em}{}
+\titleformat{\subsection}
+  {\large\bfseries\color{DepthBlue}}
+  {\thesubsection}{0.55em}{}
+\titleformat{\subsubsection}
+  {\normalsize\bfseries\color{DepthNavy}}
+  {\thesubsubsection}{0.5em}{}
+\titlespacing*{\section}{0pt}{2.1em}{0.7em}
+\titlespacing*{\subsection}{0pt}{1.5em}{0.45em}
+\titlespacing*{\subsubsection}{0pt}{1.1em}{0.35em}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\color{DepthGray}\textbf{depthlab} operational notice}
+\fancyhead[R]{\small\color{DepthGray}Iteration and testing}
+\fancyfoot[L]{\small\color{DepthGray}Repository state: 1 November 2026}
+\fancyfoot[R]{\small\color{DepthGray}Page \thepage\ of \pageref*{LastPage}}
+\renewcommand{\headrulewidth}{0.35pt}
+\renewcommand{\footrulewidth}{0pt}
+
+\lstdefinestyle{depthshell}{
+  basicstyle=\ttfamily\small,
+  backgroundcolor=\color{CodeBg},
+  frame=single,
+  rulecolor=\color{CodeRule},
+  framesep=7pt,
+  xleftmargin=0.4em,
+  xrightmargin=0.4em,
+  breaklines=true,
+  breakatwhitespace=false,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  upquote=true,
+  aboveskip=0.65em,
+  belowskip=0.65em
+}
+\lstset{style=depthshell}
+
+\newtcolorbox{summarybox}[1][]{
+  enhanced,
+  breakable,
+  colback=DepthCyan,
+  colframe=DepthBlue,
+  boxrule=0.65pt,
+  arc=1.5mm,
+  left=2.5mm,right=2.5mm,top=2mm,bottom=2mm,
+  title={#1},
+  fonttitle=\bfseries,
+  coltitle=white,
+  before upper={\raggedright}
+}
+\newtcolorbox{gatebox}[1][]{
+  enhanced,
+  breakable,
+  colback=DepthGreenLight,
+  colframe=DepthGreen,
+  boxrule=0.65pt,
+  arc=1.5mm,
+  left=2.5mm,right=2.5mm,top=2mm,bottom=2mm,
+  title={#1},
+  fonttitle=\bfseries,
+  coltitle=white,
+  before upper={\raggedright}
+}
+\newtcolorbox{warningbox}[1][]{
+  enhanced,
+  breakable,
+  colback=DepthOrangeLight,
+  colframe=DepthOrange,
+  boxrule=0.65pt,
+  arc=1.5mm,
+  left=2.5mm,right=2.5mm,top=2mm,bottom=2mm,
+  title={#1},
+  fonttitle=\bfseries,
+  coltitle=white,
+  before upper={\raggedright}
+}
+\newtcolorbox{dangerbox}[1][]{
+  enhanced,
+  breakable,
+  colback=DepthRedLight,
+  colframe=DepthRed,
+  boxrule=0.65pt,
+  arc=1.5mm,
+  left=2.5mm,right=2.5mm,top=2mm,bottom=2mm,
+  title={#1},
+  fonttitle=\bfseries,
+  coltitle=white,
+  before upper={\raggedright}
+}
+
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\yes}{\textcolor{DepthGreen}{\textbf{available}}}
+\newcommand{\planned}{\textcolor{DepthOrange}{\textbf{planned}}}
+\newcommand{\notimpl}{\textcolor{DepthRed}{\textbf{not implemented}}}
+\newcommand{\gate}[1]{\textcolor{DepthGreen}{\textbf{#1}}}
+
+\begin{document}
+
+\hypersetup{pageanchor=false}
+\begin{titlepage}
+  \thispagestyle{empty}
+  \vspace*{1.4cm}
+  {\color{DepthBlue}\rule{\textwidth}{2.2pt}}\\[1.1cm]
+  {\Huge\bfseries\color{DepthNavy} Iterating and Testing\\[0.18cm] New Ideas in \texttt{depthlab}}\\[0.85cm]
+  {\Large\color{DepthGray}A practical notice for controlled experiments, implementation changes, and cluster runs}\\[1.15cm]
+
+  \begin{summarybox}[The operating rule]
+    Change one scientific factor, make the change explicit in a configuration or a focused code path,
+    and move it through increasingly expensive gates: validation, report, budget, tests, CPU smoke,
+    cluster smoke, full run, evaluation, and probe. A changed experiment receives a new run directory;
+    it is never disguised as a resume.
+  \end{summarybox}
+
+  \vfill
+  \begin{tabularx}{\textwidth}{@{}>{\bfseries\color{DepthNavy}}p{3.4cm}X@{}}
+    Project & \texttt{Run\_Ceremade / depthlab} \\
+    Audience & Maintainers adding configurations, algorithms, model components, data paths, or execution modes \\
+    Primary source & \texttt{docs/USER\_GUIDE.md}, cross-checked against the current CLI, tests, and implementation \\
+    Repository state & 1 November 2026 \\
+    Current local check & 36 tests pass in the repository environment; rerun them on every change \\
+  \end{tabularx}
+
+  \vfill
+  {\color{DepthBlue}\rule{\textwidth}{0.8pt}}\\[0.35cm]
+  {\small\color{DepthGray}
+    This notice describes the current \texttt{depthlab} workflow. Archived \texttt{Depth\_utility}
+    mechanisms that remain in parts of \texttt{cluster/} and \texttt{skills/} are deliberately excluded.
+  }
+\end{titlepage}
+
+\hypersetup{pageanchor=true}
+\pagenumbering{roman}
+\tableofcontents
+\clearpage
+\pagenumbering{arabic}
+
+\section{Purpose, scope, and source of truth}
+
+This document turns the repository's scattered operational guidance into one repeatable method for
+trying a new idea. It covers two kinds of iteration:
+
+\begin{itemize}
+  \item \textbf{Experimental iteration}: vary a configuration, dataset, scaling rule, optimizer setting,
+        attention scale, or compute budget while keeping comparisons controlled.
+  \item \textbf{Implementation iteration}: add a parameterization, optimizer, model component, tokenizer,
+        precision/device mode, command, or cluster entry point and prove that it preserves the project's invariants.
+\end{itemize}
+
+The authoritative operational source is \nolinkurl{docs/USER_GUIDE.md}. The mathematical contract is in
+\nolinkurl{docs/parameterization_spec.md}; architectural differences from the cited paper are recorded in
+\nolinkurl{docs/reuse_and_departures.md}; current status and open choices are in \nolinkurl{PROGRESS.md}.
+The current command-line interface was cross-checked in \nolinkurl{depthlab/__main__.py}.
+
+\begin{warningbox}[Do not mix the two projects]
+  The current workflow uses \texttt{depthlab/}, \texttt{tests/}, current JSON files in \texttt{configs/},
+  \texttt{cluster/submit\_depth.sh}, and \texttt{cluster/submit\_chain.sh}. The files
+  \texttt{cluster/jobs.yaml}, \texttt{cluster/make\_jobs.py}, \texttt{cluster/submit\_all.sh},
+  \texttt{cluster/status.sh}, \texttt{cluster/fetch\_results.sh}, most \texttt{cpu\_*.sbatch} files,
+  \texttt{cluster/Configuration.md}, and \texttt{skills/} belong to the older \texttt{Depth\_utility}
+  project. They are retained for reference but are not executable guidance for \texttt{depthlab}.
+\end{warningbox}
+
+The project is an architectural adaptation of the CompleteP experiments, not a strict replication:
+it uses RMSNorm, RoPE, SwiGLU, no biases, an untied readout, and a configurable attention scale.
+Comparability claims must preserve those departures and the unresolved choices listed in Section~\ref{sec:limits}.
+
+\section{The experiment contract}
+
+Every run is defined by four linked identities:
+
+\begin{enumerate}
+  \item the resolved configuration and its hash;
+  \item the dataset manifest and its hash;
+  \item the resolved parameterization report;
+  \item the code and environment identity recorded in the checkpoint.
+\end{enumerate}
+
+The training stream is replayable from \((\texttt{data\_seed},\texttt{cursor})\), validation and probe
+sets are fixed, and checkpoints include model, optimizer, random-number state, cursor, configuration,
+parameterization report, manifest hash, code identity, and environment information.
+
+\begin{dangerbox}[Resume is continuation, not experimentation]
+  \texttt{--resume} reloads the configuration saved in the run directory. It refuses configuration-hash,
+  parameterization-report, and dataset-manifest drift. If a factor changes, start a new run in a new
+  directory. The code hash is recorded but is not currently enforced, so do not edit \texttt{depthlab/}
+  while a multi-job chain is running.
+\end{dangerbox}
+
+\subsection{The six configuration axes}
+
+\begin{tabularx}{\textwidth}{@{}>{\bfseries\color{DepthNavy}}p{2.2cm}p{4.5cm}X@{}}
+\toprule
+Section & What it controls & Typical questions \\
+\midrule
+\texttt{model} & Vocabulary, context, width, depth, head/FFN size, attention scale/backend & Does the result transfer across width or depth? Which attention scaling is intended? \\
+\texttt{param} & Preset, depth exponent, base dimensions, initialization scale & Standard, $\mu$P, depth-$\mu$P, CompleteP, or an $\alpha$ family? \\
+\texttt{optim} & AdamW/Muon, learning rates, moments, epsilon, decay, clipping, schedule & Which update rule is stable and transfers? \\
+\texttt{data} & Manifest, microbatch, accumulation, seeds, validation/probe sizes & Is the comparison data-identical and batch-equivalent? \\
+\texttt{train} & Seed, token count, intervals, device, precision, compilation & Is the budget and execution mode controlled? \\
+\texttt{logging} & W\&B destination/mode, run name, checkpoint uploads & Can the variant be found and audited later? \\
+\bottomrule
+\end{tabularx}
+
+Unknown keys and unsupported values are errors. Important validation rules include
+\(d_{\mathrm{model}} \bmod d_{\mathrm{head}}=0\), an even head dimension, and
+
+\[
+  \texttt{train\_tokens}
+  = N_{\mathrm{steps}} \times
+    \texttt{microbatch\_sequences} \times
+    \texttt{context\_length} \times
+    \texttt{accumulation\_steps}.
+\]
+
+Only single-process training is implemented. \texttt{bf16\_autocast} requires CUDA.
+
+\section{The standard iteration loop}
+
+Use the following loop for a new hypothesis. Each gate should be cheaper than the next, so a failure
+is found before substantial compute is committed.
+
+\begin{longtable}{@{}>{\bfseries\color{DepthNavy}}p{0.9cm}p{3.2cm}p{7.0cm}p{3.2cm}@{}}
+\toprule
+Step & Mechanism & Action & Acceptance signal \\
+\midrule
+\endfirsthead
+\toprule
+Step & Mechanism & Action & Acceptance signal \\
+\midrule
+\endhead
+1 & Define & State one hypothesis and choose the closest committed configuration. Change one scientific factor. & A named variant with an expected direction or diagnostic. \\
+2 & Validate & Load the configuration through \texttt{report}, \texttt{budget}, or a new training run. & No unknown key, unsupported option, or arithmetic inconsistency. \\
+3 & Inspect & Run \texttt{report} and examine multipliers, initialization, per-role LR, epsilon, decay, and attention scale. & The resolved table matches the intended mathematics. \\
+4 & Budget & Run \texttt{budget}; inspect parameters, FLOPs, tokens, memory assumptions, and dataset passes. & Cost is proportionate to the question; token count is intentional. \\
+5 & Test & Run the complete \texttt{pytest} suite and any focused new test. & All tests pass; the new behavior is pinned by an invariant. \\
+6 & Smoke & Shrink the real configuration and train briefly on CPU. & Finite loss/gradient norm, expected logging, evaluation, and checkpoint files. \\
+7 & Interrupt & For stateful changes, stop at a known step and resume. & Resumed weights and metric stream match uninterrupted execution when determinism is expected. \\
+8 & Cluster smoke & Submit a short job using the target device, precision, and resource profile. & Correct node/device, no OOM, valid kernel path, sensible step timing. \\
+9 & Campaign & Launch a unique run, or a resumable chain for long training. & Status advances; metrics remain finite; duration estimate is acceptable. \\
+10 & Diagnose & Run \texttt{evaluate} and \texttt{probe}; compare only like-for-like variants. & Validation and drift evidence answer the original hypothesis. \\
+\bottomrule
+\end{longtable}
+
+\begin{gatebox}[Minimal preflight]
+  No cluster launch should occur until: the full test suite is green; \texttt{report} and
+  \texttt{budget} were reviewed; and a CPU smoke run of the actual configuration, reduced only through
+  explicit overrides, completed successfully.
+\end{gatebox}
+
+\section{Local setup and fast checks}
+
+Run commands from the repository root.
+
+\begin{lstlisting}
+uv venv --python 3.12 .venv
+uv pip install --python .venv/bin/python \
+  torch==2.8.* "numpy<2.4" tokenizers wandb pytest
+uv pip install --python .venv/bin/python -e .
+
+.venv/bin/python -m pytest -q
+\end{lstlisting}
+
+At the repository state used for this notice, the suite reports \textbf{36 passed}. Treat that number
+as a dated observation, not a substitute for rerunning the suite. The older count in
+\texttt{PROGRESS.md} is a historical status snapshot.
+
+A quick end-to-end CPU run uses the shipped smoke configuration:
+
+\begin{lstlisting}
+.venv/bin/python -m depthlab train \
+  --config configs/smoke_cpu.json \
+  --run-dir runs/smoke_<unique_name>
+\end{lstlisting}
+
+The run directory must be new. Use a descriptive name containing the campaign and the changed factor;
+do not reuse \texttt{runs/smoke} if it already exists.
+
+\section{Mechanism 1: configuration variants and sweeps}
+
+\subsection{Create a controlled variant}
+
+\begin{enumerate}
+  \item Copy the closest configuration. Use \texttt{configs/smoke\_cpu.json} for a local pipeline test,
+        or a current campaign configuration such as \texttt{configs/fineweb\_2b\_standard.json}.
+  \item Change only the factor under study and the logging name. Keep seeds, data, token count, and all
+        unrelated hyperparameters fixed.
+  \item Choose \texttt{train\_tokens} as an integer number of global batches.
+  \item Run \texttt{report}, \texttt{budget}, tests, and a CPU smoke run.
+  \item Commit the materialized configuration before a campaign launch.
+\end{enumerate}
+
+Temporary overrides are useful for local inspection:
+
+\begin{lstlisting}
+.venv/bin/python -m depthlab report \
+  --config configs/my_config.json \
+  --set model.d_model=512 \
+  --set model.depth=8
+
+.venv/bin/python -m depthlab budget \
+  --config configs/my_config.json \
+  --tokens 5000000000 --json
+\end{lstlisting}
+
+Values after \texttt{--set section.key=value} are parsed as JSON when possible. Cluster submission
+scripts do not accept \texttt{--set}; materialize one JSON file per cluster variant.
+
+\subsection{Smoke-test the real configuration}
+
+Use the real configuration and override only scale and execution details. This exercises the same
+parameterization and optimizer path as the intended run.
+
+\begin{lstlisting}
+.venv/bin/python -m depthlab train \
+  --config configs/my_config.json \
+  --run-dir runs/try_<unique_name> \
+  --set logging.wandb=false \
+  --set train.device=cpu \
+  --set data.manifest=data/tinystories_bytes/manifest.json \
+  --set model.vocab_size=257 \
+  --set model.context_length=128 \
+  --set model.d_model=128 \
+  --set model.depth=4 \
+  --set model.ffn_dim=256 \
+  --set data.microbatch_sequences=8 \
+  --set data.accumulation_steps=1 \
+  --set data.probe_length=128 \
+  --set data.val_sequences=16 \
+  --set train.train_tokens=40960 \
+  --set optim.warmup_tokens=2048
+\end{lstlisting}
+
+\subsection{Run a sweep}
+
+For a learning-rate or scaling sweep, create one configuration, run directory, and W\&B name per
+value. Do not hide the sweep in shell-only overrides. A good matrix records:
+
+\begin{center}
+\begin{tabularx}{0.94\textwidth}{@{}lXXX@{}}
+\toprule
+Variant & Config & Run directory & W\&B name \\
+\midrule
+LR low & \texttt{configs/c1\_lr\_1e-4.json} & \texttt{runs/c1/lr\_1e-4} & \texttt{c1-lr-1e-4} \\
+LR base & \texttt{configs/c1\_lr\_3e-4.json} & \texttt{runs/c1/lr\_3e-4} & \texttt{c1-lr-3e-4} \\
+LR high & \texttt{configs/c1\_lr\_1e-3.json} & \texttt{runs/c1/lr\_1e-3} & \texttt{c1-lr-1e-3} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+A short LR sweep at \texttt{base\_width} $\times$ \texttt{base\_depth} is specifically recommended
+before a long run, especially when testing transfer. First establish stability; then test transfer
+with the chosen LR held to the intended rule.
+
+\Needspace{8\baselineskip}
+\section{Mechanism 2: parameterization and compute exploration}
+
+The available parameterization presets are \nolinkurl{standard}, \nolinkurl{sp_paper}, \nolinkurl{mup},
+\nolinkurl{depth_mup_adamw}, \nolinkurl{completep}, and \nolinkurl{alpha_family}. The last requires
+\(0 < \alpha \leq 1\). The configurable attention scales are \nolinkurl{inv_head_dim},
+\nolinkurl{inv_sqrt_head_dim}, and \nolinkurl{inv_width}.
+
+\subsection{Inspect without allocating the model}
+
+\begin{lstlisting}
+.venv/bin/python -m depthlab report \
+  --config configs/fineweb_2b_standard.json
+
+.venv/bin/python -m depthlab report \
+  --config configs/my_config.json --json > /tmp/param_report.json
+\end{lstlisting}
+
+The report constructs the model on the meta device and prints each tensor's role and resolved rule.
+Check all of the following:
+
+\begin{itemize}
+  \item residual and readout forward multipliers;
+  \item initialization standard deviation by role;
+  \item learning-rate multiplier, Adam epsilon, and weight decay by role;
+  \item the numeric attention scale;
+  \item exactly one role for every trainable tensor.
+\end{itemize}
+
+\subsection{Budget before training}
+
+\begin{lstlisting}
+.venv/bin/python -m depthlab budget \
+  --config configs/fineweb_2b_standard.json
+
+.venv/bin/python -m depthlab budget \
+  --config configs/my_config.json \
+  --tokens 5000000000 --json
+\end{lstlisting}
+
+The budget reports exact parameter counts, forward/training FLOPs per token, total training FLOPs,
+and several indicative token budgets. These estimates intentionally disagree; they are decision aids,
+not empirical throughput measurements. Confirm wall-clock time with a cluster smoke run.
+
+\section{Mechanism 3: data and tokenizer iteration}
+
+\subsection{Prepare an immutable dataset}
+
+The input is UTF-8 text with documents separated by \texttt{<|endoftext|>}. Prepare byte tokens:
+
+\begin{lstlisting}
+.venv/bin/python -m depthlab prepare \
+  --source corpus.txt \
+  --out data/my_corpus \
+  --val-every 50
+\end{lstlisting}
+
+\Needspace{15\baselineskip}
+Or train BPE on training documents only:
+
+\begin{lstlisting}
+.venv/bin/python -m depthlab prepare \
+  --source corpus.txt \
+  --out data/my_corpus_bpe \
+  --val-every 50 \
+  --tokenizer bpe \
+  --vocab-size 4096 \
+  --min-frequency 2 \
+  --bpe-train-docs 200000
+\end{lstlisting}
+
+The output manifest records the source hash, document split rule, tokenizer identity, counts, packing
+policy, and shard hashes. This prevents silent dataset drift and validation leakage.
+
+\begin{gatebox}[Dataset acceptance checks]
+  Set \texttt{model.vocab\_size} to at least the manifest's actual tokenizer vocabulary. Confirm
+  \texttt{splits.train.tokens} is at least \texttt{train.train\_tokens} when a single pass is intended.
+  If multiple passes are intentional, monitor \texttt{data\_passes}. Keep the manifest unchanged for
+  every run in a comparison.
+\end{gatebox}
+
+For a new tokenizer type, extend data preparation, store complete tokenizer metadata in the manifest,
+add a fixture in \texttt{tests/conftest.py}, and test that its manifest can feed training. For a new
+remote corpus source, add a downloader beside the current cluster downloaders and preserve the
+resumable-parts plus stall-watchdog pattern.
+
+\section{Mechanism 4: interruption, resume, evaluation, and probes}
+
+\subsection{Test the state machine locally}
+
+\begin{lstlisting}
+.venv/bin/python -m depthlab train \
+  --config configs/smoke_cpu.json \
+  --run-dir runs/resume_check \
+  --stop-at-step 80
+
+.venv/bin/python -m depthlab train \
+  --run-dir runs/resume_check \
+  --resume
+\end{lstlisting}
+
+\texttt{--stop-at-step} is session control, not a configuration change. A clean stop writes a full
+checkpoint and marks the run \texttt{stopped}. Resume restores model, optimizer, RNG, cursor, and
+metrics; records after the restored checkpoint step are truncated to avoid double counting.
+
+The automated suite includes a bitwise resume comparison, partial-checkpoint rejection, configuration
+drift refusal, evaluation non-interference, and gradient-accumulation equivalence. Extend those tests
+when a change introduces new mutable state.
+
+\subsection{Read the run directory}
+
+\begin{lstlisting}
+runs/<run>/
+  config.json
+  param_report.json
+  param_report.txt
+  metrics.jsonl
+  status.json
+  latest.json
+  checkpoints/step_XXXXXXXX/state.pt
+  snapshots/init
+\end{lstlisting}
+
+\texttt{status.json} takes the states \texttt{running}, \texttt{stopped}, \texttt{completed},
+\texttt{diverged}, or \texttt{failed}. \texttt{metrics.jsonl} contains train, evaluation, and resume
+events. \texttt{snapshots/init} is the reference for the drift probe.
+
+\subsection{Post-run commands}
+
+\begin{lstlisting}
+.venv/bin/python -m depthlab evaluate \
+  --run-dir runs/my_run
+
+.venv/bin/python -m depthlab probe \
+  --run-dir runs/my_run
+\end{lstlisting}
+
+\texttt{evaluate} loads the latest full checkpoint and reports validation loss. \texttt{probe}
+reports activation and parameter RMS/drift relative to initialization. Use both: validation says
+whether the model improved, while the probe says how the mechanism changed internal dynamics.
+
+\section{Mechanism 5: extending the implementation}
+
+\begin{summarybox}[Rules shared by every extension]
+  Keep one place per concern. Scaling rules live in \texttt{parameterization.py}; validation lives in
+  \texttt{config.py}. Reject unsupported behavior instead of silently falling back. Every trainable
+  tensor must have exactly one role. Add a test with every change and keep the complete suite green.
+\end{summarybox}
+
+\subsection{Add a parameterization preset}
+
+\begin{enumerate}
+  \item Add the name to \texttt{PRESETS} in \texttt{depthlab/config.py}; define its fixed or free
+        depth exponent in validation.
+  \item Implement all multipliers and one role rule per role in \texttt{scaling\_for()} in
+        \texttt{depthlab/parameterization.py}.
+  \item Add a test at \(m_w=2\), \(m_L=4\) using hand-computed values. Also preserve base equivalence
+        when \(m_w=m_L=1\).
+  \item Inspect the result with \texttt{report}.
+  \item Document the mathematics and any departure from the source paper.
+\end{enumerate}
+
+\gate{Acceptance}: exact multipliers, complete role coverage, correct initialization statistics,
+schedule ratios preserved, base-model equivalence where applicable, and a reviewed report.
+
+\subsection{Add an optimizer}
+
+\begin{enumerate}
+  \item Add explicit configuration fields and validation. New fields alter the configuration hash.
+  \item Build the optimizer in \texttt{depthlab/optim.py}; keep one group per role where the algorithm
+        permits it.
+  \item Update \texttt{set\_lr()} and ensure \texttt{check\_groups()} still verifies every setting
+        that defines the experiment.
+  \item Test that a few steps reduce loss and add or extend the bitwise resume test.
+\end{enumerate}
+
+\gate{Acceptance}: finite updates, loss decreases on a tiny problem, group rules stay fixed across the
+schedule, checkpoint round-tripping restores all state, and resumed execution matches uninterrupted
+execution when deterministic.
+
+\subsection{Add a model component}
+
+For a norm, activation, position scheme, bias, or embedding/readout change:
+
+\begin{enumerate}
+  \item implement it in \texttt{depthlab/model.py};
+  \item extend the relevant strict option in \texttt{ModelConfig} and \texttt{validate()};
+  \item assign every new parameter tensor to a role and give the role complete scaling rules;
+  \item update closed-form parameter counts and FLOPs in \texttt{depthlab/compute.py};
+  \item record meaningful intermediate activations in the trace used by \texttt{probe.py};
+  \item add focused functional and invariant tests.
+\end{enumerate}
+
+\gate{Acceptance}: closed-form parameter count matches the model, causal behavior is preserved,
+attention implementations agree where expected, train/evaluation logits follow the intended contract,
+and the probe sees the new pathway.
+
+\Needspace{9\baselineskip}
+\subsection{Add a precision mode or device}
+
+Extend \texttt{PRECISIONS}/\texttt{DEVICES} in \texttt{config.py} and
+\texttt{precision\_context()} in \texttt{train.py}. Test loss and gradient finiteness, checkpoint
+round-tripping, and numerical tolerances. Then perform a cluster smoke run on the exact GPU family.
+
+\gate{Acceptance}: the selected device and kernel path are confirmed in the job, memory fits, metrics
+remain finite, and resumed execution works. Treat a new mode as untested on GPU until this gate passes.
+
+\subsection{Add a CLI command}
+
+Add a sub-parser and dispatch branch in \texttt{depthlab/\_\_main\_\_.py}, but put the logic in its own
+module so it is testable without spawning a CLI process. Test valid input, invalid input, stable machine-
+readable output when relevant, and a representative end-to-end call.
+
+\subsection{Add a cluster entry point}
+
+For a benchmark, sweep, or evaluation job, create \texttt{cluster/sbatch/<name>.sbatch} following the
+current \texttt{depth\_train.sbatch} pattern and a thin \texttt{cluster/submit\_<name>.sh}. Express
+resource choices as explicit environment variables with defaults in \texttt{cluster/config.sh}.
+
+\begin{lstlisting}
+bash -n cluster/submit_<name>.sh
+bash -n cluster/sbatch/<name>.sbatch
+\end{lstlisting}
+
+Test network or submission logic locally with a stub before contacting the cluster. Keep the wrapper
+thin: experiment hyperparameters belong in the configuration, not in an opaque submission script.
+
+\section{What the current test suite protects}
+
+The suite is small enough to run before every cluster launch and broad enough to define the core
+scientific invariants.
+
+\begin{longtable}{@{}>{\bfseries\color{DepthNavy}}p{3.5cm}p{6.4cm}p{5.0cm}@{}}
+\toprule
+Area & Existing protection & Extend it when \\
+\midrule
+\endfirsthead
+\toprule
+Area & Existing protection & Extend it when \\
+\midrule
+\endhead
+Configuration & Invalid options fail; width alias normalization; conflicting width names rejected & Adding a key, supported option, cross-field constraint, or alias \\
+Parameterization & Hand-computed multipliers; one role per tensor; base equivalence; initialization statistics; schedule ratios & Adding a preset, role, parameter tensor, or forward multiplier \\
+Model semantics & SDPA/reference output and gradient agreement; explicit scale; causal invariance; train/eval logit agreement & Changing attention, masking, normalization, positions, readout, or forward path \\
+Compute & Closed-form parameter count matches real models; FLOP rule; token optimum consistency & Changing architecture or compute accounting \\
+Training & Tiny-batch overfit; BPE path; accumulation equivalence; evaluation isolation & Changing loss, batch semantics, data stream, or evaluation \\
+Reproducibility & Bitwise resume; partial save ignored; drift refused & Adding optimizer buffers, random state, scheduler state, or checkpoint fields \\
+Diagnostics & Offline probe executes against the init snapshot & Adding traced activations or a new reference \\
+\bottomrule
+\end{longtable}
+
+Unit tests are necessary but not sufficient. A device-specific kernel, out-of-memory condition, W\&B
+connectivity issue, or SLURM resource error appears only in a realistic cluster smoke run.
+
+\section{Cluster lifecycle}
+
+Cluster facts and policies can change. The values below reflect the user guide checked on
+30 October 2026; confirm current partitions, nodes, and GPU types with SLURM before a campaign.
+
+\subsection{One-time setup}
+
+\begin{lstlisting}
+# Laptop, repository root
+bash cluster/sync_to_cluster.sh
+
+# Cluster login node
+cd ~/Run_Ceremade
+bash cluster/setup_env.sh
+.venv/bin/wandb login
+\end{lstlisting}
+
+Compute nodes may not have internet access. If W\&B cannot connect, use
+\texttt{logging.mode: "offline"} and synchronize the offline run later from the login node.
+
+\subsection{Submit a single run or a chain}
+
+\begin{lstlisting}
+bash cluster/submit_depth.sh \
+  configs/my_config.json runs/my_run
+
+bash cluster/submit_depth.sh \
+  --resume runs/my_run
+
+export CLUSTER_CPUS=4
+export SBATCH_EXCLUDE='clust[3-12]'
+export CLUSTER_TIME=7-00:00:00
+bash cluster/submit_chain.sh \
+  configs/fineweb_2b_completep.json \
+  runs/fineweb_2b_completep 2
+\end{lstlisting}
+
+The documented \texttt{gpu} partition caps CPU requests at 4. The exclusion example restricts the run
+to the larger T4 nodes described by the current guide; verify the node inventory before reusing it.
+
+A chain is one run split across dependent jobs. SLURM sends \texttt{SIGUSR1} five minutes before the
+time limit. Training checkpoints at the next optimizer-step boundary, records \texttt{stopped}, exits
+cleanly, and allows the next \texttt{afterok} job to resume. If a job fails, later jobs do not start.
+
+\subsection{Monitor early and continuously}
+
+\begin{lstlisting}
+squeue -u $USER
+tail -f logs/cluster/depthlab_<run>.<jobid>.out
+tail -n 3 runs/<run>/metrics.jsonl
+cat runs/<run>/status.json
+sacct -j <jobid> --format=JobID,State,Elapsed,Timelimit
+\end{lstlisting}
+
+Within the first minutes, verify the selected device, W\&B mode, finite loss and gradient norm, memory
+fit, and step timing. Use \texttt{elapsed\_s} to estimate the total duration and chain length. Do not
+wait for the end of a multi-day allocation to discover a wrong resource or divergent LR.
+
+\Needspace{14\baselineskip}
+\subsection{Retrieve and inspect}
+
+\begin{lstlisting}
+source cluster/config.sh
+rsync -av \
+  "$CLUSTER_USER@$CLUSTER_HOST:$REMOTE_DIR/runs/my_run/" \
+  runs/my_run/
+
+.venv/bin/python -m depthlab evaluate \
+  --run-dir runs/my_run
+.venv/bin/python -m depthlab probe \
+  --run-dir runs/my_run
+\end{lstlisting}
+
+Full checkpoints include optimizer state and can be large. Exclude \texttt{checkpoints/} from the
+transfer when only metrics and reports are needed.
+
+\section{Failure triage: resume, fork, or fix?}
+
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{4.0cm}>{\raggedright\arraybackslash}p{6.1cm}>{\raggedright\arraybackslash}p{4.6cm}@{}}
+\toprule
+Symptom & Interpretation and action & Experiment identity \\
+\midrule
+\endfirsthead
+\toprule
+Symptom & Interpretation and action & Experiment identity \\
+\midrule
+\endhead
+Time limit or requested stop & Resume from the latest full checkpoint. & Same run \\
+Transient node failure with intact checkpoint & Diagnose infrastructure, then resume unchanged. & Same run \\
+Configuration, report, or manifest mismatch & Restore the original inputs to resume, or accept the change as a new experiment. & New run if changed \\
+CUDA out of memory & Lower microbatch and raise accumulation to preserve global batch, then retest. Configuration changed. & New run \\
+Non-finite loss or gradient norm & Lower LR, add warmup/clipping, or correct the implementation. & New run after change \\
+Tokenizer vocabulary exceeds model vocabulary & Correct \texttt{model.vocab\_size} from the manifest. & New run \\
+Job pending for resources & Wait or revise the resource profile; do not change the scientific configuration unless required. & Same config; submission may change \\
+W\&B connection failure & Authenticate, or switch to offline/disabled logging before launch. & Usually new run if config changes \\
+New code during a running chain & Stop; do not let later jobs silently use changed code. Restore the committed code or start a new run. & New run if code differs \\
+\bottomrule
+\end{longtable}
+
+\section{Current limitations and open choices}
+\label{sec:limits}
+
+\subsection{Implemented with caveats}
+
+\begin{itemize}
+  \item \textbf{Muon and research presets}: hidden-matrix Muon groups use \texttt{muon\_lr} directly,
+        ignore the preset's hidden-matrix \texttt{lr\_mult}, and replace its weight decay. The current
+        CompleteP cluster configurations use AdamW for this reason.
+  \item \textbf{Precision}: CUDA bf16 autocast exists, but it is not yet validated on the cluster and is
+        inefficient on the documented T4/P4 hardware. FP16 plus gradient scaling is not implemented.
+  \item \textbf{Throughput}: the long-run estimate is a calculation, not a benchmark. Measure the target
+        model, sequence length, microbatch, and device.
+  \item \textbf{Code identity}: recorded in checkpoints but not enforced on resume.
+\end{itemize}
+
+\subsection{Scientific choices that must be explicit}
+
+\begin{itemize}
+  \item attention scaling: paper-literal \nolinkurl{inv_width}, reference-code
+        \nolinkurl{inv_head_dim}, or conventional \nolinkurl{inv_sqrt_head_dim};
+  \item tokenizer and corpus for the main language-model study;
+  \item embedding and readout weight decay, which the source paper does not specify;
+  \item the pending Tensor Programs VI audit before the residual-network control.
+\end{itemize}
+
+Record the chosen value in the configuration and parameterization report. Do not label a run as a
+replication while an unresolved choice changes the experimental contract.
+
+\subsection{Planned, not available today}
+
+\begin{tabularx}{\textwidth}{@{}>{\bfseries\color{DepthNavy}}p{4.4cm}Xl@{}}
+\toprule
+Mechanism & Intended role & Status \\
+\midrule
+Fork mode & Parent checkpoint to a new run with interventions and freeze masks & \planned \\
+Early weight snapshots & Steps 1, 2, 4, through 128 & \planned \\
+Coordinate check & Width/depth probe at initialization and early steps, updates split by role & \planned \\
+CUDA benchmark command & Kernel dispatch, memory, and throughput validation & \planned \\
+JVP nonlinearity probe & Probe C with finite-difference validation & \planned \\
+Dry-run launch/report tooling & Manifest creation and SLURM launch inspection & \planned \\
+Distributed training & DDP beyond \texttt{world\_size=1} & \notimpl \\
+\bottomrule
+\end{tabularx}
+
+Until fork mode exists, a changed configuration starts from initialization in a new run. Do not invent
+an ad hoc parent-checkpoint procedure and call it supported without first implementing its provenance,
+intervention record, optimizer-state policy, and tests.
+
+\section{Launch checklist}
+
+\begin{enumerate}[label=\protect\fbox{\arabic*}]
+  \item State the hypothesis and the single changed factor.
+  \item Use a committed, uniquely named configuration and run directory.
+  \item Confirm the dataset manifest, tokenizer vocabulary, split sizes, and intended number of passes.
+  \item Run the full test suite; add a focused invariant test for every code change.
+  \item Review \texttt{report} and \texttt{budget}.
+  \item Complete a CPU smoke run of the real configuration with explicit shrinking overrides.
+  \item For stateful changes, test stop/resume against uninterrupted execution.
+  \item Sync committed code and do not edit \texttt{depthlab/} during a chain.
+  \item Confirm current SLURM limits, node GPUs, CPU cap, memory fit, and wall time.
+  \item Monitor the first steps, W\&B mode, loss, gradient norm, memory, and \texttt{elapsed\_s}.
+  \item Retrieve metrics/reports; run \texttt{evaluate} and \texttt{probe}.
+  \item Compare only variants with controlled seeds, data, token budget, and unchanged unrelated factors.
+\end{enumerate}
+
+\begin{gatebox}[Definition of done for a new mechanism]
+  The implementation is not done when it merely runs. It is done when its configuration is explicit,
+  invalid states fail clearly, focused invariants and the full suite pass, CPU and target-device smokes
+  succeed, resume semantics are defined, reports expose the change, and the documentation states both
+  the scientific meaning and any comparability boundary.
+\end{gatebox}
+
+\appendix
+\section{Command card}
+
+\begin{lstlisting}
+# Tests
+.venv/bin/python -m pytest -q
+
+# Inspect a configuration
+.venv/bin/python -m depthlab report \
+  --config configs/my_config.json
+.venv/bin/python -m depthlab budget \
+  --config configs/my_config.json
+
+# Train, stop, resume
+.venv/bin/python -m depthlab train \
+  --config configs/my_config.json \
+  --run-dir runs/my_run
+.venv/bin/python -m depthlab train \
+  --config configs/my_config.json \
+  --run-dir runs/resume_check --stop-at-step 80
+.venv/bin/python -m depthlab train \
+  --run-dir runs/resume_check --resume
+
+# Diagnose
+.venv/bin/python -m depthlab evaluate \
+  --run-dir runs/my_run
+.venv/bin/python -m depthlab probe \
+  --run-dir runs/my_run
+
+# Cluster
+bash cluster/sync_to_cluster.sh
+bash cluster/submit_depth.sh \
+  configs/my_config.json runs/my_run
+bash cluster/submit_chain.sh \
+  configs/my_config.json runs/my_run 2
+\end{lstlisting}
+
+\section{Source map}
+
+\begin{tabularx}{\textwidth}{@{}p{5.8cm}X@{}}
+\toprule
+\normalfont\textbf{Source} & \textbf{Used for} \\
+\midrule
+\nolinkurl{docs/USER_GUIDE.md} & Authoritative layout, local loop, configurations, extension recipes, cluster lifecycle, run directories, limitations, and launch checklist \\
+\nolinkurl{docs/configuration.md} & Compact explanation of data, model size, scaling, optimizers, and W\&B \\
+\nolinkurl{docs/parameterization_spec.md} & Mathematical role table, source decisions, tests that pin departures, unresolved choices \\
+\nolinkurl{docs/reuse_and_departures.md} & Reuse audit and the boundary between adaptation and replication \\
+\nolinkurl{PROGRESS.md} & Implemented status, open scientific choices, planned mechanisms, historical results \\
+\nolinkurl{README.md} & Project entry point and document hierarchy \\
+\nolinkurl{cluster/README.md} & Current short cluster path before its explicit legacy separator \\
+\nolinkurl{cluster/SUBMISSION.md} & Detailed operational cross-check; user guide takes precedence when details differ \\
+\nolinkurl{depthlab/__main__.py} & Verified commands and arguments \\
+\nolinkurl{tests/} & Verified current invariant coverage and test count \\
+\bottomrule
+\end{tabularx}
+
+\section{Compile this notice}
+
+From the repository root:
+
+\begin{lstlisting}
+mkdir -p output/pdf
+latexmk -pdf -interaction=nonstopmode \
+  -halt-on-error -file-line-error \
+  -outdir=output/pdf \
+  docs/iteration_testing_notice.tex
+\end{lstlisting}
+
+The generated file is \texttt{output/pdf/iteration\_testing\_notice.pdf}. To rebuild from scratch:
+
+\begin{lstlisting}
+latexmk -C -outdir=output/pdf \
+  docs/iteration_testing_notice.tex
+latexmk -pdf -interaction=nonstopmode \
+  -halt-on-error -file-line-error \
+  -outdir=output/pdf \
+  docs/iteration_testing_notice.tex
+\end{lstlisting}
+
+If \texttt{latexmk} is unavailable, run \texttt{pdflatex} twice so the table of contents and page
+references settle:
+
+\begin{lstlisting}
+pdflatex -interaction=nonstopmode -halt-on-error \
+  -output-directory=output/pdf \
+  docs/iteration_testing_notice.tex
+pdflatex -interaction=nonstopmode -halt-on-error \
+  -output-directory=output/pdf \
+  docs/iteration_testing_notice.tex
+\end{lstlisting}
+
+Optional render check:
+
+\begin{lstlisting}
+pdfinfo output/pdf/iteration_testing_notice.pdf
+mkdir -p tmp/pdfs
+pdftoppm -png -r 150 \
+  output/pdf/iteration_testing_notice.pdf \
+  tmp/pdfs/iteration_testing_notice
+\end{lstlisting}
+
+\end{document}

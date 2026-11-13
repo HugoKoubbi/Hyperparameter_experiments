@@ -87,8 +87,10 @@ Constraints enforced by `validate()` (a violation stops the run before it starts
 
 ### 3.2 Creating a new config
 
-1. Copy the closest existing config (`configs/fineweb_2b_completep.json` is the reference for
-   a cluster run, `configs/smoke_cpu.json` for CPU tests).
+1. Copy the closest existing config (`configs/fineweb_2b_v2_completep.json` is the reference for
+   a cluster run, `configs/smoke_cpu.json` for CPU tests). The `fineweb_2b_v2_*` configs use the SwiGLU MLP width
+   `ffn_dim = 1408` (8/3 × d_model) and, for CompleteP, the μP attention scale `inv_head_dim`; the `fineweb_2b_*`
+   configs without `v2` (ffn_dim 1024, `inv_sqrt_head_dim` everywhere) record the first round of runs.
 2. Edit the values. To compare presets, change **only** `param.preset` and the logging name, so
    the runs differ in one thing (as `fineweb_2b_standard.json` / `fineweb_2b_completep.json` do;
    `fineweb_2b_gated_completep.json` and `fineweb_2b_looped_completep.json` do the same for the attention gate and looping).
@@ -405,7 +407,7 @@ Three offline commands read a run's latest full checkpoint and its init snapshot
 |---|---|
 | `layers` | Token norm ‖h‖ before each norm (median, mean, p05–p95), and Figure 2 of Csordás et al. (2025): ‖a_l‖/‖h_l‖, ‖m_l‖/‖h_l + a_l‖, ‖a_l + m_l‖/‖h_l‖ and the cosines of each update with the residual. Same definitions as `Transformers_experiments/Norm_evolution` (`l2_vs_depth`, `contributions/`), computed from the vectors on the probe windows, trained and at init. |
 | `weights` | Are consecutive blocks close in law? Distance between the empirical laws of the units of every pair of blocks: MLP units (gate_j, up_j, down_j) and heads (W_qʰᵀW_kʰ and W_oʰW_vʰ), pre-norm gains folded in. Unbiased energy coefficient (0 for equal laws) and sliced W2 with a finite-N floor, against the init (i.i.d. blocks) and each block's drift from its init. Also the update of every block k applied to the input of block l. |
-| `speculate` | Self-speculative decoding: a draft that applies only some layers (`stride:S`, `first:K`, `skip:I,J` or a list) proposes `--n-draft` tokens, the full model verifies them (exact greedy or speculative sampling). Reports acceptance, tokens per full forward, a cost-model speedup, the teacher-forced acceptance 1 − TV(p, q), and with `--scan` the effect of skipping each layer alone. `--rescale` multiplies the draft's branches by applied / kept. No KV cache: wall-clock time is not measured. |
+| `speculate` | Self-speculative decoding: a draft that applies only some layers (`stride:S`; `stride:S@K`, dense for the first K layers then every S-th, K a count or a fraction such as `0.25`; `first:K`; `skip:I,J`; or a list) proposes `--n-draft` tokens, the full model verifies them (exact greedy or speculative sampling). Reports acceptance, tokens per full forward, a cost-model speedup, the teacher-forced acceptance 1 − TV(p, q), and with `--scan` the effect of skipping each layer alone. `--rescale` multiplies the draft's branches by applied / kept. No KV cache: wall-clock time is not measured. |
 
 On the cluster (GPU job, 4 h by default; any GPU node fits these models for inference):
 

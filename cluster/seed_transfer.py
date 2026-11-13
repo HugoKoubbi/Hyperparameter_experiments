@@ -107,7 +107,10 @@ GRID7 = tuple(2 ** (k / 2) for k in range(-2, 5))  # x0.5 ... x4, sqrt(2) spacin
 GRID5 = tuple(2 ** (k / 2) for k in range(-1, 4))  # x0.71 ... x2.83: the optimum moves up with depth (Stage A)
 STAGES["var"]["mults"] = STAGES["scale"]["mults"] = GRID5
 GLOBAL_SEQUENCES = 64  # 64 x 512 = 32,768 tokens per optimizer step, as in Stage A
-MEMORY_BUDGET_GB = 12.0  # what a 16 GB T4 holds with margin
+# Per-GPU memory the microbatch is sized for. Default 7 GB: the Ceremade cluster has T4 (16 GB) and P4 (8 GB) GPUs.
+# On Jean-Zay A100s set SEEDTR_GPU_MEMORY_GB=30 (40 GB cards) or 60 (80 GB). Only the microbatch / accumulation
+# split changes, never the batch or the schedule.
+MEMORY_BUDGET_GB = float(os.environ.get("SEEDTR_GPU_MEMORY_GB", "7"))
 # GPU speeds measured on the pilot and Stage A (fp32): fast nodes 8.8, slow 1.55 TFLOP/s; Stage A got 51 fast / 67 slow.
 FAST_TFLOPS, SLOW_TFLOPS, SLOW_SHARE = 8.8, 1.55, 67 / 118
 MIX_TFLOPS = 1 / ((1 - SLOW_SHARE) / FAST_TFLOPS + SLOW_SHARE / SLOW_TFLOPS)
@@ -137,7 +140,9 @@ def microbatch_for(width: int, head_dim: int, depth: int) -> int:
     for mb in (32, 16, 8, 4, 2, 1):
         if memory_gb(width, head_dim, depth, mb) <= MEMORY_BUDGET_GB:
             return mb
-    raise SystemExit(f"width {width}, depth {depth} does not fit {MEMORY_BUDGET_GB} GB even with one sequence")
+    raise SystemExit(f"width {width}, depth {depth} does not fit {MEMORY_BUDGET_GB} GB even with one sequence "
+                     "(weights, gradients and Adam states alone may exceed it; run it on larger GPUs with "
+                     "SEEDTR_GPU_MEMORY_GB set)")
 
 
 def parse_centers(text: str | None, widths) -> dict | None:

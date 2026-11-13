@@ -59,9 +59,37 @@ Val loss 0.778 / 0.773 / 0.789 nats/byte. Runs `runs/local_*`, figures `runs/loc
   so no speedup (cost model 0.5-0.8); CompleteP is no better than standard, and rescaling the branches does not help.
   The looped model's early exit after 2 of 4 loops accepts 0.86 (3 loops: 0.95): cost-model speedup 1.24 (greedy 1.36).
   Skipping block 0 alone costs TV 0.75 in standard vs 0.10 in CompleteP.
+- Draft `stride:2@K` (first K layers dense, then every other one): at 12 of 16 layers kept (`stride:2@8`) it accepts
+  0.60 (standard) / 0.61 (CompleteP), above early exit at the same cost (`first:12`: 0.50 / 0.52) and above plain
+  `stride:2` (0.54 / 0.45, 8 kept). Still no speedup for the plain models: at 3/4 of the layers kept, the cost model
+  breaks even at an acceptance of 0.89 with k = 4 drafts and 0.75 with k = 1 (half the layers: 0.74 and 0.50). Looped: `stride:2@8` accepts 0.89 but
+  2 of 4 loops (`first:8`) remains the best draft (0.86 with half the layers).
+
+### First cluster results (2026-11-04; FineWeb 2B, 512 x 16, AdamW lr 3e-4)
+Analysed at different stages: CompleteP completed (step 7630, 2.0B tokens), looped 4 x 4 at step 5000 (1.3B),
+standard at step 2300 (0.6B, slow T4). Figures `runs/fineweb_2b_figures/` (git-ignored). The analysis job ran the
+code before `stride:S@K`.
+- Training (val loss, nats/token, equal tokens): standard leads CompleteP at lr 3e-4 (0.66B: 3.176 vs 3.327; CompleteP
+  reaches 3.18 at ~1.05B). Looped trails CompleteP by 0.18 at 1.31B (3.306 vs 3.125). CompleteP final: 3.048.
+  The LR is not tuned for either preset (`cluster/submit_lr_sweep.py`).
+- Laws: MLP-unit law of block l vs l+1 at the noise level in every model (energy 0.0002-0.0003), growing smoothly
+  with the gap, 10-20x below each block's drift from init (0.003-0.005): continuous in depth for both presets.
+  Standard: block 0's QK-head law is an outlier (0.19 to block 1); not in CompleteP (0.03). Heads: 8 per layer, noisy.
+  Adjacent block functions still differ (cos 0.11 standard, 0.14 CompleteP, 0.02 looped).
+- Activations: standard multiplies the norm by ~8 in block 0, then grows 4.6 -> 21. CompleteP: flat over the first
+  half (0.42 -> 0.45), contributions grow with depth (0.18 -> 0.70), cosines negative in the middle (min -0.15 at
+  block 7: the "erasing" phase of Csordás et al.). Looped: contributions shrink with the loops, cosines go from
+  negative (loop 1) to +0.19 (loop 4).
+- Speculative decoding: no draft gives a speedup. Best: looped, 3 of 4 loops (acceptance 0.83, 0.89x sampling,
+  0.94x greedy); 2 of 4 loops fell from 0.86 (8M tokens) to 0.58. Plain models: 0.2-0.47. Skip-one scan: standard
+  depends on block 0 (TV 0.8); CompleteP's first 4 blocks are the cheapest to skip (TV ~0.09) and its second half the
+  most expensive (~0.3); looped: decreasing with depth.
 
 ## Open scientific choices (need a decision before campaign runs)
 1. **Attention scale.** S1's "QᵀK/N" (width) vs S3's `1/head_dim`. Default `inv_head_dim`; see spec issue 4.
+   Decided for the v2 campaign (2026-11-04): `inv_head_dim` for CompleteP, `inv_sqrt_head_dim` for standard, and
+   `ffn_dim = 1408` for every preset (`configs/fineweb_2b_v2_*.json`). With head_dim fixed at 64 the two scales differ
+   by a constant (1/64 vs 1/8), so the choice does not change width scaling; tune the LR with it.
 2. Tokenizer and corpus for the LM study. The smoke test uses bytes on TinyStories-valid; the brief suggests a 32k vocabulary on SlimPajama.
 3. Embedding and readout weight decay (S1 is silent). Default 0.
 4. S2 audit still to do before the residual-network one-vs-two-layer control.

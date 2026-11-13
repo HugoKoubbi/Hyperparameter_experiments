@@ -99,6 +99,75 @@ def transfer_stats(Y: dict, mults: list[float], alphas, depths, pick=None) -> di
     return out
 
 
+def seed_conditioned(Y: dict, mults: list[float], alphas, depths, seeds, n_boot: int = B, rng_seed: int = 1) -> list[dict]:
+    """Seed-level transfer under the uncoupled (same-integer) initialization: the control condition of H2/H5/H10.
+
+    For each alpha and target depth L != L0, with eta*_s(L) the grid argmin of seed s's own landscape:
+      e_s      = log2 eta*_s(L) - log2 eta*_s(L0)                  per-seed transfer error (H10)
+      R[i, j]  = loss_j(L, eta*_i(L0)) - min_eta loss_j(L, eta)    regret matrix (H2): proxy seed i -> target seed j
+      R_pop[j] = loss_j(L, eta*_pop(L0)) - min_eta loss_j(L, eta)  the population proxy optimum on target seed j
+      rank     = Spearman(seed quality at L0, at L), quality = loss at the population-optimal LR of that depth (H5)
+    Intervals: seed bootstrap (pairs resampled jointly); diagonal-minus-off-diagonal and rank use permutations too.
+    """
+    rng = np.random.default_rng(rng_seed)
+    x = np.log2(np.asarray(mults))
+    out = []
+    for a in alphas:
+        Y0 = Y[(a, L0)]
+        for L in depths:
+            if L == L0:
+                continue
+            Yt = Y[(a, L)]
+            own0, ownt = Y0.argmin(axis=1), Yt.argmin(axis=1)
+            e = x[ownt] - x[own0]
+            best_t = Yt.min(axis=1)
+            R = Yt[:, own0].T - best_t[None, :]  # R[i, j]
+            pop0 = int(Y0.mean(axis=0).argmin())
+            r_pop = Yt[:, pop0] - best_t
+            S = len(seeds)
+            off = ~np.eye(S, dtype=bool)
+            d_obs = float(np.diag(R).mean() - R[off].mean())
+            # permutation null for the diagonal advantage: relabel target seeds
+            perm = [np.diag(R[:, pi]).mean() - R[:, pi][off].mean() for pi in (rng.permutation(S) for _ in range(n_boot))]
+            q0 = Y0[:, pop0]
+            qt = Yt[:, int(Yt.mean(axis=0).argmin())]
+            rho = spearman(q0, qt)
+            rho_perm = [spearman(q0, rng.permutation(qt)) for _ in range(n_boot)]
+            boot_sd, boot_d = [], []
+            for _ in range(n_boot):
+                pick = rng.integers(0, S, S)
+                boot_sd.append(float(np.std(e[pick], ddof=1)))
+                Rb = R[np.ix_(pick, pick)]
+                same = pick[:, None] == pick[None, :]
+                boot_d.append(float(Rb[same].mean() - Rb[~same].mean()) if (~same).any() else np.nan)
+            pct = lambda v: [float(np.nanpercentile(v, 2.5)), float(np.nanpercentile(v, 97.5))]
+            out.append({
+                "alpha": a, "depth": L, "e": e.tolist(), "e_mean": float(e.mean()), "e_sd": float(e.std(ddof=1)),
+                "e_sd_ci": pct(boot_sd), "R": R.tolist(), "R_diag": float(np.diag(R).mean()),
+                "R_offdiag": float(R[off].mean()), "diag_minus_offdiag": d_obs, "diag_minus_offdiag_ci": pct(boot_d),
+                "diag_minus_offdiag_p": float(np.mean(np.asarray(perm) <= d_obs)),
+                "R_pop": float(r_pop.mean()), "R_own": float(np.diag(R).mean()),
+                "rank_spearman": rho, "rank_p": float(np.mean(np.abs(rho_perm) >= abs(rho))),
+            })
+    return out
+
+
+def seed_main_effect_p(y: np.ndarray, n_perm: int = 4000, rng_seed: int = 2) -> float:
+    """Permutation p-value of the seed main effect in a seeds x LRs table (values shuffled across seeds within each
+    LR column, which keeps the LR effect and destroys any persistent seed effect)."""
+    rng = np.random.default_rng(rng_seed)
+
+    def share(t):
+        r = t - t.mean(axis=0, keepdims=True)
+        m = r.mean(axis=1, keepdims=True)
+        ss_s, ss_i = (m**2).sum() * t.shape[1], ((r - m) ** 2).sum()
+        return ss_s / (ss_s + ss_i)
+
+    obs = share(y)
+    null = [share(np.column_stack([rng.permutation(col) for col in y.T])) for _ in range(n_perm)]
+    return float(np.mean(np.asarray(null) >= obs))
+
+
 def analyse(stage: str = STAGE) -> dict:
     manifest, runs = load(stage)
     alphas = manifest["settings"]["alphas"]
@@ -156,6 +225,9 @@ def analyse(stage: str = STAGE) -> dict:
                 "seed_main_share": ss_seed / (ss_seed + ss_inter) if ss_seed + ss_inter > 0 else None,
                 # null expectation of the share with no persistent seed effect: df_seed / (df_seed + df_inter)
                 "null_share": (len(seeds) - 1) / ((len(seeds) - 1) + (len(seeds) - 1) * (len(mults) - 1)),
+                "seed_main_p": seed_main_effect_p(y),
+                "per_lr_seed_sd": y.std(axis=0, ddof=1).tolist(),
+                "median_seed_sd": float(np.median(y.std(axis=0, ddof=1))),
             })
 
     # early start: deviation from the cell mean at the first eval and at the end, all completed runs
@@ -199,6 +271,7 @@ def analyse(stage: str = STAGE) -> dict:
         "early": {"pearson": r_early, "r2": r_early**2, "slope": slope, "n": len(early),
                   "n_large": len(big), "large_runs": big, "points": early, "example_cell": example},
         "reproducibility": repro,
+        "seed_conditioned": seed_conditioned(Y, mults, alphas, depths, seeds),
         "throughput_tflops": {"n": len(speeds), "fast": [s for s in speeds if s > 4], "slow": [s for s in speeds if s <= 4]},
     }
 
@@ -273,7 +346,8 @@ def plot(stats: dict, out: Path) -> list[Path]:
     ax.axhline(0, color=MUTED, lw=0.8, ls="--")
     offsets = {a: (i - (len(alphas) - 1) / 2) * 0.06 for i, a in enumerate(alphas)}
     for a in alphas:
-        pts = [t for t in stats["transfer"] if t["alpha"] == a and t["vertex_log2"] is not None]
+        pts = [t for t in stats["transfer"] if t["alpha"] == a and t["vertex_log2"] is not None
+               and not (t["vertex_outside_grid"] and t["vertex_log2"] < -1)]
         xs = np.array([t["depth"] * 2 ** offsets[a] for t in pts])
         ys = np.array([t["vertex_log2"] for t in pts])
         lo = np.array([t["vertex_log2_ci"][0] if t["vertex_log2_ci"] else np.nan for t in pts])
@@ -281,8 +355,9 @@ def plot(stats: dict, out: Path) -> list[Path]:
         ax.errorbar(xs, ys, yerr=[ys - lo, hi - ys], fmt="-o", lw=1.5, ms=5, capsize=3, color=ALPHA_COLOR[a],
                     label=f"α = {a:g}")
         for t in stats["transfer"]:
-            if t["alpha"] == a and t["vertex_log2"] is None:  # no interior optimum: grid argmin at an edge
-                edge = math.log2(t["argmin_mult"])
+            if t["alpha"] == a and (t["vertex_log2"] is None or (t["vertex_outside_grid"] and t["vertex_log2"] < -1)):
+                # no interior optimum, or a vertex extrapolated below the grid
+                edge = -1.0 if t["vertex_log2"] is not None else math.log2(t["argmin_mult"])
                 ax.plot(t["depth"] * 2 ** offsets[a], edge - 0.12 if edge < 0 else edge + 0.12,
                         "v" if edge < 0 else "^", ms=7, color=ALPHA_COLOR[a])
     ax.annotate("optimum below the grid", (4, -1.12), xytext=(16, 0), textcoords="offset points", fontsize=7.5,
@@ -321,20 +396,95 @@ def plot(stats: dict, out: Path) -> list[Path]:
     ends.sort()
     groups = []
     for v, seed, step in ends:
-        if groups and v - groups[-1][0][0] < 0.03:
+        if groups and v - groups[-1][0][0] < 0.06:
             groups[-1].append((v, seed, step))
         else:
             groups.append([(v, seed, step)])
-    for g in groups:
+    span = ax2.get_ylim()[1] - ax2.get_ylim()[0]
+    placed = []
+    for g in groups:  # labels pushed apart so they never overlap
+        y = sum(v for v, _, _ in g) / len(g)
+        if placed and y - placed[-1] < 0.06 * span:
+            y = placed[-1] + 0.06 * span
+        placed.append(y)
         label = ("seed " if len(g) == 1 else "seeds ") + ", ".join(str(seed) for _, seed, _ in sorted(g, key=lambda t: t[1]))
-        ax2.annotate(label, (g[0][2], sum(v for v, _, _ in g) / len(g)), xytext=(4, 0), textcoords="offset points",
-                     fontsize=7.5, color=INK, va="center")
+        ax2.annotate(label, (g[0][2], y), xytext=(4, 0), textcoords="offset points", fontsize=7.5, color=INK,
+                     va="center", annotation_clip=False)
     ax2.set_xlabel("optimizer step")
     ax2.set_ylabel("val loss")
     ax2.set_title(f"L = {L0}, η = 1.5 × proxy, {n} seeds", fontsize=8.5, color=MUTED)
     ax2.set_xlim(right=ax2.get_xlim()[1] * 1.12)
     fig.tight_layout()
     written += _save(fig, out / "fig3_early_start")
+    plt.close("all")
+    return written
+
+
+def plot_seed_conditioned(stats: dict, out: Path) -> list[Path]:
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    sc = [c for c in stats["seed_conditioned"] if c["depth"] > L0]
+    fig, axes = plt.subplots(1, len(sc) + 1, figsize=(7.6, 2.6), gridspec_kw={"width_ratios": [1.3] + [1] * len(sc),
+                                                                             "wspace": 0.35})
+    ax = axes[0]
+    _style(ax)
+    for i, c in enumerate(sc):
+        rng = np.random.default_rng(i)
+        ax.plot(i + rng.uniform(-0.12, 0.12, len(c["e"])), c["e"], "o", ms=4, color=ALPHA_COLOR[c["alpha"]], alpha=0.7,
+                markeredgecolor="white", markeredgewidth=0.5)
+        ax.plot([i - 0.25, i + 0.25], [c["e_mean"]] * 2, color=INK, lw=1.5)
+    ax.axhline(0, color=MUTED, lw=0.8, ls="--")
+    ax.set_xticks(range(len(sc)))
+    ax.set_xticklabels([f"α = {c['alpha']:g}" for c in sc])
+    ax.set_ylabel(f"own optimum shift, log2 ({L0} → 16)")
+    ax.set_title("per-seed transfer error", fontsize=8.5, color=MUTED)
+    vmax = max(np.max(c["R"]) for c in sc)
+    for k, (ax, c) in enumerate(zip(axes[1:], sc)):
+        im = ax.imshow(np.asarray(c["R"]), cmap="Blues", vmin=0, vmax=vmax)
+        ax.set_title(f"R[i, j], α = {c['alpha']:g}", fontsize=8.5, color=MUTED)
+        ax.set_xlabel("target seed j", fontsize=8)
+        if k == 0:
+            ax.set_ylabel("proxy seed i", fontsize=8)
+        ax.tick_params(labelsize=7, colors=MUTED)
+        ax.set_xticks(range(len(c["R"])))
+        ax.set_yticks(range(len(c["R"])))
+    fig.colorbar(im, ax=axes[1:].tolist(), fraction=0.025, pad=0.02, label="regret (nats)")
+    written = _save(fig, out / "fig5_seed_conditioned")
+    plt.close("all")
+    return written
+
+
+def plot_weak_convergence(summary: dict, out: Path) -> list[Path]:
+    """|E f(L) - E f(2L)| against L (log-log) for alpha = 0.5, with 95% intervals and reference slopes."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    fig, axes = plt.subplots(1, 2, figsize=(7.2, 2.8))
+    diffs = [d for d in summary["differences"] if d["alpha"] == 0.5]
+    Ls = np.asarray([d["depth"] for d in diffs], dtype=float)
+    for ax, (key, label) in zip(axes, (("inc_1", "|ΔE[inc_1]|"), ("token_cos", "|ΔE[token cos]|"))):
+        _style(ax)
+        y = np.abs([d[key]["mean"] for d in diffs])
+        half = np.asarray([d[key]["hi"] - d[key]["mean"] for d in diffs])
+        ax.errorbar(Ls, y, yerr=half, fmt="-o", lw=1.5, ms=5, capsize=3, color=ALPHA_COLOR[0.5], label="α = 0.5, measured")
+        p = float(np.polyfit(np.log(Ls), np.log(y), 1)[0])
+        for slope, ls in ((-1.0, ":"), (-0.5, "--")):
+            ax.plot(Ls, y[0] * (Ls / Ls[0]) ** slope, ls, lw=1, color=MUTED, label=f"slope {slope:g}")
+        ax.set_xscale("log", base=2)
+        ax.set_yscale("log")
+        ax.set_xticks(Ls)
+        ax.set_xticklabels([f"{int(L)}→{int(2 * L)}" for L in Ls], fontsize=7.5)
+        ax.set_xlabel("depth pair")
+        ax.set_title(f"{label}: fitted slope {p:.2f}", fontsize=8.5, color=MUTED)
+        ax.legend(frameon=False, fontsize=7.5)
+        from matplotlib.ticker import FuncFormatter
+        ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}"))
+        ax.yaxis.set_minor_formatter(FuncFormatter(lambda v, _: f"{v:g}" if f"{v:.0e}"[0] in "2468" else ""))
+    fig.suptitle(f"Weak convergence at initialization ({summary['n_seeds']} seeds): successive differences of expectations",
+                 fontsize=8.5, color=MUTED)
+    fig.tight_layout()
+    written = _save(fig, out / "fig6_weak_convergence")
     plt.close("all")
     return written
 
@@ -401,11 +551,15 @@ def latex_tables(stats: dict, init_summary: dict | None, out: Path) -> list[Path
         if t["depth"] == L0 and t["alpha"] != alphas[0]:
             continue
         a = "all" if t["depth"] == L0 else f"{t['alpha']:g}"
-        if t["vertex_mult"] is None or t["vertex_outside_grid"]:
-            vtx = r"\textit{edge}" if t["vertex_mult"] is None else _num(t["vertex_mult"], "{:.2f}") + r"$^\dagger$"
+        below = t["vertex_mult"] is not None and t["vertex_outside_grid"] and t["vertex_log2"] < -1
+        if t["vertex_mult"] is None or below:
+            vtx = r"\textit{edge}" if t["vertex_mult"] is None else r"\textit{below}"
+        elif t["vertex_outside_grid"]:
+            vtx = _num(t["vertex_mult"], "{:.2f}") + r"$^\dagger$"
         else:
             vtx = _num(t["vertex_mult"], "{:.2f}")
-        shift = "--" if t["depth"] == L0 or t["shift_log2"] is None else _num(t["shift_log2"]) + _ci(t["shift_log2_ci"])
+        shift = ("--" if t["depth"] == L0 or t["shift_log2"] is None or below
+                 else _num(t["shift_log2"]) + _ci(t["shift_log2_ci"]))
         regret = "--" if t["depth"] == L0 else _num(t["regret"], "{:.3f}") + _ci(t["regret_ci"], "{:.2f}")
         corr = "--" if t["depth"] == L0 else _num(t["pearson"])
         rows.append(f"{a} & {t['depth']} & $\\times{t['argmin_mult']:g}$ & {vtx} & {shift} & {regret} & {corr} \\\\")
@@ -423,12 +577,13 @@ $\alpha$ & $L$ & grid argmin & vertex & shift $\Delta\log_2\eta^\star$ & regret 
     rows = []
     for v in sorted(stats["variability"], key=lambda v: (v["depth"] != L0, str(v["alpha"]), v["depth"])):
         a = v["alpha"] if isinstance(v["alpha"], str) else f"{v['alpha']:g}"
-        rows.append(f"{a} & {v['depth']} & {_num(v['pooled_seed_sd'], '{:.3f}')} & {_num(v['lr_effect_range'], '{:.3f}')} & "
-                    f"{_num(v['pooled_seed_sd'] / v['lr_effect_range'], '{:.2f}')} & {_num(v['seed_main_share'], '{:.2f}')} \\\\")
+        rows.append(f"{a} & {v['depth']} & {_num(v['pooled_seed_sd'], '{:.3f}')} & {_num(v.get('median_seed_sd'), '{:.3f}')} & "
+                    f"{_num(v['lr_effect_range'], '{:.3f}')} & {_num(v['seed_main_share'], '{:.2f}')} & "
+                    f"{_num(v.get('seed_main_p'), '{:.3f}')} \\\\")
     null = stats["variability"][0]["null_share"]
-    (out / "tab_variability.tex").write_text(rf"""\begin{{tabular}}{{lrrrrr}}
+    (out / "tab_variability.tex").write_text(rf"""\begin{{tabular}}{{lrrrrrr}}
 \toprule
-$\alpha$ & $L$ & pooled seed sd & LR effect (range) & ratio & seed main-effect share (null ${null:.2f}$) \\
+$\alpha$ & $L$ & pooled sd & median sd & LR effect & seed share (null ${null:.2f}$) & $p$ \\
 \midrule
 {chr(10).join(rows)}
 \bottomrule
@@ -462,6 +617,22 @@ $\alpha$ & $L$ & mult. & $\eta_{{\mathrm{{base}}}}$ ($10^{{-3}}$) & {' & '.join(
 \end{{longtable}}
 """)
     written.append(out / "tab_per_seed.tex")
+
+    rows = []
+    for c in stats.get("seed_conditioned", []):
+        rows.append(f"{c['alpha']:g} & ${L0} \\to {c['depth']}$ & {_num(c['e_mean'])} & {_num(c['e_sd'], '{:.2f}')}{_ci(c['e_sd_ci'])} & "
+                    f"{_num(c['R_own'], '{:.3f}')} & {_num(c['R_offdiag'], '{:.3f}')} & {_num(c['R_pop'], '{:.3f}')} & "
+                    f"{_num(c['diag_minus_offdiag_p'], '{:.2f}')} & {_num(c['rank_spearman'])} ({_num(c['rank_p'], '{:.2f}')}) \\\\")
+    if rows:
+        (out / "tab_seed_conditioned.tex").write_text(rf"""\begin{{tabular}}{{llrlrrrrl}}
+\toprule
+$\alpha$ & depths & mean $e_s$ & sd $e_s$ & $R$ own & $R$ other & $R$ pop. & $p_{{\mathrm{{diag}}}}$ & rank $\rho$ ($p$) \\
+\midrule
+{chr(10).join(rows)}
+\bottomrule
+\end{{tabular}}
+""")
+        written.append(out / "tab_seed_conditioned.tex")
 
     if init_summary:
         rows = []
@@ -511,8 +682,11 @@ def main(argv: list[str] | None = None) -> None:
     if args.plot:
         for p in plot(json.loads((out / "analysis.json").read_text()), out):
             print(f"wrote {p.relative_to(ROOT)}")
+        for p in plot_seed_conditioned(json.loads((out / "analysis.json").read_text()), out):
+            print(f"wrote {p.relative_to(ROOT)}")
         if args.init_mc:
-            for p in plot_init_mc(json.loads(args.init_mc.read_text()), out):
+            init = json.loads(args.init_mc.read_text())
+            for p in plot_init_mc(init, out) + plot_weak_convergence(init, out):
                 print(f"wrote {p.relative_to(ROOT)}")
     if args.latex:
         init = json.loads(args.init_mc.read_text()) if args.init_mc else None

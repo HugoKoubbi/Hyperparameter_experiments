@@ -37,14 +37,17 @@ def applied_count(model: Transformer) -> int:
 def parse_layers(spec: str, applied: int) -> list[int]:
     """Positions of the applied stack kept by a draft.
 
-    `all`; `stride:s` (positions 0, s, 2s, ...); `first:k` (early exit after k blocks); `skip:i,j` (all but i, j);
-    or an explicit comma-separated list such as `0,1,2,7`.
+    `all`; `stride:s` (positions 0, s, 2s, ...); `stride:s@k` (the first k positions, then every s-th: k, k+s, ...;
+    k may be a fraction of the applied depth, e.g. `stride:2@0.25`); `first:k` (early exit after k blocks);
+    `skip:i,j` (all but i, j); or an explicit comma-separated list such as `0,1,2,7`.
     """
     kind, _, arg = spec.partition(":")
     if spec == "all":
         layers = list(range(applied))
     elif kind == "stride":
-        layers = list(range(0, applied, int(arg)))
+        step, _, after = arg.partition("@")
+        dense = 0 if not after else round(float(after) * applied) if "." in after else int(after)
+        layers = list(range(min(dense, applied))) + list(range(dense, applied, int(step)))
     elif kind == "first":
         layers = list(range(int(arg)))
     elif kind == "skip":
@@ -58,11 +61,13 @@ def parse_layers(spec: str, applied: int) -> list[int]:
 
 
 def default_drafts(applied: int) -> list[str]:
-    """The full model, uniform thinning (stride 2-4) and early exit at 1/4, 1/2 and 3/4 of the applied stack."""
+    """The full model, uniform thinning (stride 2-4), stride 2 after a dense first 1/4 or 1/2, and early exit at
+    1/4, 1/2 and 3/4 of the applied stack."""
     strides = [f"stride:{s}" for s in (2, 3, 4) if s < applied]
+    after = [f"stride:2@{k}" for k in sorted({applied // 4, applied // 2}) if 0 < k < applied - 1]
     exits = sorted({f"first:{k}" for k in (applied // 4, applied // 2, 3 * applied // 4) if 0 < k < applied},
                    key=lambda s: int(s.split(":")[1]))
-    return ["all", *strides, *exits]
+    return ["all", *strides, *after, *exits]
 
 
 def draft_scale(layers: list[int], applied: int, rescale: bool) -> float:
@@ -109,12 +114,21 @@ def _pick(probs: torch.Tensor, greedy: bool, generator: torch.Generator) -> int:
 
 @torch.no_grad()
 def generate(model: Transformer, prompt: torch.Tensor, new_tokens: int, temperature: float,
-             generator: torch.Generator) -> torch.Tensor:
-    """Plain autoregressive decoding with the full model (the reference speculative decoding must reproduce)."""
+             generator: torch.Generator, top_k: int | None = None, eos_id: int | None = None) -> torch.Tensor:
+    """Plain autoregressive decoding with the full model (the reference speculative decoding must reproduce).
+
+    `top_k` samples among the k most likely tokens; decoding stops after `eos_id` if given.
+    """
     seq = prompt
     for _ in range(new_tokens):
         p = _probs(model(seq)[0, -1], max(temperature, 1e-6)).cpu()  # the generator lives on the CPU
-        seq = torch.cat([seq, seq.new_tensor([[_pick(p, temperature == 0, generator)]])], dim=1)
+        if top_k is not None:
+            p = torch.zeros_like(p).scatter(0, *reversed(p.topk(top_k)))
+            p /= p.sum()
+        token = _pick(p, temperature == 0, generator)
+        seq = torch.cat([seq, seq.new_tensor([[token]])], dim=1)
+        if token == eos_id:
+            break
     return seq
 
 

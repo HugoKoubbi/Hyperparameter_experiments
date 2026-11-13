@@ -69,8 +69,9 @@ def main(argv: list[str] | None = None) -> None:
     p = sub.add_parser("speculate", help="self-speculative decoding with a layer-skipping draft of the same model")
     p.add_argument("--run-dir", type=Path, required=True)
     p.add_argument("--draft", action="append", default=None, metavar="SPEC",
-                   help="kept positions: all | stride:S | first:K | skip:I,J | I,J,K (repeatable; default: all, "
-                        "stride:2-4, first:L/4, L/2, 3L/4)")
+                   help="kept positions: all | stride:S | stride:S@K (first K dense, then every S-th; K may be a "
+                        "fraction such as 0.25) | first:K | skip:I,J | I,J,K (repeatable; default: all, stride:2-4, "
+                        "stride:2@L/4, stride:2@L/2, first:L/4, L/2, 3L/4)")
     p.add_argument("--n-draft", type=int, default=4, help="drafted tokens per full-model verification")
     p.add_argument("--temperature", type=float, default=1.0, help="0 = greedy")
     p.add_argument("--rescale", action="store_true", help="multiply the draft's branches by applied / kept")
@@ -78,6 +79,16 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--prompt-length", type=int, default=64)
     p.add_argument("--new-tokens", type=int, default=128)
     p.add_argument("--scan", action="store_true", help="also skip each layer alone (teacher-forced)")
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--device", default="cpu")
+
+    p = sub.add_parser("sample", help="text continuations of prompts by the latest checkpoint")
+    p.add_argument("--run-dir", type=Path, required=True)
+    p.add_argument("--prompt", action="append", default=None, help="repeatable; default: a few generic prompts")
+    p.add_argument("--new-tokens", type=int, default=200)
+    p.add_argument("--temperature", type=float, default=0.8, help="0 = greedy")
+    p.add_argument("--top-k", type=int, default=50, help="0 = no truncation")
+    p.add_argument("--samples", type=int, default=2, help="continuations per prompt")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--device", default="cpu")
 
@@ -133,6 +144,11 @@ def main(argv: list[str] | None = None) -> None:
 
         speculate_report(args.run_dir, args.draft, args.n_draft, args.temperature, args.rescale, args.prompts,
                          args.prompt_length, args.new_tokens, args.scan, args.seed, args.device)
+    elif args.command == "sample":
+        from .sample import format_samples, sample_report
+
+        print(format_samples(sample_report(args.run_dir, args.prompt, args.new_tokens, args.temperature,
+                                           args.top_k or None, args.samples, args.seed, args.device)))
     elif args.command == "plot":
         from .plots import plot_runs
 

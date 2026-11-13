@@ -252,12 +252,16 @@ def compare_weights(reports: list[dict], out: Path):
 
 # -- self-speculative decoding (speculate reports) ------------------------------------------------------------------
 
-FAMILY_MARKER = {"stride": "o", "first": "s", "skip": "^", "list": "D"}
+FAMILY_MARKER = {"stride": "o", "stride_after": "v", "first": "s", "skip": "^", "list": "D"}
 
 
 def _family(spec: str) -> str:
     kind = spec.partition(":")[0]
-    return "all" if spec == "all" else kind if kind in FAMILY_MARKER else "list"
+    if spec == "all":
+        return "all"
+    if kind == "stride" and "@" in spec:
+        return "stride_after"
+    return kind if kind in FAMILY_MARKER else "list"
 
 
 def compare_speculative(reports: list[dict], out: Path, name: str = "compare_speculative"):
@@ -294,7 +298,8 @@ def compare_speculative(reports: list[dict], out: Path, name: str = "compare_spe
     _save(plt, fig, out, name,
           f"{r0['prompts']} val prompts of {r0['prompt_length']} tokens, {r0['new_tokens']} new tokens, {r0['n_draft']} "
           f"drafted tokens per cycle, temperature {r0['temperature']:g}. Draft families: stride:S keeps every S-th applied "
-          "layer (circles), first:K exits after K layers (squares), skip:… drops listed layers (triangles). Left: measured "
+          "layer (circles), stride:S@K keeps the first K layers then every S-th (down triangles), first:K exits after K "
+          "layers (squares), skip:… drops listed layers (up triangles). Left: measured "
           "acceptance (filled) and teacher-forced expectation 1 − TV(p, q) on the probe windows (hollow). Middle: generated tokens per cost, "
           "a draft step costing the kept fraction of a full step and a verification one step (KV-cache assumption; "
           "no wall-clock measured). Right: teacher-forced 1 − acceptance when only that layer is skipped. "
@@ -314,7 +319,10 @@ def plot_runs(run_dirs: list[Path], out: Path) -> None:
         if (r := latest(run_dir, "weights")) is not None:
             weights(r, out, slug)
             weight_reports.append(r)
+        latest_per_setting = {}  # speculate_step_<step>_<setting>.json: keep the latest step of each setting
         for path in sorted((Path(run_dir) / "analysis").glob("speculate_step_*.json")):
+            latest_per_setting["_".join(path.stem.split("_")[3:])] = path
+        for path in latest_per_setting.values():
             spec_reports.append({**json.loads(path.read_text()), **_shape(run_dir)})
     if layer_reports:
         compare_layers(layer_reports, out)

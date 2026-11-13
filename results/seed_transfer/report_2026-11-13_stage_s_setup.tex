@@ -1,0 +1,415 @@
+% Stage S (var and scale): experimental setup, as submitted on the Ceremade cluster (jobs 58743 and 58744).
+% All numbers are recomputed from cluster/seed_transfer.py (design_shapes, validated configs) and
+% depthlab/parameterization.py; progress is the squeue snapshot of 12 November 2026.
+% Build from this directory:
+%   latexmk -pdf -interaction=nonstopmode -halt-on-error report_2026-11-13_stage_s_setup.tex && latexmk -c
+
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[english]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[a4paper,margin=2.05cm,headheight=15pt,footskip=28pt]{geometry}
+\usepackage[dvipsnames,table]{xcolor}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{enumitem}
+\usepackage[most]{tcolorbox}
+\usepackage{fancyhdr}
+\usepackage{lastpage}
+\usepackage{titlesec}
+\usepackage{parskip}
+\usepackage{caption}
+\usepackage{float}
+\usepackage{xurl}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepackage{hyperref}
+
+\definecolor{DepthNavy}{HTML}{17324D}
+\definecolor{DepthBlue}{HTML}{276A9C}
+\definecolor{DepthCyan}{HTML}{DDEFF7}
+\definecolor{DepthGreen}{HTML}{317A5B}
+\definecolor{DepthGreenLight}{HTML}{E8F5EE}
+\definecolor{DepthOrange}{HTML}{A95920}
+\definecolor{DepthOrangeLight}{HTML}{FFF0E4}
+\definecolor{DepthRed}{HTML}{A33A3A}
+\definecolor{DepthRedLight}{HTML}{FBEAEA}
+\definecolor{DepthGray}{HTML}{52514E}
+
+\hypersetup{colorlinks=true, linkcolor=DepthBlue, urlcolor=DepthBlue, citecolor=DepthBlue}
+\titleformat{\section}{\large\bfseries\color{DepthNavy}}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\normalsize\bfseries\color{DepthNavy}}{\thesubsection}{0.6em}{}
+\captionsetup{font=small, labelfont={bf,color=DepthNavy}}
+\setlist{itemsep=2pt, topsep=3pt}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\small\color{DepthGray}Seed-transfer campaign --- Stage S setup}
+\rhead{\small\color{DepthGray}13 November 2026}
+\cfoot{\small\color{DepthGray}\thepage\ / \pageref*{LastPage}}
+\renewcommand{\headrulewidth}{0.3pt}
+
+\newtcolorbox{infobox}[1]{colback=DepthCyan, colframe=DepthBlue, boxrule=0.5pt, arc=2pt, left=6pt, right=6pt,
+  title={\bfseries #1}, coltitle=white, colbacktitle=DepthBlue}
+\newtcolorbox{warnbox}[1]{colback=DepthOrangeLight, colframe=DepthOrange, boxrule=0.5pt, arc=2pt, left=6pt,
+  right=6pt, title={\bfseries #1}, coltitle=white, colbacktitle=DepthOrange}
+\newcommand{\Lz}{L_0}
+\newcommand{\dhead}{d_{\mathrm{head}}}
+\newcommand{\code}[1]{\texttt{#1}}
+
+\begin{document}
+
+\begin{center}
+  {\LARGE\bfseries\color{DepthNavy} Seed-conditioned transfer campaign}\\[4pt]
+  {\large Stage S: experimental setup of the \texttt{var} and \texttt{scale} runs}\\[4pt]
+  {\small\color{DepthGray} 13 November 2026 \quad$\cdot$\quad Slurm arrays 58743 (\texttt{var}) and 58744
+  (\texttt{scale}) \quad$\cdot$\quad protocol \texttt{docs/seed\_conditioned\_transfer\_campaign.md}}
+\end{center}
+
+\begin{infobox}{Summary}
+\textbf{Questions.} (H10) How does the seed-to-seed \emph{variance} of the depth-transfer error of the learning
+rate change with the width $W$ and the head dimension $\dhead$? (H1 at scale) Does the seed-averaged learning-rate
+landscape transfer from depth 8 to depths 16 and 32 at width 512?
+
+\textbf{Design.} 867 training runs of decoder-only Transformers on FineWeb (50M tokens each), all in the
+\texttt{alpha\_family} parameterization with base width 256 and base depth $\Lz = 8$:
+\begin{itemize}[leftmargin=12pt]
+  \item \texttt{var} (792 runs): $W \in \{128, 256, 512\}$ $\times$ $\dhead \in \{16, 64\}$ (2 to 32 heads),
+        $\alpha \in \{0.5, 1\}$, depth $8 \to 16$, 5 learning rates, 8 init seeds, plus 72 duplicate runs that
+        measure the run-to-run noise floor.
+  \item \texttt{scale} (75 runs): $W = 512$, $\dhead = 64$, depths 8, 16 and 32, $\alpha \in \{0.5, 1\}$, 5 learning
+        rates, 3 init seeds.
+\end{itemize}
+
+\textbf{What it cannot show.} The init seed integer is shared across depths but the random draws are not aligned
+(\texttt{same\_integer}). This stage therefore measures population transfer and seed variability, not same-path
+(seed-conditioned) transfer, which needs Stage B's coupled initialization.
+
+\textbf{Status (12 November).} \texttt{var}: 415 of 792 tasks left the queue, 8 running, 369 waiting.
+\texttt{scale}: 4 of 75 left the queue, 71 waiting. About 4{,}500 PFLOP remain: roughly 3 days at the observed
+pace. The analysis code for these two stages is not written yet (Section~\ref{sec:analysis}).
+\end{infobox}
+
+\section{Questions and quantities}\label{sec:questions}
+
+\paragraph{Learning-rate transfer in depth.} Each model is trained with a base learning rate $\eta$; the
+parameterization (Section~\ref{sec:param}) rescales it per parameter group with width and depth. Transfer holds if
+the best $\eta$ found at the proxy depth $\Lz = 8$ stays best at the target depth $L$. For one init seed $s$, let
+$\eta^\star_s(L)$ be the optimum of that seed's own landscape: the vertex of a quadratic in $\log_2\eta$ fitted to the
+seed's final validation losses over the learning-rate grid. The per-seed transfer error and regret are
+\begin{equation}\label{eq:es}
+  e_s = \log_2 \eta^\star_s(L) - \log_2 \eta^\star_s(\Lz), \qquad
+  r_s = \mathrm{loss}_s\big(L, \eta^\star_s(\Lz)\big) - \min_\eta \mathrm{loss}_s(L, \eta).
+\end{equation}
+Proxy and target runs of seed $s$ share the seed integer and the data order, so $e_s$ and $r_s$ are paired
+quantities. Figure~\ref{fig:es} illustrates them.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.62\linewidth, height=5.0cm, xlabel={$\log_2(\eta / \eta_c)$}, ylabel={final validation loss},
+  xmin=-0.8, xmax=1.8, ymin=3.70, ymax=4.17, xtick={-0.5,0,0.5,1,1.5}, xticklabels={$-\tfrac12$,0,$\tfrac12$,1,
+  $\tfrac32$}, yticklabels={}, ytick=\empty, tick label style={font=\scriptsize}, label style={font=\small},
+  legend style={font=\scriptsize, at={(0.98,0.97)}, anchor=north east, draw=none, fill=white, fill opacity=0.85}]
+\addplot[DepthBlue, thick, domain=-0.8:1.8, samples=60] {3.95 + 0.12*(x-0.25)^2};
+\addlegendentry{proxy, depth $\Lz = 8$}
+\addplot[DepthOrange, thick, domain=-0.8:1.8, samples=60] {3.78 + 0.12*(x-0.95)^2};
+\addlegendentry{target, depth $L = 16$}
+\addplot[only marks, mark=*, mark size=1.4pt, DepthBlue] coordinates {(-0.5,4.0175) (0,3.9575) (0.5,3.9575)
+  (1,4.0175) (1.5,4.1375)};
+\addplot[only marks, mark=*, mark size=1.4pt, DepthOrange] coordinates {(-0.5,4.0323) (0,3.8883) (0.5,3.8043)
+  (1,3.7803) (1.5,3.8163)};
+\draw[densely dotted, DepthBlue] (axis cs:0.25,3.70) -- (axis cs:0.25,3.95);
+\draw[densely dotted, DepthOrange] (axis cs:0.95,3.70) -- (axis cs:0.95,3.78);
+\draw[<->, DepthNavy] (axis cs:0.25,3.725) -- node[below, font=\scriptsize] {$e_s$} (axis cs:0.95,3.725);
+\draw[<->, DepthRed] (axis cs:0.25,3.78) -- node[left, font=\scriptsize] {$r_s$} (axis cs:0.25,3.8388);
+\draw[densely dashed, DepthRed!60] (axis cs:0.25,3.78) -- (axis cs:0.95,3.78);
+\end{axis}
+\end{tikzpicture}
+\caption{Schematic (not data) of one seed's two landscapes on the five-point grid. $e_s$: shift of the seed's
+own optimum from the proxy depth to the target depth, in octaves of $\eta$. $r_s$: loss lost on the target by
+using the proxy's optimum. $\eta_c$ is the centre of the grid.}
+\label{fig:es}
+\end{figure}
+
+\paragraph{H10: variance of the transfer error (\texttt{var}).} The primary statistics are $\mathrm{Var}_s(e)$ and
+$\mathrm{Var}_s(r)$ in each cell $(W, \dhead, \alpha)$, against $W$ at fixed $\dhead$ and against $\dhead$ at fixed $W$. The
+number of heads is $W/\dhead$, so increasing $W$ at fixed $\dhead$ adds heads of the same size. Two outcomes are
+distinguished, and neither is assumed:
+\begin{itemize}[leftmargin=12pt]
+  \item a decay of $\mathrm{Var}_s(e)$ with $W$ (like $1/W$) points to a finite-width fluctuation;
+  \item a plateau points to a width-independent part, such as the depth noise expected at $\alpha = 0.5$ (whose
+        branch fluctuations scale as $L^{1/2-\alpha}$) but not at $\alpha = 1$.
+\end{itemize}
+The mean $\mathrm{Mean}_s(e)$ is the population transfer error of H1.
+
+\paragraph{H1 at scale (\texttt{scale}).} At $W = 512$, does the seed-averaged landscape transfer from depth 8 to
+depths 16 and 32? Statistics, as in Stage A: the shift of the population optimum, the regret of the proxy's optimum
+on the target, and the correlation of the two seed-averaged landscapes.
+
+\section{Models}\label{sec:models}
+
+Decoder-only Transformer (\code{depthlab/model.py}): pre-norm blocks with RMSNorm (learned gain, no biases),
+rotary position embeddings, causal scaled-dot-product attention, a SwiGLU MLP of inner width $\tfrac{11}{4}W$,
+an untied readout, no dropout and no weight tying. Vocabulary: 4{,}096 BPE tokens; context: 512 tokens. The head
+dimension is fixed per cell and the number of heads is $W/\dhead$. The attention logits are $q\cdot k/\dhead$ (not
+$1/\sqrt{\dhead}$), as in the muP reference implementation. The parameter count does not depend on $\dhead$: the query,
+key, value and output projections are $W\times W$ whatever the split into heads.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}rrrrrrrr@{}}
+\toprule
+ & & \multicolumn{2}{c}{heads} & \multicolumn{3}{c}{parameters} & non-embedding \\
+\cmidrule(lr){3-4}\cmidrule(lr){5-7}
+$W$ & SwiGLU & $\dhead = 16$ & $\dhead = 64$ & $L = 8$ & $L = 16$ & $L = 32$ & $L = 16$ \\
+\midrule
+128 & 352 & 8 & 2 & 2.66M & 4.26M & --- & 3.22M \\
+256 & 704 & 16 & 4 & 8.52M & 14.95M & --- & 12.85M \\
+512 & 1{,}408 & 32 & 8 & 29.89M & 55.59M & 106.99M & 51.40M \\
+\bottomrule
+\end{tabular}
+\caption{Model shapes. Depth 32 exists only in \texttt{scale} ($W = 512$, $\dhead = 64$). The cells
+$(128, 16)$ and $(512, 64)$ both have 8 heads: comparing them separates the number of heads from the width.}
+\label{tab:shapes}
+\end{table}
+
+\section{Parameterization}\label{sec:param}
+
+All runs use the \texttt{alpha\_family} preset of \code{depthlab/parameterization.py} (CompleteP, Dey et al.\
+2025, Table~1, with the depth exponent $\alpha$ as a free parameter): $\alpha = 1$ is CompleteP and $\alpha = 0.5$ is
+depth-muP. With $m_w = W/256$ and $m_L = L/\Lz$, $\Lz = 8$:
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+Quantity & Rule & Applies to \\
+\midrule
+Residual branch multiplier & $m_L^{-\alpha}$ & output of every attention and MLP branch \\
+Learning rate & $\eta\, m_L^{\alpha-1}/m_w$ & hidden matrices (QKV, output, gate/up, down) \\
+ & $\eta\, m_L^{\alpha-1}$ & block RMSNorm gains \\
+ & $\eta$ & embedding, readout, final RMSNorm gain \\
+Initialization std & $0.02/\sqrt{m_w}$ & hidden matrices \\
+ & $0.02$ & embedding, readout; norm gains $=1$ \\
+Readout multiplier & $1/m_w$ & logits \\
+Adam $\varepsilon$ & $10^{-8}\, m_L^{-\alpha}/m_w$ & block parameters \\
+ & $10^{-8}/m_w$ & embedding, readout, final norm \\
+Weight decay (decoupled) & $0.1\, m_w$ & hidden matrices only \\
+\bottomrule
+\end{tabular}
+\caption{Scaling rules. AdamW multiplies the decay coefficient by the group's learning rate, so the per-step decay
+of a hidden matrix is $0.1\,\eta\,m_L^{\alpha-1}$, independent of the width.}
+\label{tab:rules}
+\end{table}
+
+At the proxy depth $L = \Lz = 8$, $m_L = 1$ and both values of $\alpha$ give the same model, multipliers and
+optimizer; the generator checks this before writing any config. Each depth-8 run is therefore trained once and
+used for both $\alpha$ families. Table~\ref{tab:resolved} gives the resolved values.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}rr cc cc cc@{}}
+\toprule
+ & & \multicolumn{2}{c}{$L = 8$ (shared)} & \multicolumn{2}{c}{$L = 16$} & \multicolumn{2}{c}{$L = 32$} \\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}\cmidrule(l){7-8}
+$W$ & $m_w$ & branch & hidden LR & branch & hidden LR & branch & hidden LR \\
+\midrule
+128 & 0.5 & 1 & $2\eta$ & 0.707 / 0.5 & $1.41\eta$ / $2\eta$ & --- & --- \\
+256 & 1 & 1 & $\eta$ & 0.707 / 0.5 & $0.71\eta$ / $\eta$ & --- & --- \\
+512 & 2 & 1 & $0.5\eta$ & 0.707 / 0.5 & $0.35\eta$ / $0.5\eta$ & 0.5 / 0.25 & $0.25\eta$ / $0.5\eta$ \\
+\bottomrule
+\end{tabular}
+\caption{Resolved residual multiplier and hidden-matrix learning rate. Pairs are $\alpha = 0.5$ / $\alpha = 1$.
+With $\alpha = 1$ the hidden learning rate does not change with depth; with $\alpha = 0.5$ it falls as
+$m_L^{-1/2}$.}
+\label{tab:resolved}
+\end{table}
+
+\section{Training}\label{sec:training}
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{4.1cm}X@{}}
+\toprule
+Data & FineWeb, the repository's 2B-token BPE-4096 corpus (\code{data/fineweb\_2b}); training windows of 512
+tokens from the training split. \\
+Tokens per run & 49{,}971{,}200 = 1{,}525 optimizer steps of 32{,}768 tokens (50M rounded down to whole steps). \\
+Batch & 64 sequences of 512 tokens. Split into microbatches to fit 7\,GB of GPU memory (an 8\,GB P4): from
+$32\times2$ (every $W = 128$ run) to $4\times16$ ($W = 512$ with $\dhead = 16$ at depth 16, and depth 32). Only
+the floating-point summation order changes. \\
+Optimizer & AdamW, $\beta = (0.9, 0.95)$, base $\varepsilon = 10^{-8}$, base weight decay 0.1, no gradient
+clipping (a global clipping threshold is not depth-scaled and would confound the depth transfer). \\
+Schedule & Linear warmup over the first 10\% of tokens ($\approx 152$ steps), then linear decay to $0.1\eta$ at the
+last step. \\
+Learning-rate grid & $\eta = \eta_c \times \{2^{-1/2}, 1, 2^{1/2}, 2, 2^{3/2}\}$ (0.71 to 2.83, half-octave
+steps). The grid extends above the centre because the Stage A optimum moved up with depth. \\
+Grid centre $\eta_c$ & $4\times10^{-3}$ at every width, as recommended by the 9 November report (same optimum at
+$W = 256$ and $W = 512$ in the pilots), so $\eta$ ranges from $2.8\times10^{-3}$ to $1.13\times10^{-2}$.
+\emph{To confirm against the manifest on the cluster} (Appendix~\ref{app:checks}). \\
+Precision & float32 throughout. \\
+Evaluation & Validation loss (mean next-token NLL, nats per token) on the same 256 validation windows (131{,}072
+tokens) for every run, every 250 steps and at step 1{,}525. The \emph{final validation loss} is the response
+variable. \\
+Seeds & Init seed $s \in \{0, \dots, 7\}$ (\texttt{var}) or $\{0, 1, 2\}$ (\texttt{scale}), the model's
+\code{train.seed}. Data seed 0 for every run: all runs see the same batches in the same order. \\
+Logging & Weights \& Biases, project \code{depthlab-seed-transfer}; checkpoints every 250 steps. \\
+\bottomrule
+\end{tabularx}
+\caption{Training settings, identical for every run except the shape, depth, $\alpha$, $\eta$ and init seed.}
+\label{tab:training}
+\end{table}
+
+\section{Design}\label{sec:design}
+
+\paragraph{\texttt{var} (H10).} For each init seed, width, head dimension and learning rate, three runs: depth 8
+(shared by both $\alpha$), depth 16 with $\alpha = 0.5$, depth 16 with $\alpha = 1$. In addition, for seeds 0--3
+at the grid centre ($\times1$), every run is repeated once with an identical configuration (suffix \code{\_r1}).
+These 72 duplicates measure the run-to-run noise floor: GPU nondeterminism produced a 0.009-nat difference between
+two GPU types in Stage A, and a per-seed optimum inherits that noise.
+
+\paragraph{\texttt{scale} (H1 at scale).} $W = 512$, $\dhead = 64$; for each init seed and learning rate, five runs:
+depth 8 (shared), and depths 16 and 32 with each $\alpha$.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}llrrrr@{}}
+\toprule
+Stage & Cells & Runs per cell & Seeds & Runs & Compute (PFLOP) \\
+\midrule
+\texttt{var} & $3\,W \times 2\,\dhead \times 5\,\eta \times 3$ (depth, $\alpha$) & 1 & 8 & 720 & \\
+ & duplicates: same cells at $\times1$, seeds 0--3 & 1 & 4 & 72 & \\
+ & \emph{total} & & & \textbf{792} & 5{,}707 \\
+\midrule
+\texttt{scale} & $1\,W \times 1\,\dhead \times 5\,\eta \times 5$ (depth, $\alpha$) & 1 & 3 & \textbf{75} & 1{,}794 \\
+\bottomrule
+\end{tabular}
+\caption{Run counts. Training compute per run: 0.95 (128, $L$ 8) to 18.6 PFLOP (512, $L$ 16) and 36.5 PFLOP
+(512, $L$ 32).}
+\label{tab:design}
+\end{table}
+
+\paragraph{Pairing.} Within a seed, every run of every depth, $\alpha$ and learning rate shares the init seed
+integer and the data order. Comparisons of depth, $\alpha$ and learning rate are therefore paired by seed.
+Comparisons between cells $(W, \dhead)$ are paired too, but only nominally: the same integer drives different random
+draws in models of different shapes.
+
+\paragraph{Randomness kept separate.} Only the init seed varies. Data order (data seed), validation windows and
+schedule are fixed. The coupling mode is \texttt{same\_integer}: the protocol's control condition, not an aligned
+random path across depths.
+
+\begin{warnbox}{Overlap between \texttt{scale} and \texttt{var}}
+45 of the 75 \texttt{scale} runs have exactly the configuration of a \texttt{var} run: seeds 0--2 at depths 8 and
+16, at $W = 512$, $\dhead = 64$. Only the run name differs. These \texttt{var} runs are already complete. The 42 such
+\texttt{scale} tasks still queued (tasks 5--7, 10--12, \dots, 70--72) cost about 650 PFLOP, roughly 10 hours of the
+cluster at the observed pace. They only add duplicate pairs, possibly on other GPU types. Keep them as an extra
+noise-floor measurement, or cancel them and use the \texttt{var} runs for depths 8 and 16. Only the 30 depth-32
+runs are new.
+\end{warnbox}
+
+\section{Planned analysis}\label{sec:analysis}
+
+The Stage A analysis (\code{cluster/seed\_transfer\_analysis.py}) handles only Stage A. For \texttt{var} and
+\texttt{scale} it must be extended as follows (protocol, Stage S).
+\begin{enumerate}[leftmargin=14pt]
+  \item \textbf{Per-seed optima.} For each run family (seed, $W$, $\dhead$, depth, $\alpha$), the vertex of a quadratic
+        in $\log_2\eta$ fitted to the five final losses; vertices outside the grid are flagged, as in Stage A.
+        Then $e_s$ and $r_s$ (Eq.~\ref{eq:es}) for the transfer $8 \to 16$, and $8 \to 32$ in \texttt{scale}.
+  \item \textbf{Noise floor.} From the 72 duplicate pairs: the variance of the loss difference between identical
+        runs, propagated to the vertex. It is subtracted from $\mathrm{Var}_s(e)$.
+  \item \textbf{H10 statistics.} $\mathrm{Var}_s(e)$ and $\mathrm{Var}_s(r)$ per $(W, \dhead, \alpha)$, with intervals
+        from a seed bootstrap. Then a regression of $\log \mathrm{Var}_s(e)$ on $\log W$ and $\log \dhead$, and the
+        comparison of the two 8-head cells (128/16 and 512/64).
+  \item \textbf{H1 statistics.} As in Stage A: seed-averaged landscapes, the population optimum shift and regret,
+        and the landscape correlation, with 95\% paired seed-bootstrap intervals (seeds resampled jointly across
+        depths and learning rates, 4{,}000 resamples).
+\end{enumerate}
+
+\paragraph{Power.} With $n$ seeds the standard deviation of $e$ is known to about $1/\sqrt{2(n-1)}$: 27\% at
+$n = 8$. A factor-2 change in standard deviation between cells is detectable with 8 seeds per cell; a factor 1.5 needs
+about 16. \texttt{scale} has 3 seeds: enough for population means, not for variances.
+
+\section{Execution}\label{sec:execution}
+
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{Cluster.} Ceremade GPU partition, T4 (16\,GB) and P4 (8\,GB) cards, one GPU per task, nodes
+        clust2--clust8 and clust12. clust1 is excluded (too slow); clust12 is the only fast GPU.
+  \item \textbf{Jobs.} One Slurm array per stage, one run per task, at most 8 tasks running per array:
+        \texttt{var} = 58743 (tasks 0--791), \texttt{scale} = 58744 (tasks 0--74). The two arrays share the same 8
+        GPUs, so \texttt{scale} tasks start only when a GPU is free.
+  \item \textbf{Robustness.} 2-day wall time per task. Slurm sends \code{SIGUSR1} 5 minutes before the limit and the
+        trainer checkpoints at the next step. A resubmitted array resumes stopped runs from their checkpoint and skips
+        completed or diverged ones. Each task log records the node and the GPU model.
+  \item \textbf{Throughput.} Over the 4.5 hours before the 12 November snapshot, \texttt{var} tasks 405--423
+        started (about 290 PFLOP): about 64 PFLOP per hour on 8 GPUs, 2.2 TFLOP/s per GPU on average.
+\end{itemize}
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Stage & Tasks & Left the queue & Running & Waiting & Remaining compute (PFLOP) \\
+\midrule
+\texttt{var} & 792 & 415 & 8 & 369 & 2{,}743 waiting + part of 139 running \\
+\texttt{scale} & 75 & 4 & 0 & 71 & 1{,}711 \\
+\bottomrule
+\end{tabular}
+\caption{Progress on 12 November (\code{squeue}). ``Left the queue'' counts completed and failed tasks alike; task
+190 (\texttt{var}, $W = 512$, $\dhead = 16$) was requeued after 9 hours on clust1. About 4{,}500 PFLOP remain: about
+71 hours at the observed pace, a little more because small models use a GPU less efficiently.}
+\label{tab:progress}
+\end{table}
+
+\begin{warnbox}{Departure from the protocol}
+The protocol planned \texttt{var} on clust12 alone, so that every run, and every duplicate pair, would share one GPU
+type and one hardware noise floor. The arrays were submitted to all nodes instead: \texttt{var} runs on T4s and P4s
+of different speeds. The analysis must read the GPU of each run from its log, estimate the noise floor separately
+for duplicate pairs on the same and on different GPU types, and check that the per-seed optima do not depend on
+the GPU type. Task 190 may have resumed on another GPU from a checkpoint; it is flagged.
+\end{warnbox}
+
+\section{Scope and limits}
+
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{Uncoupled seeds.} Matched seed integers do not give matched random paths across depths
+        (\texttt{same\_integer}); Stage A found no matched-seed advantage under this condition. Seed-conditioned
+        transfer is not tested here.
+  \item \textbf{Short horizon.} 50M tokens (1{,}525 steps) per run, far from compute-optimal for the larger models
+        (under one token per parameter at $W = 512$, $L = 16$: 50M tokens, 56M parameters). The optimum may
+        move with the horizon (protocol H9).
+  \item \textbf{One transfer ratio in \texttt{var}.} Only depth $8 \to 16$; \texttt{scale} adds $8 \to 32$ at
+        a single shape.
+  \item \textbf{Coarse grid.} Five half-octave points; a seed's vertex is an interpolation, and an optimum at the
+        edge of the grid gives an extrapolated or undefined vertex.
+  \item \textbf{Grid centre.} Taken from single-seed pilots at depth 8 (width 256 with 4 heads of 64, and width 512
+        with 16 heads of 32), not from each cell of the factorial.
+\end{itemize}
+
+\appendix
+\section{Checks to run on the cluster}\label{app:checks}
+
+From \code{\textasciitilde/Run\_Ceremade}: the grid centre actually used, the tasks that did not complete, and
+the GPU of each task (for the noise floor).
+{\scriptsize
+\begin{verbatim}
+python3 -c "import json; print(json.load(open('configs/seed_transfer/var/manifest.json'))['settings']['center_lr'])"
+sacct -j 58743,58744 -X -n -o JobID,State,NodeList | grep -v COMPLETED
+grep -h "^node" logs/cluster/seedtr_var.58743_*.out | sort | uniq -c
+\end{verbatim}
+}
+
+\section{Source of every number}
+
+{\sloppy Shapes, multipliers, run counts, microbatches and compute come from \code{cluster/seed\_transfer.py}
+(\code{design\_shapes}, \code{microbatch\_for}) and \code{depthlab/parameterization.py} (\code{scaling\_for}),
+evaluated locally on validated configurations with $\eta_c = 4\times10^{-3}$; they reproduce the generator's
+estimates (180 and 57 GPU-hours on the fast GPU for \texttt{var} and \texttt{scale}). Progress and throughput come
+from the \code{squeue} output of 12 November.\par}
+
+\end{document}

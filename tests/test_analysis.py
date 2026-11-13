@@ -34,12 +34,16 @@ def test_sub_network_applies_only_the_listed_blocks():
 def test_parse_layers():
     assert parse_layers("all", 4) == [0, 1, 2, 3]
     assert parse_layers("stride:2", 5) == [0, 2, 4]
+    assert parse_layers("stride:2@4", 10) == [0, 1, 2, 3, 4, 6, 8]
+    assert parse_layers("stride:2@0.25", 16) == [0, 1, 2, 3, 4, 6, 8, 10, 12, 14]
+    assert parse_layers("stride:3@0", 7) == parse_layers("stride:3", 7)
     assert parse_layers("first:2", 4) == [0, 1]
     assert parse_layers("skip:1,3", 5) == [0, 2, 4]
     assert parse_layers("0,3", 4) == [0, 3]
     with pytest.raises(ValueError):
         parse_layers("first:5", 4)
-    assert default_drafts(16) == ["all", "stride:2", "stride:3", "stride:4", "first:4", "first:8", "first:12"]
+    assert default_drafts(16) == ["all", "stride:2", "stride:3", "stride:4", "stride:2@4", "stride:2@8",
+                                  "first:4", "first:8", "first:12"]
     assert default_drafts(2) == ["all", "first:1"]
 
 
@@ -55,6 +59,24 @@ def test_greedy_speculative_decoding_reproduces_greedy_decoding(draft):
     assert out.shape[1] - prompt.shape[1] == 20 and stats["accepted"] <= stats["tested"] <= stats["drafted"]
     if draft == "all":
         assert stats["accepted"] == stats["tested"] == stats["drafted"]
+
+
+def test_top_1_sampling_is_greedy_and_eos_stops():
+    torch.manual_seed(0)
+    net, _, _ = build(make_cfg(model={"depth": 2}), "cpu")
+    prompt = torch.randint(0, 257, (1, 5))
+    greedy = generate(net, prompt, 12, 0.0, torch.Generator())
+    assert torch.equal(generate(net, prompt, 12, 1.0, torch.Generator().manual_seed(1), top_k=1), greedy)
+    stopped = generate(net, prompt, 12, 0.0, torch.Generator(), eos_id=int(greedy[0, 7]))
+    assert torch.equal(stopped, greedy[:, :8])
+
+
+def test_sample_report_decodes_text(tiny_manifest, tmp_path):
+    from depthlab.sample import sample_report
+
+    train(make_cfg(tiny_manifest), tmp_path / "run")
+    r = sample_report(tmp_path / "run", ["the cat"], new_tokens=10, samples=2)
+    assert len(r["samples"]) == 2 and all(isinstance(s["continuation"], str) for s in r["samples"])
 
 
 def test_speculative_sampling_step_is_distributed_as_the_target():

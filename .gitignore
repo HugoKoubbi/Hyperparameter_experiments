@@ -8,3 +8,12 @@ logs/
 nohup.out
 .DS_Store
 *.egg-info/
+
+# LaTeX build files and the latexmk output directory
+*.aux
+*.fdb_latexmk
+*.fls
+*.out
+*.synctex.gz
+*.toc
+output/
