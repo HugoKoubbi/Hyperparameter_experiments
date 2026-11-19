@@ -131,3 +131,20 @@ def test_gated_run_resumes_and_probes_its_gates(tiny_manifest, tmp_path):
     acts = {a["name"]: a for a in probe_report(tmp_path / "b")["activations"]}
     assert {"block0.attn.gate_score", "block1.attn.attn_out_gated"} <= acts.keys()
     assert acts["block1.attn.gate_score"]["drift_rms"] > 0
+
+
+def test_complete_d_p_run_resumes_and_logs_gradient_noise(tiny_manifest, tmp_path):
+    """LayerNorm + QK-norm + z-loss + cosine schedule + batch/horizon factors: resumes bit-exactly, and the
+    gradient-noise fields are logged (microbatch squared norm above the full-batch one on average)."""
+    cfg = make_cfg(tiny_manifest, model={"norm": "layernorm", "qk_norm": True},
+                   param={"preset": "complete_d_p", "alpha": 0.5, "base_batch_tokens": 64, "base_train_tokens": 640},
+                   optim={"z_loss": 1e-4, "decay": "cosine"},
+                   data={"microbatch_sequences": 2, "accumulation_steps": 2}, train={"log_grad_noise": True})
+    full = train(copy.deepcopy(cfg), tmp_path / "a")
+    train(copy.deepcopy(cfg), tmp_path / "b", stop_at_step=5)
+    resumed = train(None, tmp_path / "b", resume=True)
+    assert resumed["step"] == full["step"]
+    assert_same_weights(final_weights(tmp_path / "a"), final_weights(tmp_path / "b"))
+    rows = [json.loads(l) for l in (tmp_path / "a" / "metrics.jsonl").read_text().splitlines() if '"train"' in l]
+    assert all({"grad_sq_micro", "grad_sq_full", "micro_tokens", "batch_tokens"} <= r.keys() for r in rows)
+    assert sum(r["grad_sq_micro"] for r in rows) > sum(r["grad_sq_full"] for r in rows)

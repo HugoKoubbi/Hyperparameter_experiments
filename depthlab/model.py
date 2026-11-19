@@ -34,6 +34,25 @@ class RMSNorm(nn.Module):
         return (normed * self.weight.float()).to(x.dtype)
 
 
+class LayerNorm(nn.Module):
+    """LayerNorm in fp32 with a gain and (optionally) a bias, both allocated empty (init_parameters fills 1 and 0)."""
+
+    def __init__(self, dim: int, eps: float, bias: bool = True):
+        super().__init__()
+        self.eps = eps
+        self.weight = nn.Parameter(torch.empty(dim))
+        self.bias = nn.Parameter(torch.empty(dim)) if bias else None
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        b = None if self.bias is None else self.bias.float()
+        return F.layer_norm(x.float(), self.weight.shape, self.weight.float(), b, self.eps).to(x.dtype)
+
+
+def make_norm(kind: str, dim: int, eps: float, bias: bool = True) -> nn.Module:
+    """`rmsnorm`: gain only (the default); `layernorm`: gain and bias (Complete^(d)P's norms have both)."""
+    return RMSNorm(dim, eps) if kind == "rmsnorm" else LayerNorm(dim, eps, bias)
+
+
 class Rotary(nn.Module):
     """RoPE on interleaved pairs (x[2i], x[2i+1]); tables are derived buffers, not state."""
 
@@ -82,6 +101,9 @@ class Attention(nn.Module):
         self.w_qkv = nn.Parameter(torch.empty(3 * cfg.width, cfg.width))  # rows: q | k | v
         self.w_out = nn.Parameter(torch.empty(cfg.width, cfg.width))
         self.rotary = Rotary(cfg.head_dim, cfg.context_length, cfg.rope_theta)
+        if cfg.qk_norm:  # one gain of size head_dim, shared by all heads (Complete^(d)P); no bias
+            self.q_norm = make_norm(cfg.norm, cfg.head_dim, cfg.norm_eps, bias=False)
+            self.k_norm = make_norm(cfg.norm, cfg.head_dim, cfg.norm_eps, bias=False)
 
     def heads(self, x: torch.Tensor, trace: dict | None, prefix: str) -> torch.Tensor:
         """Per-head attention output, shape (B, H, T, D)."""
@@ -94,7 +116,9 @@ class Attention(nn.Module):
         return self.attend(q, k, v, trace, prefix)
 
     def attend(self, q, k, v, trace: dict | None, prefix: str) -> torch.Tensor:
-        """RoPE + causal attention on (B, H, T, D) projections; records the output and the sink statistic."""
+        """[QK-norm +] RoPE + causal attention on (B, H, T, D) projections; records the output and the sink statistic."""
+        if hasattr(self, "q_norm"):
+            q, k = self.q_norm(q), self.k_norm(k)
         q, k = self.rotary(q), self.rotary(k)
         y = causal_attention(q, k, v, self.scale, self.backend)
         _record(trace, f"{prefix}.attn_out", y)
@@ -180,9 +204,9 @@ class Block(nn.Module):
     def __init__(self, cfg: ModelConfig, scaling: Scaling):
         super().__init__()
         self.branch_multiplier = scaling.residual_multiplier
-        self.attn_norm = RMSNorm(cfg.width, cfg.norm_eps)
+        self.attn_norm = make_norm(cfg.norm, cfg.width, cfg.norm_eps)
         self.attn = (Attention if cfg.attn_gate == "none" else GatedAttention)(cfg, scaling.attn_scale)
-        self.mlp_norm = RMSNorm(cfg.width, cfg.norm_eps)
+        self.mlp_norm = make_norm(cfg.norm, cfg.width, cfg.norm_eps)
         self.mlp = SwiGLU(cfg)
 
     def forward(self, h: torch.Tensor, trace: dict | None, prefix: str, branch_scale: float = 1.0) -> torch.Tensor:
@@ -223,7 +247,7 @@ class Transformer(nn.Module):
         self.readout_multiplier = scaling.readout_multiplier
         self.embedding = nn.Embedding(cfg.vocab_size, cfg.width, _weight=torch.empty(cfg.vocab_size, cfg.width))
         self.blocks = nn.ModuleList(Block(cfg, scaling) for _ in range(cfg.depth))
-        self.final_norm = RMSNorm(cfg.width, cfg.norm_eps)
+        self.final_norm = make_norm(cfg.norm, cfg.width, cfg.norm_eps)
         self.readout = Readout(cfg.width, cfg.vocab_size)
 
     def forward(self, idx: torch.Tensor, trace: dict | None = None, layers: list[int] | None = None,
@@ -236,7 +260,10 @@ class Transformer(nn.Module):
         """
         if idx.shape[1] > self.cfg.context_length:
             raise ValueError(f"sequence length {idx.shape[1]} exceeds context_length {self.cfg.context_length}")
-        h = self.backbone(self.embedding(idx), trace, layers, branch_scale)
+        e = self.embedding(idx)
+        if self.cfg.embedding_multiplier != 1.0:
+            e = e * self.cfg.embedding_multiplier
+        h = self.backbone(e, trace, layers, branch_scale)
         _record(trace, "resid_final", h)
         x = self.final_norm(h)
         _record(trace, "final_norm_out", x)
@@ -271,6 +298,11 @@ class LoopedTransformer(Transformer):
 def build_model(cfg: ModelConfig, scaling: Scaling) -> Transformer:
     """Plain or looped stack; `Block` picks gated or plain attention from cfg.attn_gate, so both compose."""
     return (LoopedTransformer if cfg.loop_count > 1 else Transformer)(cfg, scaling)
+
+
+def z_loss_term(logits: torch.Tensor) -> torch.Tensor:
+    """Mean over tokens of logsumexp(logits)^2 (the z-loss of PaLM; Complete^(d)P trains with it)."""
+    return logits.float().logsumexp(dim=-1).pow(2).mean()
 
 
 def lm_loss(logits: torch.Tensor, targets: torch.Tensor, reduction: str = "mean") -> torch.Tensor:

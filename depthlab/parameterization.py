@@ -19,16 +19,17 @@ from torch import nn
 
 from .config import RunConfig
 
-ROLES = ("embedding", "block_norm", "hidden_matrix", "final_norm", "readout")
+ROLES = ("embedding", "block_norm", "qk_norm", "hidden_matrix", "final_norm", "readout")
 
 # Parameter name -> role. Packed tensors list their row slices so probes can address them.
 _ROLE_PATTERNS = (
     (re.compile(r"embedding\.weight"), "embedding"),
-    (re.compile(r"blocks\.\d+\.(attn_norm|mlp_norm)\.weight"), "block_norm"),
+    (re.compile(r"blocks\.\d+\.(attn_norm|mlp_norm)\.(weight|bias)"), "block_norm"),
+    (re.compile(r"blocks\.\d+\.attn\.(q_norm|k_norm)\.weight"), "qk_norm"),
     # w_gate (attention gate, n_heads or 1 rows) maps width to gate logits like q/k/v; see the spec.
     (re.compile(r"blocks\.\d+\.attn\.(w_qkv|w_out|w_gate)"), "hidden_matrix"),
     (re.compile(r"blocks\.\d+\.mlp\.(w_gate_up|w_down)"), "hidden_matrix"),
-    (re.compile(r"final_norm\.weight"), "final_norm"),
+    (re.compile(r"final_norm\.(weight|bias)"), "final_norm"),
     (re.compile(r"readout\.weight"), "readout"),
 )
 
@@ -58,6 +59,9 @@ class Scaling:
     readout_multiplier: float  # on logits, in every forward pass
     attn_scale: float  # numeric softmax(q.k * attn_scale) factor
     rules: dict[str, RoleRule]
+    m_B: float = 1.0  # Complete^(d)P batch ratio (1 unless param.base_batch_tokens is set)
+    m_D: float = 1.0  # Complete^(d)P token-count ratio
+    betas: tuple[float, float] = (0.9, 0.95)  # after the (1 - beta) x m_B/m_D rule
 
 
 def attention_scale(cfg: RunConfig) -> float:
@@ -81,7 +85,7 @@ def scaling_for(cfg: RunConfig) -> Scaling:
     # sp_paper: Table 1 SP column. mup: Table 1 muP column, with no depth factor at all
     # (not alpha=0 plugged into the depth formula). The other presets: alpha column.
     width_scaled = preset != "sp_paper"
-    depth_scaled = preset in ("depth_mup_adamw", "completep", "alpha_family")
+    depth_scaled = preset in ("depth_mup_adamw", "completep", "alpha_family", "complete_d_p")
     w = m_w if width_scaled else 1.0
     depth_lr = m_L ** (p.alpha - 1.0) if depth_scaled else 1.0  # Table 1 "Hidden LR", Eq. 38
     branch = m_L ** (-p.alpha) if depth_scaled else 1.0  # Table 1 "MHA/MLP Residual"
@@ -95,15 +99,41 @@ def scaling_for(cfg: RunConfig) -> Scaling:
         "final_norm": RoleRule(None, 1.0, eps_io, 0.0),  # grouped with output, as in [S3]
         "readout": RoleRule(p.init_std, 1.0, eps_io, o.readout_weight_decay),
     }
+    readout_multiplier = 1.0 / w  # Table 1 "Unemb. Fwd."
+    if preset == "complete_d_p":
+        # [S5] Mlodozeniec et al. 2512.22382 Table 1: no unembedding forward factor; instead init variance m_N^-2,
+        # LR m_N^-1, weight decay lambda m_N; "Output weights/biases/norms" AdamW eps unscaled (B.3).
+        rules["readout"] = RoleRule(p.init_std / w, 1.0 / w, o.eps, o.readout_weight_decay * w)
+        rules["final_norm"] = RoleRule(None, 1.0, o.eps, 0.0)
+        readout_multiplier = 1.0
+    if cfg.model.qk_norm:
+        # [S5] Table 1 and App. B.1: QK-norm gains are shared across heads, so their gradient is O(1) in width: LR as the
+        # hidden norms (m_L^(alpha-1)), AdamW eps m_L^-alpha with no width factor; no weight decay on norms.
+        rules["qk_norm"] = RoleRule(None, depth_lr, o.eps * branch, 0.0)
+    m_B = m_D = 1.0
+    betas = (o.beta1, o.beta2)
+    if p.base_batch_tokens is not None:
+        # [S5] Table 1, right column (SDE rules, Sec. 2.2-2.3): every LR and weight decay x sqrt(m_B/m_D), every AdamW
+        # eps x sqrt(m_D/m_B), (1 - beta) x m_B/m_D. Iterations are m_D/m_B times the base's by construction.
+        m_B = cfg.global_batch_tokens / p.base_batch_tokens
+        m_D = cfg.train.train_tokens / p.base_train_tokens
+        k = math.sqrt(m_B / m_D)
+        rules = {role: RoleRule(r.init_std, r.lr_mult * k, r.eps / k, r.weight_decay * k) for role, r in rules.items()}
+        betas = tuple(1.0 - (1.0 - b) * m_B / m_D for b in betas)
+        if not all(0.0 <= b < 1.0 for b in betas):
+            raise ValueError(f"(1 - beta) x m_B/m_D leaves [0, 1): betas {betas}")
     return Scaling(
         preset=p.preset,
         alpha=p.alpha,
         m_w=m_w,
         m_L=m_L,
         residual_multiplier=branch,
-        readout_multiplier=1.0 / w,  # Table 1 "Unemb. Fwd."
+        readout_multiplier=readout_multiplier,
         attn_scale=attention_scale(cfg),
         rules=rules,
+        m_B=m_B,
+        m_D=m_D,
+        betas=betas,
     )
 
 
@@ -113,7 +143,7 @@ def init_parameters(model: nn.Module, scaling: Scaling) -> None:
     for name, p in model.named_parameters():
         rule = scaling.rules[role_of(name)]
         if rule.init_std is None:
-            p.fill_(1.0)
+            p.fill_(0.0 if name.endswith(".bias") else 1.0)  # norm gains 1, norm biases 0
         else:
             p.normal_(0.0, rule.init_std)
 
@@ -169,6 +199,11 @@ def parameterization_report(model: nn.Module, cfg: RunConfig) -> dict:
     m = cfg.model
     loops = {"loop_count": m.loop_count} if m.loop_count > 1 else {}
     gate = {"attn_gate": m.attn_gate, "attn_gate_position": m.attn_gate_position} if m.attn_gate != "none" else {}
+    qk = {"qk_norm": True} if m.qk_norm else {}
+    sde = ({"m_B": scaling.m_B, "m_D": scaling.m_D, "betas": list(scaling.betas)}
+           if cfg.param.base_batch_tokens is not None else {})
+    abl = {k: v for k, v in (("embedding_multiplier", m.embedding_multiplier), ("module_lr_mults", cfg.optim.module_lr_mults))
+           if v not in (1.0, None)}
     return {
         "preset": scaling.preset,
         "alpha": scaling.alpha,
@@ -178,6 +213,9 @@ def parameterization_report(model: nn.Module, cfg: RunConfig) -> dict:
         "depth": cfg.model.depth,
         **loops,
         **gate,
+        **qk,
+        **sde,
+        **abl,
         "m_w": scaling.m_w,
         "m_L": scaling.m_L,
         "residual_multiplier": scaling.residual_multiplier,

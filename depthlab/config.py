@@ -15,12 +15,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-PRESETS = ("standard", "sp_paper", "mup", "depth_mup_adamw", "completep", "alpha_family")
+PRESETS = ("standard", "sp_paper", "mup", "depth_mup_adamw", "completep", "alpha_family", "complete_d_p")
 ATTN_SCALES = ("inv_head_dim", "inv_sqrt_head_dim", "inv_width")
 ATTN_BACKENDS = ("sdpa", "reference")
 DEVICES = ("cpu", "cuda", "mps")
 PRECISIONS = ("fp32", "bf16_autocast")
-DECAYS = ("linear", "constant")
+DECAYS = ("linear", "constant", "cosine", "wsd")
+NORMS = ("rmsnorm", "layernorm")
+MODULES = ("embedding", "attn", "mlp", "norms", "readout")
 ADAMW_IMPLS = ("auto", "standard", "foreach", "fused")
 ATTN_GATES = ("none", "headwise", "tokenwise")
 ATTN_GATE_POSITIONS = ("sdpa_output", "dense_output", "query", "key", "value")
@@ -48,7 +50,11 @@ class ModelConfig:
     # query, key or value projection.
     attn_gate: str = "none"
     attn_gate_position: str = "sdpa_output"
+    # RMSNorm on each head's query and key (gain of size head_dim shared by the heads), before RoPE (Complete^(d)P).
+    qk_norm: bool = False
     tie_embeddings: bool = False
+    # Forward multiplier on the embedding output (muP implementations often use 10); 1.0 = none.
+    embedding_multiplier: float = 1.0
     bias: bool = False
 
     @property
@@ -68,6 +74,11 @@ class ParamConfig:
     base_width: int = 256
     base_depth: int = 2
     init_std: float = 0.02  # sigma_base, a standard deviation
+    # Complete^(d)P batch / horizon factors (Mlodozeniec et al. Table 1): with both set, m_B = global batch tokens /
+    # base_batch_tokens and m_D = train_tokens / base_train_tokens; LR and weight decay x sqrt(m_B/m_D), AdamW eps
+    # x sqrt(m_D/m_B), (1 - beta) x m_B/m_D. Unset (default): all factors 1.
+    base_batch_tokens: int | None = None
+    base_train_tokens: int | None = None
 
 
 @dataclass
@@ -84,10 +95,14 @@ class OptimConfig:
     warmup_tokens: int = 0
     decay: str = "linear"  # linear decay to min_lr_ratio after warmup, or constant
     min_lr_ratio: float = 0.0
+    decay_fraction: float = 0.2  # wsd only: share of the post-warmup steps spent decaying
     impl: str = "auto"
     muon_lr: float | None = None
     muon_momentum: float = 0.95
     muon_weight_decay: float | None = None
+    z_loss: float = 0.0  # training loss + z_loss * mean(logsumexp(logits)^2); evaluation reports plain cross-entropy
+    # Extra LR factor per module (ablations): keys in MODULES; hidden matrices split into attention and MLP groups.
+    module_lr_mults: dict | None = None
 
 
 @dataclass
@@ -113,6 +128,9 @@ class TrainConfig:
     precision: str = "fp32"
     compile: bool = False
     world_size: int = 1  # DDP is not implemented yet; validate() rejects anything else
+    # Log, per logged step, the mean squared gradient norm of the first microbatch and of the full batch since the
+    # previous log (gradient noise scale estimate, McCandlish et al. 2018); needs accumulation_steps >= 2.
+    log_grad_noise: bool = False
 
 
 @dataclass
@@ -206,6 +224,14 @@ _LATER_KEYS = {
     ("model", "loop_count"): 1,
     ("model", "attn_gate"): "none",
     ("model", "attn_gate_position"): "sdpa_output",
+    ("model", "qk_norm"): False,
+    ("optim", "z_loss"): 0.0,
+    ("param", "base_batch_tokens"): None,
+    ("param", "base_train_tokens"): None,
+    ("optim", "decay_fraction"): 0.2,
+    ("train", "log_grad_noise"): False,
+    ("model", "embedding_multiplier"): 1.0,
+    ("optim", "module_lr_mults"): None,
 }
 
 
@@ -236,7 +262,7 @@ def validate(cfg: RunConfig) -> None:
     need(m.head_dim % 2 == 0, "RoPE needs an even head_dim")
     need(m.depth >= 1 and m.ffn_dim >= 1 and m.context_length >= 1, "depth/ffn_dim/context_length must be positive")
     need(isinstance(m.loop_count, int) and m.loop_count >= 1, "loop_count must be a positive integer")
-    need(m.norm == "rmsnorm", f"norm={m.norm!r} is not implemented")
+    need(m.norm in NORMS, f"norm must be one of {NORMS}")
     need(m.activation == "swiglu", f"activation={m.activation!r} is not implemented")
     need(m.position == "rope", f"position={m.position!r} is not implemented")
     need(not m.tie_embeddings, "tied embeddings are not implemented (role table assumes untied readout)")
@@ -254,11 +280,15 @@ def validate(cfg: RunConfig) -> None:
     if p.preset in fixed_alpha:
         need(p.alpha in (None, fixed_alpha[p.preset]), f"{p.preset} fixes alpha={fixed_alpha[p.preset]}")
         p.alpha = fixed_alpha[p.preset]
-    elif p.preset == "alpha_family":
-        need(p.alpha is not None and 0.0 < p.alpha <= 1.0, "alpha_family needs 0 < alpha <= 1")
+    elif p.preset in ("alpha_family", "complete_d_p"):
+        need(p.alpha is not None and 0.0 < p.alpha <= 1.0, f"{p.preset} needs 0 < alpha <= 1")
     else:
         need(p.alpha is None, f"{p.preset} has no depth exponent; leave alpha unset")
     need(p.base_width > 0 and p.base_depth > 0 and p.init_std > 0, "base dims and init_std must be positive")
+    need((p.base_batch_tokens is None) == (p.base_train_tokens is None),
+         "set both param.base_batch_tokens and param.base_train_tokens, or neither")
+    need(p.base_batch_tokens is None or (p.base_batch_tokens > 0 and p.base_train_tokens > 0),
+         "base batch / train tokens must be positive")
 
     need(o.name in ("adamw", "muon", "adam_h"), "optimizer name must be one of ('adamw', 'muon', 'adam_h')")
     need(o.decay in DECAYS, f"decay must be one of {DECAYS}")
@@ -268,7 +298,13 @@ def validate(cfg: RunConfig) -> None:
     need(0.0 <= o.muon_momentum < 1.0, "muon_momentum must be in [0, 1)")
     need(o.muon_weight_decay is None or o.muon_weight_decay >= 0, "muon_weight_decay must be non-negative or null")
     need(o.grad_clip is None or o.grad_clip > 0, "grad_clip must be null or positive")
+    need(o.z_loss >= 0, "z_loss must be non-negative")
+    need(o.module_lr_mults is None or (isinstance(o.module_lr_mults, dict) and set(o.module_lr_mults) <= set(MODULES)
+                                        and all(v > 0 for v in o.module_lr_mults.values())),
+         f"module_lr_mults: a dict with keys in {MODULES} and positive values")
+    need(m.embedding_multiplier > 0, "embedding_multiplier must be positive")
     need(0.0 <= o.min_lr_ratio <= 1.0, "min_lr_ratio must be in [0, 1]")
+    need(0.0 < o.decay_fraction <= 1.0, "decay_fraction must be in (0, 1]")
 
     need(d.microbatch_sequences >= 1 and d.accumulation_steps >= 1, "batch sizes must be positive")
     need(d.probe_length <= m.context_length, "probe_length exceeds context_length")
@@ -277,6 +313,7 @@ def validate(cfg: RunConfig) -> None:
     need(t.precision in PRECISIONS, f"precision must be one of {PRECISIONS}")
     need(t.precision == "fp32" or t.device == "cuda", "bf16_autocast is only supported on CUDA")
     need(t.world_size == 1, "only world_size=1 is implemented")
+    need(not t.log_grad_noise or d.accumulation_steps >= 2, "log_grad_noise needs accumulation_steps >= 2")
     need(t.keep_full_checkpoints >= 1, "keep_full_checkpoints must be >= 1")
     need(min(t.log_interval_steps, t.eval_interval_steps, t.checkpoint_interval_steps) >= 1, "intervals must be >= 1")
     need(t.train_tokens > 0, "train.train_tokens must be set")
