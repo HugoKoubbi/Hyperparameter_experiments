@@ -1,0 +1,7 @@
+{
+ "embedding": {},
+ "attn": {},
+ "mlp": {},
+ "norms": {},
+ "readout": {}
+}

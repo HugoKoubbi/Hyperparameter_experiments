@@ -1,0 +1,75 @@
+{
+ "device": "cuda",
+ "name": "Tesla P4",
+ "capability": "6.1",
+ "memory_gb": 7.42,
+ "torch": "2.5.1+cu121",
+ "config": "configs/seed_transfer/stage_a/a1_L16_s0_x1.json",
+ "overrides": [
+  "model.depth=16"
+ ],
+ "global_sequences": 64,
+ "context": 512,
+ "shape": {
+  "width": 256,
+  "depth": 16,
+  "head_dim": 64
+ },
+ "original_microbatch": 32,
+ "results": [
+  {
+   "microbatch": 4,
+   "accumulation": 16,
+   "variant": "fp32",
+   "status": "ok",
+   "s_per_step": 2.6262605137191715,
+   "tokens_per_s": 12477.056190284677,
+   "data_s_per_step": 0.003696327842772007,
+   "warmup_s": 8.34076867159456,
+   "run_hours_1525": 1.1125131342838157,
+   "peak_gb": 1.089308738708496
+  },
+  {
+   "microbatch": 8,
+   "accumulation": 8,
+   "variant": "fp32",
+   "status": "ok",
+   "s_per_step": 2.298959177173674,
+   "tokens_per_s": 14253.406639557981,
+   "data_s_per_step": 0.00234810346737504,
+   "warmup_s": 7.0114412270486355,
+   "run_hours_1525": 0.9738646514416258,
+   "peak_gb": 1.9181890487670898
+  },
+  {
+   "microbatch": 16,
+   "accumulation": 4,
+   "variant": "fp32",
+   "status": "ok",
+   "s_per_step": 2.2732248618267477,
+   "tokens_per_s": 14414.7640430379,
+   "data_s_per_step": 0.001636702474206686,
+   "warmup_s": 6.891766048967838,
+   "run_hours_1525": 0.9629633095238306,
+   "peak_gb": 3.5197973251342773
+  },
+  {
+   "microbatch": 32,
+   "accumulation": 2,
+   "variant": "fp32",
+   "status": "ok",
+   "s_per_step": 2.2461797391064464,
+   "tokens_per_s": 14588.324981078962,
+   "data_s_per_step": 0.0011783352121710778,
+   "warmup_s": 6.879567592404783,
+   "run_hours_1525": 0.9515066950381474,
+   "peak_gb": 6.796866416931152
+  },
+  {
+   "microbatch": 64,
+   "accumulation": 1,
+   "variant": "fp32",
+   "status": "oom"
+  }
+ ]
+}

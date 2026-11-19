@@ -1,0 +1,405 @@
+% E0 of the Jean-Zay protocol: theory checks on the 1,065 existing Ceremade checkpoints (end of training against
+% initialization). Numbers from cluster/theory_checks_analysis.py (results/seed_transfer/theory_checks/analysis.json,
+% runs_summary.csv) on the per-run JSONs written on the cluster by cluster/theory_checks.py.
+% Build from this directory:
+%   latexmk -pdf -interaction=nonstopmode -halt-on-error report_2026-11-15_theory_checks.tex && latexmk -c
+
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[english]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[a4paper,margin=2.05cm,headheight=15pt,footskip=28pt]{geometry}
+\usepackage[dvipsnames,table]{xcolor}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage[most]{tcolorbox}
+\usepackage{fancyhdr}
+\usepackage{lastpage}
+\usepackage{titlesec}
+\usepackage{parskip}
+\usepackage{caption}
+\usepackage{float}
+\usepackage{graphicx}
+\usepackage{xurl}
+\usepackage{hyperref}
+
+\definecolor{DepthNavy}{HTML}{17324D}
+\definecolor{DepthBlue}{HTML}{276A9C}
+\definecolor{DepthCyan}{HTML}{DDEFF7}
+\definecolor{DepthGreen}{HTML}{317A5B}
+\definecolor{DepthGreenLight}{HTML}{E8F5EE}
+\definecolor{DepthOrange}{HTML}{A95920}
+\definecolor{DepthOrangeLight}{HTML}{FFF0E4}
+\definecolor{DepthGray}{HTML}{52514E}
+\definecolor{DepthGrayLight}{HTML}{EFEEEB}
+
+\hypersetup{colorlinks=true, linkcolor=DepthBlue, urlcolor=DepthBlue, citecolor=DepthBlue}
+\titleformat{\section}{\large\bfseries\color{DepthNavy}}{\thesection}{0.6em}{}
+\captionsetup{font=small, labelfont={bf,color=DepthNavy}}
+\setlist{itemsep=2pt, topsep=3pt}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\small\color{DepthGray}Seed-transfer campaign --- theory checks on existing checkpoints (E0)}
+\rhead{\small\color{DepthGray}15 November 2026, updated 18 November}
+\cfoot{\small\color{DepthGray}\thepage\ / \pageref*{LastPage}}
+\renewcommand{\headrulewidth}{0.3pt}
+
+\graphicspath{{theory_checks/}{depth_series/}{results/seed_transfer/theory_checks/}{results/seed_transfer/depth_series/}}
+\newcommand{\lab}[3]{{\setlength{\fboxsep}{1.5pt}\colorbox{#2}{\textcolor{#1}{\footnotesize\textbf{#3}}}}}
+\newcommand{\measured}{\lab{DepthGreen}{DepthGreenLight}{MEASURED}}
+\newcommand{\model}{\lab{DepthOrange}{DepthOrangeLight}{MODEL}}
+\newcommand{\proposal}{\lab{DepthGray}{DepthGrayLight}{PROPOSAL}}
+\newtcolorbox{infobox}[1]{colback=DepthCyan, colframe=DepthBlue, boxrule=0.5pt, arc=2pt, left=6pt, right=6pt,
+  title={\bfseries #1}, coltitle=white, colbacktitle=DepthBlue}
+\newcommand{\code}[1]{\texttt{#1}}
+
+\begin{document}
+
+\begin{center}
+  {\LARGE\bfseries\color{DepthNavy} Theory checks on the existing checkpoints}\\[4pt]
+  {\large E0 of the Jean-Zay protocol: weights, linearization, kernels and sub-networks at the end of training}\\[4pt]
+  {\small\color{DepthGray} 15 November 2026, updated 18 November with the extra depths and LRs \quad$\cdot$\quad 1,327 checkpoints; 1,160 runs for the depth series (Stage A 280,
+  extra depths 262, \texttt{var} 716, \texttt{scale} 69) \quad$\cdot$\quad \code{cluster/theory\_checks.py},
+  \code{cluster/theory\_checks\_analysis.py}, \code{cluster/depth\_series\_analysis.py}}
+\end{center}
+
+\begin{infobox}{How to read this report}
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\measured & computed from the runs' initial and final weights on a fixed probe set (8 validation sequences of 256 tokens;
+2 of 128 for derivatives). \\
+\model & a prediction or extrapolation used to interpret the measurements; not a result. \\
+\proposal & a consequence for the planned experiments. \\
+\end{tabularx}
+Only two time points exist per run (initialization and the end of training, $5\times10^7$ tokens): these checks say
+where the networks \emph{end}, not when they leave a regime.
+\end{infobox}
+
+\begin{infobox}{Summary}
+\begin{enumerate}[leftmargin=14pt]
+  \item \measured\ \textbf{Weight magnitudes follow the depth scaling of the parametrization at low LR (B10).} The
+        relative displacement of the hidden matrices scales as $L^{b}$ with $b = -0.49$ $[-0.50, -0.48]$ at
+        $\alpha = \frac12$, $-0.25$ at $\alpha = 0.75$ and $-0.02$ at $\alpha = 1$ (Stage A shape, depths 4--24, LR
+        $\times0.5$); predicted $-\frac12$, $-\frac14$, $0$. The exponent becomes shallower as the LR grows ($-0.37$ at
+        $\times2$, $\alpha = \frac12$).
+  \item \measured\ \textbf{Every network ends far outside the neighbourhood of its initialization (B4).} The hidden
+        weights moved by 0.9 to 10 times their initial RMS; the per-block linearization error is 0.93--1.04 (the
+        first-order expansion around $\theta_0$ explains none of the change); the per-block tangent kernel changed by a
+        factor 2--190. This holds at every depth tested (4--32), width and $\alpha$.
+  \item \measured\ \textbf{Adam's $\epsilon$ plays no role}: the median $\sqrt{\hat v}$ is 1,100--9,900 times $\epsilon$,
+        and no coordinate falls below it.
+  \item \measured\ \textbf{Sub-networks.} At initialization the error of a sub-network does not decrease with its depth:
+        the early blocks are not small steps, because the embedding (std 0.02) is no larger than their increments.
+        After training it decreases with depth (about $L'^{-0.7}$); running two consecutive blocks in parallel costs
+        0.08--0.27 nats at $\alpha = \frac12$, and the cost halves from depth 16 to 32 at width 512.
+  \item \measured\ \textbf{The change of the output features shrinks with depth at $\alpha = \frac12$} (about $L^{-1}$)
+        and is nearly depth-independent at $\alpha = 1$.
+  \item \measured\ \textbf{Loss against depth (4--24, 1,160 runs, 8 seeds): the gaps stop shrinking beyond depth
+        6--8.} Richardson exponent $p = 0.56$--$0.88$ on $(4, 8, 16)$ but $-0.19$--$0.16$ on $(6, 12, 24)$, whose
+        interval excludes $1/L$ at $\alpha = 0.75$ and $1$. The optimal LR rises with depth at every $\alpha$: $0.45$,
+        $0.53$, $0.65$ in the exponent of $\eta^* \propto L^{\gamma}$ over depths 4--16 (intervals $[0.28, 0.65]$ to $[0.58, 0.72]$).
+        Up to $\times5.66$ no run diverges: above the optimum the loss jumps, then stays on a plateau where the seed sd is
+        about $0.06$ nats. There is no seed main effect (1 of 16 cells at $p < 0.05$): a seed that does badly at one LR
+        is not more likely to do badly at another. From depth 8 to 16, four proxy seeds reach the regret floor set by
+        the drift of the optimum, $0.015$--$0.050$ nats (Section~\ref{sec:series}).
+\end{enumerate}
+\end{infobox}
+
+\section{What was measured}
+
+\measured\ For each finished run, \code{cluster/theory\_checks.py} compares the final checkpoint with the run's own
+initial weights, on CPU on the cluster: per weight tensor the RMS at both ends, the RMS of the change and its spectral
+norm; Adam's $\sqrt{\hat v}$ against $\epsilon$; on the probe set, the residual stream of both networks block by block;
+per block, at the trained network's own input $h$, the change of the block's increment $\Delta(h; \theta_\text{end}) -
+\Delta(h; \theta_0)$, its first-order prediction $D_\theta\Delta(h; \theta_0)[\theta_\text{end} - \theta_0]$ (one
+forward-mode JVP; checked against finite differences, $3\times10^{-6}$) and the change of $D_\theta\Delta$ along random
+directions; and sub-networks where groups of $k$ consecutive blocks act in parallel, $h \mapsto h + \sum_{j \in G}
+\Delta_j(h)$, at depths $L' = L/k$. Coverage: all 280 Stage A runs; 262 runs at the extra depths 6, 12 and 24 (same shape, seeds, LRs and tokens as
+Stage A; all of depths 6 and 12, 22 of 120 at depth 24, whose other runs ran out of GPU memory on 8 GB cards and are
+being rerun on larger GPUs); 716 of the 720 original \texttt{var} runs (the 4 unfinished ones are missing); 69 of the 75
+\texttt{scale} runs (the 6 that finished after the job ran can be added by resubmitting the same array).
+
+\section{Weight magnitudes (B10)}
+
+\measured\ Statistics are medians over the hidden matrices (or blocks) of a run; slopes are fits of their logarithm on
+$\log L$ across the depths of a cell (fixed stage, shape, $\alpha$, LR), seeds resampled within depth.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{figT1_depth_scaling}
+  \caption{\textbf{End-of-training statistics against depth} (Stage A shape: width 256, 4 heads, LR $\times1$, 8 seeds
+  at depths 4--16, the finished runs at depth 24; dots are single runs, lines geometric means; depth 8 is shared by the
+  three $\alpha$). Left: dotted and dashed lines show
+  the slopes $-\frac12$ and $0$ predicted for $\alpha = \frac12$ and $1$.}
+  \label{fig:depth}
+\end{figure}
+
+\begin{center}\small
+\begin{tabular}{lrrrrrr}
+\toprule
+& \multicolumn{5}{c}{Stage A shape (depths 4--24), slope of the displacement in $\log L$ at LR multiplier} & predicted \\
+$\alpha$ & $\times0.5$ & $\times0.75$ & $\times1$ & $\times1.5$ & $\times2$ & \model \\
+\midrule
+$\frac12$ & $-0.49$ & $-0.45$ & $-0.42$ & $-0.38$ & $-0.37$ & $-0.50$ \\
+$0.75$ & $-0.25$ & $-0.22$ & $-0.20$ & $-0.18$ & $-0.20$ & $-0.25$ \\
+$1$ & $-0.02$ & $-0.01$ & $+0.02$ & $+0.03$ & $-0.01$ & $0$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{The prediction} \model: under the \code{alpha\_family} preset the hidden-layer LR scales as
+        $m_L^{\alpha - 1}$; if every Adam step moves a coordinate by about its LR, the displacement after a fixed number
+        of steps scales the same way. 95\% intervals per cell are about $\pm0.02$.
+  \item \textbf{Measured}: the exponent matches at the lowest LR for every $\alpha$, and becomes shallower at higher
+        LRs for $\alpha < 1$ (Stage A); \texttt{var} (6 shapes, depths 8 and 16) gives a median $-0.39$ at
+        $\alpha = \frac12$ and $-0.02$ at $\alpha = 1$; \texttt{scale} (width 512, depths 8--32) $-0.42$ at $\alpha = \frac12$.
+  \item \textbf{Displacement grows with the LR}, by a factor of about 2.7 for a factor 4 in LR (depth 4).
+\end{itemize}
+
+\section{How far from initialization the networks end (B4)}
+
+\measured
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{Displacement}: the median hidden matrix moved by 1.3--7.1 times its initial RMS (Stage A), 1.3--10.0
+        (\texttt{var}), 0.9--4.8 (\texttt{scale}); its RMS grew by a factor 1.3--10.
+  \item \textbf{Linearization}: the per-block error of the first-order expansion around $\theta_0$ is 0.93--1.04 in
+        every run: the trained blocks are not a first-order perturbation of the initial ones, at any depth (right panel
+        of Figure~\ref{fig:depth}, flat at 1).
+  \item \textbf{Kernel}: the per-block tangent kernel changed by a factor 2--190 (median 6--50 by depth); the change
+        shrinks with depth at $\alpha = \frac12$ (slope about $-1$) and little at $\alpha = 1$.
+  \item \textbf{Adam $\epsilon$}: median $\sqrt{\hat v}/\epsilon$ of 1,100--9,900, no coordinate below $\epsilon$; the
+        freezing that the AdamW note predicts for an unscaled $\epsilon$ cannot occur at these sizes.
+\end{itemize}
+
+\model\ The NSF picture needs units close to their initialization. At $\alpha = \frac12$ the displacement falls as
+$L^{-0.4}$ to $L^{-0.5}$; extrapolated from depth 16 (displacement 2.6 at $\times1$), it would reach 0.1 only at a depth
+of order $10^4$--$10^5$. At $5\times10^7$ tokens these networks are therefore in a fully nonlinear regime at the end of
+training, whatever their depth. When they leave the perturbative regime can only be seen with intermediate snapshots
+(E1, E2).
+
+\section{Sub-networks}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{figT2_subnetworks}
+  \caption{\textbf{Relative error of the final residual stream of a sub-network against the full network}, against the
+  sub-network depth $L'$ (groups of $L/L'$ consecutive blocks applied in parallel); medians over the runs of the deepest
+  cell of each stage, all LRs. Dotted: slope $-\frac12$, the pathwise rate expected in the NSF regime \model.}
+  \label{fig:sub}
+\end{figure}
+
+\measured
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{At initialization the error is about 1 at every $L'$} (slope $+0.04$ to $+0.08$). The reason is visible
+        in the stream: the embedding has RMS $0.020$ and the first block's increment $0.016$--$0.023$; the stream only
+        reaches $0.17$--$0.27$ after all blocks. The early blocks change the stream by as much as its own size, so
+        applying them in parallel instead of in sequence changes the result by order one. In the theorem the tokens start
+        on the unit sphere and every increment is small: this part of the practical model is outside that setting.
+  \item \textbf{After training the error decreases with $L'$}, roughly as $L'^{-0.7}$. The cost in loss of applying
+        consecutive pairs of blocks in parallel is 0.08--0.27 nats at $\alpha = \frac12$ and 0.10--0.78 at $\alpha = 1$; at
+        width 512 it falls from 0.165 to 0.084 ($\alpha = \frac12$) and from 0.47 to 0.10 ($\alpha = 1$) between depth 16 and
+        32.
+  \item \textbf{Block 0 becomes a second embedding}: after training its increment is about 25 times its input (the
+        embedding), then the stream grows slowly through the middle blocks.
+\end{itemize}
+
+\section{Output-feature change and the LR drift}
+
+\measured\ The relative change of the final residual stream, $|h_\text{end} - h_0|/|h_0|$ (20--100, because the stream
+grows during training), scales as about $L^{-1.0}$ at $\alpha = \frac12$, $L^{-0.5}$ at $0.75$ and $L^{-0.15}$ at $1$
+(Stage A shape, depths 4--24; \texttt{var}: $-0.85$ and $-0.04$). Maximal-update parametrizations aim at a depth-independent feature change:
+$\alpha = 1$ comes close, $\alpha = \frac12$ does not.
+
+\model\ A possible link with the LR results of the \texttt{scale} report: if the feature change at $\alpha = \frac12$
+falls as $L^{-1}$ at a fixed LR, keeping it constant would need an LR growing about as $L$ ($\gamma \approx 1$),
+which is what \texttt{scale} measured from depth 16 to 32 at width 512. Stage A at width 256 does not fit this
+simple picture (there the depth-8-to-16 drift was larger at $\alpha = 1$), so this is a hypothesis to test with
+snapshots, not a conclusion.
+
+\section{Loss and optimal LR against depth}\label{sec:series}
+
+\measured\ Final validation loss of the Stage A shape (width 256, 4 heads, $5\times10^7$ tokens) at depths 4, 6, 8, 12,
+16 and 24, 8 seeds everywhere: 1,160 runs, all finished. Depths 4--16 have ten LRs, $4\times10^{-3} \times \{0.25,
+0.35, 0.5, 0.75, 1, 1.5, 2, 2.83, 4, 5.66\}$ (Stage A, \texttt{stage\_a\_ext}, \texttt{stage\_a\_lr}); depth 24 has
+the five Stage A LRs $\times0.5$--$\times2$ (its extra LRs, \texttt{stage\_a\_lr24}, were not run). All runs use the
+same data order (data seed 0), so a seed is an initialization. At depths 8 and 16 the same configuration also ran in
+\texttt{var} at $\times0.71$ and $\times1.41$ (8 seeds): those LR points are pooled in. A run present in two stages
+counts once, from Stage A (37 of the 72 such duplicates ran on another GPU type and differ, rms 0.03 nats; they are not
+new seeds). Updated 18 November; \code{cluster/depth\_series\_analysis.py}.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{figD1_landscapes_by_depth}
+  \caption{\textbf{Seed-mean loss against LR at every depth}, per $\alpha$ (depth 8 shared); $\star$: best grid point.
+  Title: exponent of the fit $E_L = E_\infty + C L^{-p}$ over the six depths and the five common LRs, with its 95\%
+  seed-bootstrap interval.}
+\end{figure}
+
+\paragraph{Shape of the landscape.}
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{No run diverges up to $\times5.66$}: no NaN or missing loss in 1,160 runs.
+  \item \textbf{The landscape is asymmetric.} Below the optimum the loss rises slowly, $0.01$--$0.05$ nats per factor
+        $\sqrt2$ in LR. One grid step above it the loss usually jumps (by up to $0.17$ nats; in 9 of 13 cells the step right is
+        larger than the step left), then stays on a plateau $0.11$--$0.34$ nats above the optimum up to $\times5.66$.
+        The high-LR side is a plateau, not a divergence edge.
+  \item \textbf{The seed spread is largest just above the optimum} (Figure~\ref{fig:d2}, middle). Median across-seed sd:
+        $0.013$ at $\times0.25$, $0.023$ at $\times0.5$, $0.041$ at $\times1$, $0.054$ at $\times1.5$, $0.06$--$0.065$ from
+        $\times2$ to $\times5.66$. Relative to the best LR of each cell: $0.04$ at the optimum, $0.079$ one step above,
+        $0.045$--$0.065$ further up. This corrects the 16 November estimate for $\times2.8$--$\times5.7$ ($0.07$--$0.10$,
+        from 2 seeds).
+\end{itemize}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{figD2_optimum_noise_regret}
+  \caption{\textbf{Left}: vertex of the seed-mean landscape against depth, 95\% interval from resampling the 8 seeds
+  (jointly across LRs); $\blacktriangle$: best grid point at the upper edge ($\alpha = \frac12$, depth 24). \textbf{Middle}:
+  median across-seed sd of the final loss against the distance (in grid steps) to the cell's best LR, over the 16
+  (\(\alpha\), depth) cells. \textbf{Right}: regret at depth 16 of the LR picked at depth 8 (solid) or 4 (dotted) from the
+  mean of $k$ proxy seeds, averaged over all $k$-subsets of the 8 seeds.}
+  \label{fig:d2}
+\end{figure}
+
+\paragraph{Optimal LR against depth.}
+
+\begin{center}\small
+\begin{tabular}{lcccccc}
+\toprule
+& \multicolumn{6}{c}{vertex of the seed-mean landscape (LR multiplier), 95\% seed-bootstrap interval} \\
+$\alpha$ & 4 & 6 & 8 & 12 & 16 & 24 \\
+\midrule
+$\frac12$ & $0.62$ {\scriptsize$[0.47, 0.75]$} & $0.85$ {\scriptsize$[0.68, 0.94]$} & $0.93$ {\scriptsize$[0.85, 0.98]$} & $0.99$ {\scriptsize$[0.86, 1.29]$} & $1.24$ {\scriptsize$[1.02, 1.35]$} & $\ge 2$ (edge) \\
+$0.75$ & $0.52$ {\scriptsize$[0.50, 0.54]$} & $0.78$ {\scriptsize$[0.62, 0.89]$} & $0.93$ {\scriptsize$[0.85, 0.98]$} & $0.98$ {\scriptsize$[0.85, 1.26]$} & $1.14$ {\scriptsize$[1.03, 1.22]$} & $1.39$ {\scriptsize$[1.17, 1.65]$} \\
+$1$ & $0.50$ {\scriptsize$[0.48, 0.52]$} & $0.77$ {\scriptsize$[0.67, 0.86]$} & $0.93$ {\scriptsize$[0.85, 0.98]$} & $1.11$ {\scriptsize$[0.97, 1.23]$} & $1.26$ {\scriptsize$[1.19, 1.39]$} & $1.37$ {\scriptsize$[1.24, 1.75]$} \\
+\bottomrule
+\end{tabular}
+\end{center}
+{\small Vertex: parabola in $\log_2$ LR through the LR points within a factor 2 of the best one. Depth 24 has
+five LRs only; at $\alpha = \frac12$ its best grid point is $\times2$, the upper edge, in 62\% of the bootstrap draws.}
+
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{The optimum rises with depth at every $\alpha$, and the intervals exclude no drift.} Exponent $\gamma$ of
+        $\eta^* \propto L^{\gamma}$ (slope of $\log_2$ vertex against $\log_2 L$), depths 4--16: $0.45$ $[0.28, 0.65]$ ($\alpha = \frac12$),
+        $0.53$ $[0.45, 0.63]$ ($0.75$), $0.65$ $[0.58, 0.72]$ ($1$); depths 6--16: $0.35$ $[0.16, 0.57]$, $0.36$ $[0.21,
+        0.57]$, $0.50$ $[0.37, 0.65]$. The order $\alpha = 1 > \frac12$ is that of the 9 November Stage A report; at
+        width 512 (\texttt{scale} report) the order is reversed from depth 16 to 32.
+  \item \textbf{The depth-4 optima are bracketed}: $\times0.62$, $\times0.52$, $\times0.50$ (the 16 November table had
+        them at or below the grid edge at $\alpha = 0.75$ and $1$).
+  \item \textbf{Depth 24.} At $\alpha = 1$ the optimum moves little from 16 to 24 ($\times1.26 \to \times1.37$, interval
+        up to $\times1.75$). At $\alpha = \frac12$, with all 8 seeds the best grid point is $\times2$: the optimum is at
+        least about $\times1.5$ and not bracketed (the 16 November value $\times1.51$ came from 6--7 seeds).
+        \texttt{stage\_a\_lr24} ($\times0.25$--$\times5.66$ at depth 24) would bracket it. If it lies near $\times2$,
+        $\alpha = \frac12$ drifts more than $\alpha = 1$ from 16 to 24, as at width 512 from 16 to 32 (\texttt{scale}
+        report), and the ordering would depend on depth rather than on width.
+\end{itemize}
+
+\paragraph{Loss against depth.}
+
+\begin{center}\small
+\begin{tabular}{lcccccc}
+\toprule
+& \multicolumn{2}{c}{chain $(4, 8, 16)$} & \multicolumn{2}{c}{chain $(6, 12, 24)$} & fit, 6 depths & best loss \\
+$\alpha$ & gaps & $p$ [95\%] & gaps & $p$ [95\%] & $p$ [95\%] & $L = 8 \to 16 \to 24$ \\
+\midrule
+$\frac12$ & $0.144,\ 0.078$ & $0.88$ $[0.30, 1.62]$ & $0.086,\ 0.080$ & $0.11$ $[-0.77, 1.10]$ & $0.61$ $[0.20, 1.08]$ & $3.765,\ 3.679,\ 3.666^{*}$ \\
+$0.75$ & $0.172,\ 0.100$ & $0.78$ $[0.37, 1.32]$ & $0.097,\ 0.111$ & $-0.19$ $[-0.92, 0.53]$ & $0.50$ $[0.21, 0.82]$ & $3.765,\ 3.673,\ 3.640$ \\
+$1$ & $0.189,\ 0.128$ & $0.56$ $[0.24, 0.95]$ & $0.112,\ 0.100$ & $0.16$ $[-0.44, 0.65]$ & $0.68$ $[0.47, 0.90]$ & $3.765,\ 3.665,\ 3.631$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+{\small Gaps: $E_{L} - E_{2L}$ and $E_{2L} - E_{4L}$, averaged over the five LRs common to all depths ($\times0.5$--$\times2$);
+$p = \log_2$ of their ratio (Richardson); intervals from resampling seeds within each cell. Best loss: lowest seed mean on
+the grid; $^{*}$ at the grid edge, so an upper bound.}
+
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{The depth gaps stop shrinking beyond depth 6--8.} With all 8 seeds at depth 24 the second chain gives
+        $p = 0.11$, $-0.19$, $0.16$: the $12 \to 24$ gap is as large as the $6 \to 12$ gap (about $0.08$--$0.11$ nats).
+        The upper bounds exclude the rate $1/L$ at $\alpha = 0.75$ and $1$ ($0.53$, $0.65$), not at $\alpha = \frac12$
+        ($1.10$). The six-depth fit ($p = 0.5$--$0.7$) is driven by the large $4 \to 8$ gap.
+  \item \textbf{Caveat: these gaps are at a fixed LR while the optimum moves.} Between best losses, $8 \to 16$ gains
+        $0.09$--$0.10$ and $16 \to 24$ (a factor $1.5$) $0.03$ at $\alpha = 0.75$ and $1$, at least $0.01$ at
+        $\alpha = \frac12$. Deeper networks also have more parameters at a fixed $5\times10^7$ tokens.
+  \item $\alpha = 0.75$ and $1$ reach a lower loss than $\alpha = \frac12$ at depth 24 ($0.03$ nats; one seed-mean
+        standard error is about $0.01$ at the optimum).
+\end{itemize}
+
+\paragraph{Is a bad outcome a property of the seed?} \measured\ Per ($\alpha$, depth) cell, the 8 seeds $\times$ 10 LRs
+are fitted by loss $=$ LR mean $+$ seed offset $+$ residual, and the seed offsets are tested by permuting the seeds
+within each LR (4,000 permutations; also on ranks).
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{No seed main effect.} 1 of 16 cells has $p < 0.05$ ($\alpha = 1$, depth 24, $p = 0.009$, five LRs;
+        not significant after correcting for 16 tests); 2 of 16 on ranks, where 0.8 are expected by chance. The seed
+        offsets have sd $0$--$0.024$ nats, against a residual sd of $0.035$--$0.098$.
+  \item So a seed that does badly at one LR is not more likely to do badly at another: each run is a new draw, also at
+        high LR. This settles the question left open on 16 November with 2 seeds, and agrees with the near-zero
+        same-seed correlations of the 13--14 November reports.
+\end{itemize}
+
+\paragraph{How many proxy seeds, and from which depth?} \measured\ A proxy depth $P$ picks the grid LR with the lowest
+mean over $k$ of its seeds; the regret is the target's 8-seed mean loss at that LR minus the target's best seed mean.
+Averages over all $k$-subsets of the 8 seeds; P$(> 0.05)$: fraction of subsets with a regret above $0.05$ nats.
+
+\begin{center}\small
+\begin{tabular}{lccccccc}
+\toprule
+& \multicolumn{3}{c}{proxy 8 $\to$ target 16} & \multicolumn{2}{c}{proxy 8 $\to$ target 24} & \multicolumn{2}{c}{other proxies $\to$ 16, $k = 8$} \\
+$\alpha$ & $k = 1$ & $k = 4$ & $k = 8$ & $k = 1$ & $k = 8$ & $P = 4$ & $P = 12$ \\
+\midrule
+$\frac12$ & $0.050$ {\scriptsize (0.38)} & $0.019$ {\scriptsize (0.04)} & $0.015$ & $0.041$ & $0.015^{*}$ & $0.109$ & $0.015$ \\
+$0.75$ & $0.043$ {\scriptsize (0.40)} & $0.032$ {\scriptsize (0.04)} & $0.031$ & $0.054$ & $0.024$ & $0.127$ & $0.031$ \\
+$1$ & $0.050$ {\scriptsize (0.38)} & $0.050$ {\scriptsize (0.04)} & $0.050$ & $0.054$ & $0.036$ & $0.137$ & $0.013$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+{\small Mean regret in nats; in brackets P$(> 0.05)$. $^{*}$ lower bound: the depth-24 optimum is at the grid edge. The
+target's best seed mean is the minimum of noisy means, which biases every regret up by about one standard error
+($0.01$--$0.02$).}
+
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{From depth 8, four proxy seeds reach the bias floor.} The regret at depth 16 drops from $0.04$--$0.05$
+        ($k = 1$) to within $0.004$ of its $k = 8$ value at $k = 4$; P$(> 0.05)$ falls from 0.38--0.40 to 0.04.
+  \item \textbf{What remains is the drift of the optimum}: $0.015$ ($\alpha = \frac12$), $0.031$ ($0.75$), $0.050$ ($1$)
+        nats at depth 16, comparable to one seed sd at the optimum; at $\alpha = 1$ more seeds do not help at all. A
+        proxy at depth 4 costs $0.11$--$0.14$ whatever $k$; one at depth 12 costs $0.01$--$0.03$.
+  \item With the ten-LR grid one seed is worse than with the 5-point grid of 13 November ($0.050$ against $0.025$ at
+        $\alpha = \frac12$): a single seed's minimum can now land far out on the noisy high-LR plateau.
+\end{itemize}
+
+\section{Consequences for the protocol}
+
+\proposal
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{B10} is supported at the lowest LR and only approximately at higher LRs; B4 cannot be decided from end
+        points: all networks are past any breakdown. Both need the snapshot schedule of E1 and E2.
+  \item \textbf{E1 (bridge model)}: normalizing the stream on the sphere, as in the theorem, removes the large
+        early increments that block the sub-network test here; check at initialization that the coupled sub-networks
+        reach the predicted $L'^{-1/2}$ before training.
+  \item \textbf{E2 (language model)}: report the sub-network test both with and without the first block, and log the
+        embedding and stream scales at every snapshot.
+  \item \textbf{A1, A6 (indications at $5\times10^7$ tokens)}: the optimum drift ($\gamma = 0.45$--$0.65$) is above A1's refutation threshold at $\alpha = 0.75$ and $1$; the regret floor of a depth-$2\times$
+        transfer ($0.015$--$0.050$) is bias, reached with $k = 4$ proxy seeds. E3 and E4 must bracket each depth's
+        optimum separately, with dense steps above it, where the landscape jumps and the noise is largest.
+  \item Run \texttt{stage\_a\_lr24} (depth 24, $\times0.25$--$\times5.66$) to bracket the depth-24 optimum at
+        $\alpha = \frac12$; run the theory checks on the 98 rerun depth-24 checkpoints.
+  \item Resubmit the \texttt{scale} array once to cover its last 6 runs (finished runs are skipped).
+\end{itemize}
+
+\section{Reproducing}
+
+{\small
+\begin{verbatim}
+# on the cluster (CPU): one JSON per run
+sbatch --array=0-3 cluster/sbatch/theory_checks.sbatch scale 4
+# locally, after bash cluster/fetch_seed_transfer.sh
+.venv/bin/python cluster/theory_checks_analysis.py --plot
+.venv/bin/python cluster/depth_series_analysis.py
+\end{verbatim}}
+
+\end{document}

@@ -1,0 +1,625 @@
+% Stage S, 14 November 2026, updated when `scale` finished: W 512, d_head 64, depths 8/16/32, 3 seeds (all 30 depth-32 runs
+% complete); first written when only seed 0 was nearly complete at
+% depth 32) and what the finished `var` stage says about run-to-run noise. Every number comes from
+% cluster/seed_transfer_scale_partial.py (results/seed_transfer/scale/partial.json and tab_partial_*.tex), which reads
+% the run folders and results/seed_transfer/var/analysis.json (cluster/seed_transfer_analysis.py --stage var).
+% Build from this directory:
+%   latexmk -pdf -interaction=nonstopmode -halt-on-error report_2026-11-14_scale_partial.tex && latexmk -c
+
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[english]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[a4paper,margin=2.05cm,headheight=15pt,footskip=28pt]{geometry}
+\usepackage[dvipsnames,table]{xcolor}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage[most]{tcolorbox}
+\usepackage{fancyhdr}
+\usepackage{lastpage}
+\usepackage{titlesec}
+\usepackage{parskip}
+\usepackage{caption}
+\usepackage{float}
+\usepackage{graphicx}
+\usepackage{xurl}
+\usepackage{hyperref}
+
+\definecolor{DepthNavy}{HTML}{17324D}
+\definecolor{DepthBlue}{HTML}{276A9C}
+\definecolor{DepthCyan}{HTML}{DDEFF7}
+\definecolor{DepthGreen}{HTML}{317A5B}
+\definecolor{DepthGreenLight}{HTML}{E8F5EE}
+\definecolor{DepthOrange}{HTML}{A95920}
+\definecolor{DepthOrangeLight}{HTML}{FFF0E4}
+\definecolor{DepthRed}{HTML}{A33A3A}
+\definecolor{DepthRedLight}{HTML}{FBEAEA}
+\definecolor{DepthGray}{HTML}{52514E}
+\definecolor{DepthGrayLight}{HTML}{EFEEEB}
+
+\hypersetup{colorlinks=true, linkcolor=DepthBlue, urlcolor=DepthBlue, citecolor=DepthBlue}
+\titleformat{\section}{\large\bfseries\color{DepthNavy}}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\normalsize\bfseries\color{DepthNavy}}{\thesubsection}{0.6em}{}
+\captionsetup{font=small, labelfont={bf,color=DepthNavy}}
+\setlist{itemsep=2pt, topsep=3pt}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\small\color{DepthGray}Seed-transfer campaign --- Stage S, \texttt{scale} complete}
+\rhead{\small\color{DepthGray}14 November 2026, updated 16 and 18 November (twice)}
+\cfoot{\small\color{DepthGray}\thepage\ / \pageref*{LastPage}}
+\renewcommand{\headrulewidth}{0.3pt}
+
+\graphicspath{{scale/}{results/seed_transfer/scale/}}
+\newcommand{\rdir}{}
+\IfFileExists{scale/tab_partial_depth32.tex}{}{\renewcommand{\rdir}{results/seed_transfer/}}
+\newcommand{\tab}[1]{\input{\rdir scale/#1}}
+
+\newcommand{\lab}[3]{{\setlength{\fboxsep}{1.5pt}\colorbox{#2}{\textcolor{#1}{\footnotesize\textbf{#3}}}}}
+\newcommand{\measured}{\lab{DepthGreen}{DepthGreenLight}{MEASURED}}
+\newcommand{\model}{\lab{DepthOrange}{DepthOrangeLight}{MODEL}}
+\newcommand{\proposal}{\lab{DepthGray}{DepthGrayLight}{PROPOSAL --- NOT RUN}}
+\newcommand{\confirms}{\lab{DepthGray}{white}{confirms 13 Nov}}
+\newcommand{\new}{\lab{DepthRed}{DepthRedLight}{new}}
+
+\newtcolorbox{infobox}[1]{colback=DepthCyan, colframe=DepthBlue, boxrule=0.5pt, arc=2pt, left=6pt, right=6pt,
+  title={\bfseries #1}, coltitle=white, colbacktitle=DepthBlue}
+\newtcolorbox{warnbox}[1]{colback=DepthOrangeLight, colframe=DepthOrange, boxrule=0.5pt, arc=2pt, left=6pt,
+  right=6pt, title={\bfseries #1}, coltitle=white, colbacktitle=DepthOrange}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\srun}{\sigma_\text{run}}
+\newcommand{\sdup}{\sigma_\text{dup}}
+
+\begin{document}
+
+\begin{center}
+  {\LARGE\bfseries\color{DepthNavy} Seed-conditioned transfer campaign}\\[4pt]
+  {\large Stage S: \texttt{scale} (complete), and what \texttt{var} says about run-to-run noise}\\[4pt]
+  {\small\color{DepthGray} 14 November 2026, updated with all \texttt{scale} runs, and on 16 November with the theory checks and the
+  width-256 depth series (Section~\ref{sec:update}) \quad$\cdot$\quad \texttt{var}: 788 of 792
+  runs \quad$\cdot$\quad \texttt{scale}: 75 of 75 \quad$\cdot$\quad \code{cluster/seed\_transfer\_scale\_partial.py}}
+\end{center}
+
+\begin{infobox}{How to read this report}
+Every statement carries one of three labels.
+
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\measured & computed from finished runs (final and intermediate validation losses, training logs, Slurm logs). \\
+\model & an assumption used to interpret the measurements (here: independent per-run noise of a given sd); not
+itself a result. \\
+\proposal & a plan for future runs or code changes; nothing has been run. \\
+\end{tabularx}
+
+A second tag says whether the point repeats a finding of the 13 November Stage A follow-up on more shapes
+(\confirms) or is \new. Depth 32 has 3 seeds: its seed means carry standard errors of $0.01$--$0.07$ nats
+(Section~\ref{sec:l32}).
+\end{infobox}
+
+\begin{infobox}{Summary}
+\begin{enumerate}[leftmargin=14pt]
+  \item \measured\ \new\ \textbf{Depth 32 (3 seeds): the optimum keeps moving up with depth.} The vertex of the
+        seed-mean landscape goes from below the grid at $L = 8$ to $\times1.12$ at $L = 16$ and $\times2.36$ at $L = 32$
+        for $\alpha = \frac12$ (a factor 2.1 from 16 to 32), and to $\times1.23$ and $\times1.68$ for $\alpha = 1$.
+        The top LR ($\times2.83$), the worst point at $L = 16$, costs nothing at $L = 32$; at $\times0.71$ depth 32 is
+        $0.06$ nats \emph{worse} than depth 16 ($\alpha = \frac12$). At $5\times10^7$ tokens and width 512,
+        depth-$\mu$P does not transfer the LR from 16 to 32 at $\alpha = \frac12$; $\alpha = 1$ drifts less.
+  \item \measured\ \new\ \textbf{At width 512 the depth-8 reference is not bracketed.} The 8-seed mean is lowest at
+        the bottom of the grid ($\times0.71$) and the fitted parabola has no minimum, for both head dimensions. Using
+        that LR at $L = 16$ (head dimension 64) costs $0.061$ ($\alpha = 0.5$) and $0.078$ ($\alpha = 1$) nats.
+  \item \measured\ \new\ \textbf{At every width the optimum moves up with depth, and the seed spread grows with LR.}
+        From $L = 8$ to $16$ the best grid point moves up in 9 of 12 width $\times$ head-dimension $\times$ $\alpha$
+        cells and stays put in 3. The seed sd is $0.02$--$0.035$ nats at the two lowest LRs and $0.045$--$0.10$ at the
+        three highest. Width 512 at $L = 8$ is the exception: about $0.07$ at every LR (Section~\ref{sec:grid}).
+  \item \measured\ \new\ \textbf{Two runs on the same GPU type are often the same run.} P4/P4 duplicates are
+        bitwise identical (49 of 49). A6000/A6000 pairs are not (rms difference $0.019$). Different GPU types differ by
+        rms $0.012$--$0.067$ nats, up to $0.21$.
+  \item \measured\ \confirms\ \textbf{The run-to-run spread is set during warmup.} At a fixed configuration and LR the
+        final loss has sd $0.061$ nats over seeds. The validation loss at step 250 (of 1,525) predicts a run's
+        deviation with $r = 0.85$; the step at which it leaves the initial plateau, with $r = 0.75$.
+  \item \measured\ \confirms\ \textbf{It is a new draw for every run.} The same seed's deviation is uncorrelated
+        between neighbouring LRs ($r = 0.05$), between depths 8 and 16 ($0.01$) and between the two $\alpha$
+        ($-0.03$).
+  \item \measured\ \model\ \new\ \textbf{Per-seed optimum shifts are run noise in all 12 \texttt{var} cells.} With
+        the measured per-run sd, noise alone gives the observed spread of $e_s$ (sd $0.36$--$0.74$ vs observed
+        $0.33$--$0.73$, in $\log_2$ LR). The duplicate-based floor of the Stage S analysis ($0.004$--$0.015$ nats) is
+        4.5--12 times too small, so its noise-corrected H10 variances should not be used.
+  \item \measured\ \new\ \textbf{16 November: the width-512 findings seen from width 256 and from the weights}
+        (Section~\ref{sec:update}). The optimum also moves up with depth at width 256 (depths 4--24, 8 seeds), but
+        there $\alpha = 1$ drifts more than $\alpha = \frac12$ over depths 4--16, the reverse of width 512; from 16 to 24
+        the order may flip back (18 November, 8 seeds). Up to $\times5.66$ nothing diverges; the seed sd is about
+        $0.06$ nats on the high-LR plateau, and no seed is consistently bad across LRs. In the \texttt{scale} checkpoints, the hidden-weight
+        displacement at $\alpha = \frac12$ scales as $L^{-0.53}$ at the lowest LR (predicted $-\frac12$) and the
+        output-feature change as $L^{-0.9}$; at $\alpha = 1$ both are flat.
+  \item \proposal\ Replace the noise floor in the analysis; extend the LR grid where it does not bracket the optimum
+        (down at $L = 8$, up at $L = 32$); re-ask the questions at compute-optimal horizons on Jean-Zay
+        (\code{docs/jean\_zay\_protocol.pdf}; Section~\ref{sec:next}).
+\end{enumerate}
+\end{infobox}
+
+\section{Data and status}
+
+\measured\ Inputs fetched from the cluster with \code{bash cluster/fetch\_seed\_transfer.sh} (twice on 14 November:
+with 32 \texttt{scale} runs, then with all of them).
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{Common settings.} SwiGLU transformer, context 512, BPE vocabulary 4,096, AdamW, no gradient clipping,
+        fp32, $5\times10^7$ training tokens (1,525 steps of 32,768 tokens), warmup $5\times10^6$ tokens (152 steps),
+        linear decay. One fixed data order (data seed 0), so the init seed is the only source of variation planned.
+        LR grid $\eta = 4\times10^{-3} \times \{0.71, 1, 1.41, 2, 2.83\}$.
+  \item \textbf{\texttt{var}} (H10). Width $W \in \{128, 256, 512\}$ $\times$ head dimension $d_\text{head} \in \{16,
+        64\}$; $\alpha \in \{0.5, 1\}$; $L = 8$ (shared by both $\alpha$) and $16$; 8 seeds; 4 seeds duplicated at
+        $\times1$. 788 of 792 runs are complete. Missing: \code{W128\_h16} seed 3 at $\times0.71$ (3 runs) and
+        $\times1$ ($L = 8$), never finished. \code{W512\_h16\_a0.5\_L16\_s1\_x1.41} was stopped, resumed and
+        finished (it is left out of the GPU comparisons).
+  \item \textbf{\texttt{scale}} (H1 at scale). $W = 512$, $d_\text{head} = 64$ (8 heads); $L \in \{8, 16, 32\}$;
+        $\alpha \in \{0.5, 1\}$; 3 seeds; 75 array tasks in the order seed 0 (tasks 0--24), seed 1 (25--49), seed 2
+        (50--74). All complete except task 72 ($\alpha = 1$, $L = 16$, seed 2, $\times2.83$, on a slow T4), which is
+        replaced by the identical \texttt{var} run: its $L = 8$ and $16$ runs are the same configurations as
+        \texttt{var} runs (same seed and LR).
+  \item \textbf{Depth 32}: 3 seeds $\times$ 5 LRs $\times$ 2 $\alpha$ = 30 runs, all complete.
+  \item \textbf{GPUs} (from the Slurm logs). \texttt{var} ran on RTX A6000 (clust12, 294 runs), Tesla P4 (474) and
+        Tesla T4 (23), not on clust12 only as the protocol planned. \texttt{scale} ran on the A6000 (30), a Quadro RTX
+        4000 (clust11, 15), P4s (28) and a T4 (2).
+\end{itemize}
+
+Figure~\ref{fig:main} shows the data used in Sections~\ref{sec:l32}--\ref{sec:noise}.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{figS6_scale_partial}
+  \caption{\textbf{Top:} final validation loss at $W = 512$, $d_\text{head} = 64$, against the LR multiplier. Grey and
+  blue: mean of the 8 \texttt{var} seeds at $L = 8$ and $16$ (band: $\pm$ one standard error). Orange: mean of the 3
+  \texttt{scale} seeds at $L = 32$ ($\pm$ one standard error); dots: single depth-32 runs. \textbf{Bottom left:} sd over seeds of the validation loss at a fixed configuration and LR, against the
+  training step (\texttt{var}; Table~\ref{tab:sdstep}). \textbf{Bottom right:} each \texttt{var} run's deviation
+  from its seed mean at step 250 against at the end.}
+  \label{fig:main}
+\end{figure}
+
+\section{Depth 32: three seeds}\label{sec:l32}
+
+\measured\ \new\ (depths 8 and 16: \texttt{var}, 8 seeds; depth 32: \texttt{scale}, 3 seeds; width 512, $d_\text{head}$ 64)
+
+\begin{table}[htbp]
+  \centering\footnotesize\setlength{\tabcolsep}{4pt}
+  \tab{tab_partial_depth32}
+  \caption{\textbf{Depth 32 against depth 16.} First row: mean final loss of the 3 depth-32 seeds (standard error).
+  Second row: depth-32 mean minus the 8-seed depth-16 mean (standard error of the difference).}
+  \label{tab:l32}
+\end{table}
+
+\begin{table}[htbp]
+  \centering\small
+  \tab{tab_partial_depth32_best}
+  \caption{\textbf{Where the optimum is, per depth.} Best grid point and loss of the seed-mean landscape; vertex of the
+  least-squares parabola in $\log_2$ LR (all inside the scanned interval, except depth 8 where the parabola opens
+  downward); loss at the top LR minus the best loss.}
+  \label{tab:best}
+\end{table}
+
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{The optimum moves up with depth, by a factor of about 2 from 16 to 32 at $\alpha = \frac12$.} Vertex
+        $\times1.12 \to \times2.36$ ($\alpha = \frac12$), $\times1.23 \to \times1.68$ ($\alpha = 1$). The seeds agree in
+        direction: their best grid points at depth 32 are $\times2.83$, $\times2$, $\times2$ ($\alpha = \frac12$) and
+        $\times1$, $\times1.41$, $\times1.41$ ($\alpha = 1$). At $\alpha = \frac12$ the depth-32 landscape is flat from
+        $\times1.41$ to $\times2.83$ ($3.555$, $3.587$, $3.549$), so the optimum is inside the grid but not sharply located.
+  \item \textbf{The top LR is no longer penalised.} The loss at $\times2.83$ minus the best is $0.17$ ($\alpha = \frac12$)
+        and $0.20$ ($\alpha = 1$) at depth 16, and $0.00$ and $0.02$ at depth 32.
+  \item \textbf{What depth buys depends on the LR.} Depth 32 minus depth 16 at $\alpha = \frac12$: $+0.060$ ($0.018$) at
+        $\times0.71$, $+0.036$ at $\times1$, $-0.011$ at $\times1.41$, $-0.18$ ($0.04$) at $\times2.83$; at $\alpha = 1$:
+        $-0.03$ to $-0.02$ up to $\times1.41$ and $-0.20$ at $\times2.83$. Comparing each depth at its own best grid
+        point, depth 32 gains $0.017$ ($\alpha = \frac12$) and $0.026$ ($\alpha = 1$) nats over depth 16, against $0.10$
+        and $0.14$ from depth 8 to 16.
+  \item \textbf{The cost of transferring from depth 8.} Using the depth-8 best grid point ($\times0.71$) at depth 32 costs
+        $0.138$ ($\alpha = \frac12$) and $0.079$ ($\alpha = 1$) nats (Stage S analysis, 3 seeds), against $0.061$ and
+        $0.078$ at depth 16.
+  \item \textbf{Two outliers explained.} The two highest losses at $\times2$ ($3.730$, $\alpha = \frac12$, seed 0; $3.740$,
+        $\alpha = 1$, seed 1) are the two latest plateau escapes of the 30 depth-32 runs (train loss below 6.0 at steps 220
+        and 190, against 110--170 for the others). They make the $\times2$ column the noisiest (standard error $0.07$).
+\end{itemize}
+
+\begin{table}[htbp]
+  \centering\small
+  \tab{tab_partial_depth32_triple}
+  \caption{\textbf{Depth convergence on the triple 8, 16, 32 at width 512}: seed-mean gaps pooled over the 5 LRs, their
+  ratio $R$ and the apparent rate $p = \log_2 R$; 95\% intervals resample the seeds of each depth (2,000 draws).}
+  \label{tab:triple}
+\end{table}
+
+\textbf{Depth convergence.} Pooled over the LRs, the gap shrinks from $0.12$--$0.15$ nats ($8 \to 16$) to $0.04$--$0.05$
+($16 \to 32$); the gaps shrink with depth ($P(R \le 1) \le 0.01$). The apparent rate is about $1.6$ with a very wide
+interval ($0.4$--$3.6$ at $\alpha = \frac12$). The pooled number hides a gap that changes sign with the LR: at low LRs
+depth 32 is no better than depth 16, at high LRs it is much better. This is the same LR drift seen from another side.
+
+\textbf{Reading.} Every run here has the same $5\times10^7$ tokens and the same 1,525 steps, so this is the effect of
+depth at a fixed horizon, the setting of the depth-$\mu$P limit, not a horizon effect. At width 512 and this horizon,
+the $\alpha = \frac12$ parametrization does not keep the optimal base LR fixed: from 16 to 32 it rises as $L^{\gamma}$ with $\gamma \approx 1$,
+and $\gamma \approx 0.5$ at $\alpha = 1$. The deepest models are also the most under-trained
+(0.5 tokens per parameter at depth 32), which plausibly favours higher LRs \model; the Jean-Zay protocol (E3, E4) asks
+the same question at 20 tokens per parameter.
+
+\section{The depth-8 reference at width 512}\label{sec:l8}
+
+\measured\ \new\ (from \code{results/seed\_transfer/var/analysis.json}, 7--8 seeds per cell)
+
+\begin{table}[htbp]
+  \centering\footnotesize
+  \tab{tab_partial_vertices}
+  \caption{\textbf{Seed-mean optimum per shape} (\texttt{var}). For each depth: the best grid point of the seed-mean
+  landscape and the vertex of the least-squares parabola through it ($^\dagger$: outside the scanned interval
+  $\times0.71$--$\times2.83$; ``none'': the parabola opens downward). At $L = 8$ the two $\alpha$ are the same runs.
+  Regret: loss at $L = 16$ at the $L = 8$ best grid point, minus the best $L = 16$ grid point (95\% seed bootstrap).}
+  \label{tab:vertices}
+\end{table}
+
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{Width 512, depth 8.} For both head dimensions the seed-mean loss is lowest at $\times0.71$ and rises
+        with LR; at $d_\text{head} = 64$: $3.668$, $3.685$, $3.784$, $3.806$, $3.830$. The first two differ by less
+        than one standard error, so the optimum is at $\times1$ or below, and the grid does not bracket it.
+  \item \textbf{Width 512, depth 16.} The optimum is inside the grid: vertex $\times1.12$ ($\alpha = 0.5$) and
+        $\times1.23$ ($\alpha = 1$) at $d_\text{head} = 64$; $\times0.85$ and $\times1.00$ at $d_\text{head} = 16$.
+  \item \textbf{Consequence for \texttt{scale}.} The shift from $L = 8$ cannot be measured on this grid at $W = 512$:
+        it is at least $+0.16$ ($\alpha = 0.5$) and $+0.30$ ($\alpha = 1$) in $\log_2$ LR if the $L = 8$ optimum is at
+        $\times1$, and more if it is lower. Transferring the $L = 8$ best grid point to $L = 16$ costs $0.061$
+        $[0.011, 0.085]$ and $0.078$ $[0.008, 0.102]$ nats, the largest regrets of the six shapes; at $L = 32$, $0.138$
+        and $0.079$ (Section~\ref{sec:l32}).
+  \item \textbf{Across widths} (depth 8). The best grid point is $\times1$--$\times1.4$ at $W = 128$, $\times1$ at
+        $W = 256$ and $\times0.71$ at $W = 512$. The one-seed width pilot had placed the $W = 512$ optimum at the centre
+        ($4\times10^{-3}$). \texttt{var} was not designed to test width transfer, so this is only noted here.
+\end{itemize}
+
+\section{Landscapes and seed spread across width and depth}\label{sec:grid}
+
+\measured\ \new\ (\texttt{var}: 7--8 seeds per point; depth 32: \texttt{scale}, 3 seeds)
+
+Figure~\ref{fig:grid} shows every landscape of \texttt{var} with its seed spread, and the depth-32 runs where they
+exist. Figure~\ref{fig:sd} and Table~\ref{tab:sdwd} show the spread itself.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{figS8_landscapes_width_depth}
+  \caption{\textbf{Loss against LR for every width (columns) and head dimension $\times$ $\alpha$ (rows).} Depth
+  from light to dark blue: $L = 8$ (the same runs for both $\alpha$), $16$ and $32$. Line: mean over seeds; band:
+  $\pm$ one sd over seeds (not the standard error); dots: single runs; $\star$: best grid point of the mean. $L = 32$
+  exists only at $W = 512$, $d_\text{head} = 64$ (3 seeds). The number of heads is $W / d_\text{head}$. The $y$ axis is
+  shared within each column.}
+  \label{fig:grid}
+\end{figure}
+
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{Depth lowers the loss everywhere.} The $L = 16$ mean is below the $L = 8$ mean at all 60 points
+        (12 cells $\times$ 5 LRs), by $0.02$--$0.25$ nats.
+  \item \textbf{The optimum moves up with depth at every width.} The best grid point moves up from $L = 8$ to $16$ in
+        9 of 12 cells and stays put in 3 (Table~\ref{tab:vertices}); none moves down.
+  \item \textbf{The band widens with LR.} The seed sd is $0.019$--$0.035$ nats at $\times0.71$ and $\times1$, and
+        $0.044$--$0.101$ at $\times1.41$--$\times2.83$ (Table~\ref{tab:sdwd}). Below the optimum the seed-mean landscape
+        is well determined; above it, single runs scatter by as much as the LR effect.
+  \item \textbf{Exception: width 512 at depth 8.} The sd is about $0.07$ at every LR, for both head dimensions. That
+        is the noisiest landscape, and it is also the reference whose optimum the grid does not bracket
+        (Section~\ref{sec:l8}).
+  \item \textbf{No consistent trend with width or with depth} beyond that cell. The ``all'' column ranges over
+        $0.038$--$0.081$ with no order in $W$; $L = 8$ and $L = 16$ are within each other's sampling range.
+\end{itemize}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{figS9_seed_sd_width_depth}
+  \caption{\textbf{sd over seeds of the final loss at each LR}, by width (colour) and depth (solid: $L = 8$, dashed:
+  $L = 16$, pooling the two $\alpha$ as the root-mean of their variances). One point is the sd of 8 runs ($L = 8$) or of
+  two sets of 8 ($L = 16$): its 95\% interval is $\times0.66$--$\times2.05$ ($L = 8$) or $\times0.73$--$\times1.58$
+  ($L = 16$) of the value shown, so single points are rough; the low/high pattern is not.}
+  \label{fig:sd}
+\end{figure}
+
+\begin{table}[htbp]
+  \centering\small
+  \tab{tab_partial_sd_width_depth}
+  \caption{\textbf{Seed sd (nats) by head dimension, depth and width}: root-mean of the per-LR variances over seeds
+  (and over the two $\alpha$ at $L = 16$), over all five LRs, the two lowest ($\times0.71$, $\times1$) and the three
+  highest ($\times1.41$--$\times2.83$). 95\% interval factors: ``low'' $\times0.73$--$\times1.58$ ($L = 8$) and
+  $\times0.79$--$\times1.35$ ($L = 16$); ``high'' $\times0.77$--$\times1.43$ and $\times0.82$--$\times1.27$.}
+  \label{tab:sdwd}
+\end{table}
+
+\section{Run-to-run noise}\label{sec:noise}
+
+\subsection{The same GPU type often replays the same run}
+
+\measured\ \new
+
+\begin{table}[htbp]
+  \centering\small
+  \tab{tab_partial_duplicates}
+  \caption{\textbf{Duplicate pairs}: two runs with the same configuration, seed and LR. Sources: the \texttt{var}
+  duplicates ($\times1$, 4 seeds per shape) and the \texttt{scale} runs that repeat a \texttt{var} run. Difference:
+  final validation loss of one run minus the other.}
+  \label{tab:dup}
+\end{table}
+
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{P4 is deterministic.} All 49 P4/P4 pairs have the same final loss to the last digit.
+  \item \textbf{The A6000 is not.} Its 8 A6000/A6000 pairs differ by rms $0.019$ nats. Why is not established; a
+        nondeterministic attention or reduction kernel on that GPU is one candidate (untested).
+  \item \textbf{Different GPU types diverge early.} In all 28 \texttt{scale}/\texttt{var} pairs on different GPU
+        types the two train losses first differ by more than $10^{-3}$ between steps 40 and 110, inside the warmup (152
+        steps). How far apart they end varies: 18 of 28 within $0.04$ nats; the three largest gaps ($0.19$--$0.21$) are all
+        at $\times2$ or $\times2.83$ (Figure~\ref{fig:pairs}).
+\end{itemize}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{figS7_cross_gpu_pairs}
+  \caption{\textbf{Left:} train loss of the two copies of \code{W512\_h64\_a0.5\_L16\_s0\_x2}, on a P4
+  (\texttt{var}) and on the A6000 (\texttt{scale}). They agree until step 50; at step 60 the A6000 copy jumps
+  to $7.29$ (gradient norm $3.0$) and leaves the plateau about 50 steps later. \textbf{Right:} absolute gap in
+  validation loss between the two copies of every cross-GPU pair, against the step. Dashed: what two independent seeds
+  give at this shape ($\sqrt2\,\srun$ at each step).}
+  \label{fig:pairs}
+\end{figure}
+
+\textbf{What this means for the noise floor.} A same-GPU duplicate on a P4 measures zero noise because it is the same
+computation, and a cross-GPU pair re-draws part of the early event, sometimes all of it (rms gap $0.067$ for the 40
+A6000/P4 pairs, against about $0.095$ for two independent seeds). Neither is the run-to-run noise that matters for a landscape: changing the LR, the depth or
+$\alpha$ is a much larger perturbation than a GPU change (next subsections).
+
+\subsection{The spread is set during warmup}
+
+\measured\ \confirms\ (Stage A: $r = 0.74$ at step 250, one shape; here six shapes)
+
+\begin{table}[htbp]
+  \centering\small
+  \tab{tab_partial_sd_by_step}
+  \caption{\textbf{Per-run sd of the validation loss} at a fixed $(W, d_\text{head}, L, \alpha, \text{LR})$, pooled
+  over the landscape points of each shape, at each evaluation step (\texttt{var}, original runs, 716 runs at points
+  where every seed finished). Residuals are taken around the seed mean and rescaled by $n/(n-1)$.}
+  \label{tab:sdstep}
+\end{table}
+
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{Size.} sd $0.061$ nats at the end, pooled over shapes ($0.048$--$0.074$ by shape; $0.067$ at
+        $W = 512$, $d_\text{head} = 64$). For comparison, neighbouring grid points near an optimum differ by
+        $0.02$--$0.05$ nats in the seed-mean landscapes.
+  \item \textbf{Decided early.} A run's deviation from its seed mean at step 250 predicts its final deviation with
+        $r = 0.85$ ($n = 716$; Figure~\ref{fig:main}, bottom right). The step at which its train loss first falls
+        below 6.0 (the end of the initial plateau near 7.0) predicts it with $r = 0.75$.
+  \item \textbf{Shrinks with training, slowly at the end.} sd $0.176$ at step 250, $0.076$ at step 750, $0.061$ at
+        step 1,525 (Table~\ref{tab:sdstep}).
+  \item \textbf{Spikes are rare.} 9 of 716 runs have a train-loss jump larger than $0.15$ in the first 200 steps; they
+        end $0.083$ nats above their seed mean on average (the others: $-0.001$). Most of the spread is the timing of
+        the plateau escape, not failed runs.
+\end{itemize}
+
+\subsection{It is a new draw for every run}
+
+\measured\ \confirms\ (Stage A: correlation between adjacent LRs $-0.06$, one shape)
+
+The deviation of a run from its seed mean, compared with the same seed's deviation in a neighbouring configuration
+(\texttt{var}, all shapes):
+
+\begin{center}\small
+\begin{tabular}{lrr}
+\toprule
+same seed, same everything else except & correlation & pairs \\
+\midrule
+the LR (next grid point, $\times\sqrt2$) & $0.05$ & 572 \\
+the depth ($L = 8$ vs $16$, same LR) & $0.01$ & 476 \\
+$\alpha$ ($0.5$ vs $1$ at $L = 16$, same LR) & $-0.03$ & 239 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+With the same seed, the depth-16 model starts from the depth-8 model's embedding and first 8 blocks (13 November
+report), and the two $\alpha$ share their draws; the correlation is still zero. A seed main effect (one offset for
+all of a seed's runs) is small: its sd is inside the range expected without one in 5 of 6 shapes, and just above it
+at $W = 512$, $d_\text{head} = 64$ (Table~\ref{tab:seedmain}). An offset of this kind does not move a seed's optimum.
+
+\begin{table}[htbp]
+  \centering\small
+  \tab{tab_partial_seed_main}
+  \caption{\textbf{Seed main effect.} sd over the 8 seeds of each seed's mean deviation (over its 14--15 runs), and the
+  value expected if deviations did not depend on the seed (per-run sd$/\sqrt{\text{runs}}$), with the 95\% range of
+  their ratio in that case ($\sqrt{\chi^2_7/7}$).}
+  \label{tab:seedmain}
+\end{table}
+
+\section{Consequence for the per-seed analysis (H10)}\label{sec:h10}
+
+\measured\ \model\ \new
+
+For each seed, $e_s$ is the shift of its own fitted optimum from $L = 8$ to $L = 16$ (protocol H10). The Stage S
+analysis compares the spread of $e_s$ over seeds with what run-to-run noise would produce, by refitting each seed's two
+landscapes with independent noise of sd $\sigma$ added to every point \model. Table~\ref{tab:noise} does this with two
+values of $\sigma$:
+\begin{itemize}[leftmargin=12pt]
+  \item $\sdup$: the duplicate-pair sd the Stage S analysis uses (same-GPU and cross-GPU pairs together);
+  \item $\srun$: the per-run sd over seeds at a fixed configuration and LR (Table~\ref{tab:sdstep}, last column). It
+        includes the small seed main effect; removing it would lower $\srun$ by at most 5\% at $W = 512$,
+        $d_\text{head} = 64$.
+\end{itemize}
+
+\begin{table}[htbp]
+  \centering\small
+  \tab{tab_partial_noise_e}
+  \caption{\textbf{Spread of the per-seed optimum shift $e_s$} ($\log_2$ LR, $L = 8 \to 16$) against the spread that
+  independent per-run noise would give. ``noise sd'': sd of $e_s$ from refitting with $N(0, \sigma^2)$ noise on every
+  point (2,000 draws per seed, root-mean of the per-seed variances).}
+  \label{tab:noise}
+\end{table}
+
+\begin{itemize}[leftmargin=12pt]
+  \item With $\sdup$, noise explains a small part of the spread ($0.05$--$0.23$ against $0.33$--$0.73$), which is
+        what the Stage S analysis reports.
+  \item With $\srun$, noise alone gives the observed spread in every cell: the ratio of observed to noise sd is
+        $0.53$--$1.20$, around 1.
+  \item \textbf{Reading.} At $5\times10^7$ tokens a seed's own optimal LR is not a property of the seed in any of the
+        six shapes, as Stage A found at one shape. The H10 regressions of $\log \operatorname{Var}_s(e)$ on width and
+        head dimension in \code{var/analysis.json} are regressions of noise; the noise-corrected variances there use
+        $\sdup$ and overstate the seed part.
+\end{itemize}
+
+\begin{warnbox}{Correction}
+The 13 November Stage S setup report and \code{cluster/seed\_transfer\_stage\_s.py} use the duplicate runs as the
+noise floor. That floor is too low: P4 duplicates are the same computation, and cross-GPU duplicates re-draw only
+part of the early event. The relevant floor is the spread over seeds at a fixed configuration and LR.
+\end{warnbox}
+
+\section{Update, 16 November: width 256 at six depths, and the weights}\label{sec:update}
+
+\measured\ Sources: the extra Stage A depths 6, 12, 24 and LRs $\times0.25$--$\times5.66$ (width 256, $d_\text{head}$
+64, same tokens and seeds), and \code{cluster/theory\_checks.py} on 69 of the 75 \texttt{scale} checkpoints. Details in
+\url{report_2026-11-15_theory_checks.pdf}; consequences for Jean-Zay in \url{docs/jean_zay_protocol.pdf} (updated the
+same day).
+
+\begin{center}\small
+\begin{tabular}{lcccc}
+\toprule
+& \multicolumn{2}{c}{width 512 (this report)} & \multicolumn{2}{c}{width 256 (Stage A shape)} \\
+& $\alpha = \frac12$ & $\alpha = 1$ & $\alpha = \frac12$ & $\alpha = 1$ \\
+\midrule
+drift, oct.\ per doubling & $\approx 1$ ($16 \to 32$) & $\approx 0.5$ ($16 \to 32$) & $0.45$ ($4 \to 16$) & $0.65$ ($4 \to 16$) \\
+vertex at the deepest depth & $\times2.36$ ($L = 32$) & $\times1.68$ ($L = 32$) & $\ge\times2$, edge ($L = 24$) & $\times1.37$ ($L = 24$) \\
+gain of the last depth step & $0.017$ ($16 \to 32$) & $0.026$ & $\ge 0.01$ ($16 \to 24$) & $0.03$ \\
+seeds at the deepest depth & 3 & 3 & 8 & 8 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{itemize}[leftmargin=12pt]
+  \item \confirms\ \textbf{The optimum moves up with depth at width 256 too}, at every step from depth 4 to 16 and for
+        each $\alpha$ (18 November, 8 seeds, ten LRs; 95\% intervals $[0.28, 0.65]$ at $\alpha = \frac12$ and $[0.58,
+        0.72]$ at $\alpha = 1$ exclude zero drift). Over depths 4--16, $\alpha = 1$
+        drifts more than $\alpha = \frac12$ (intervals touch). From 16 to 24 the order may flip: $\alpha = 1$ barely
+        moves ($\times1.26 \to \times1.37$), while at $\alpha = \frac12$ the depth-24 optimum sits at the grid edge
+        $\times2$ ($\times1.24$ at depth 16), as at width 512 from 16 to 32. So the ordering may depend on depth rather
+        than width; the depth-24 extra LRs (\texttt{stage\_a\_lr24}, not run) would settle it.
+  \item \confirms\ \textbf{The gain from depth collapses beyond 16 at both widths} when each depth is taken at its own
+        best LR ($0.01$--$0.03$ nats for the last step, against $0.09$--$0.14$ from 8 to 16). At width 256 the fixed-LR
+        gaps of the chain $(6, 12, 24)$ do not shrink ($p = -0.19$--$0.16$, 8 seeds); the width-512 triple $(8, 16, 32)$ gave $p
+        \approx 1.6$ with an interval of $0.4$--$3.6$, because its pooled gap includes the large gain at the top LR.
+        Both readings are confounded by the LR drift.
+  \item \confirms\ \textbf{The spread grows with the LR, and nothing diverges.} Width 256, 1,160 runs, no NaN; median
+        sd over seeds: $0.013$ at $\times0.25$, $0.023$ at $\times0.5$, $0.041$ at $\times1$, $0.06$--$0.065$ from
+        $\times2$ to $\times5.66$, largest ($0.079$) one grid step above each cell's optimum. The gap between two seeds
+        is already there at step 250, as in Section~\ref{sec:noise}. There is no seed main effect across the ten LRs of a
+        cell (1 of 16 cells at $p < 0.05$), matching the near-zero same-seed correlations above: each run is a new draw.
+  \item \new\ \textbf{Weights of the \texttt{scale} runs} (width 512, $d_\text{head}$ 64, depths 8/16/32, 3 seeds; slopes
+        in $\log L$ with 95\% seed-bootstrap intervals). Hidden-weight relative displacement at $\alpha = \frac12$:
+        $-0.53$ $[-0.54, -0.52]$ at $\times0.71$, $-0.47$ at $\times1$, $-0.31$ at $\times2.83$ (predicted
+        $-\frac12$); at $\alpha = 1$: $-0.07$ to $0.00$ (predicted 0). Output-feature change: $-0.6$ to $-1.0$ at
+        $\alpha = \frac12$, $-0.06$ to $+0.02$ at $\alpha = 1$. At every depth the weights moved 1.7--3.2 times their
+        initial RMS and the per-block linearization error is $1.00$--$1.01$: no network is near its linearization.
+  \item \model\ \textbf{A possible link}: at $\alpha = \frac12$ a fixed LR changes the output features less as depth
+        grows ($L^{-0.9}$), so a higher LR may be needed to reach the same feature change, which would make the optimum
+        move up with depth. At width 512 this fits ($\alpha = \frac12$ drifts more, $\alpha = 1$ has flat features); at
+        width 256 it fits from depth 16 to 24 but not over 4--16 ($\alpha = 1$ drifts more). A hypothesis to test with
+        snapshots, not a result.
+\end{itemize}
+
+\section{Update, 18 November: every run pooled, width, and the CompleteP comparison}\label{sec:update18}
+
+\measured\ All runs of a configuration are pooled: \texttt{var} (8 seeds), \texttt{scale} (3 seeds), and at width 256 /
+$d_\text{head}$ 64, which is the Stage A shape, also Stage A, its extra depths and its extra LRs (depths 4--24, up to 12
+LR points). A run that appears in two stages (same configuration and seed) is counted once, from the first stage
+(Stage A, then \texttt{var}, then \texttt{scale}): of the 72 Stage A / \texttt{var} duplicates, 35 are identical to the
+last digit and 37 ran on another GPU type and differ (rms 0.030, up to 0.16 nats), so they are numerical replicates,
+not new seeds. Optimum: vertex of the seed-mean landscape (parabola in $\log_2$ LR through the points within a factor 2 of the best one), 95\% interval
+from resampling seeds. Escape threshold $\eta_c$: LR above which the median step to training loss 5 exceeds 300 (fast
+runs: 230--280 steps). \code{cluster/scale\_details.py}.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{figS10_optimum_threshold_width}
+  \caption{\textbf{Optimal LR (solid, 95\% bars) and escape threshold $\eta_c$ (dashed) against depth, for each width and
+  head dimension}; $\blacktriangledown$/$\blacktriangle$: optimum at the lower/upper grid edge. Depth 8 is one set of
+  runs for both $\alpha$. Missing $\eta_c$: above the grid (no slow escape up to $\times2.83$).}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.85\linewidth]{figS11_optimum_threshold_vs_width}
+  \caption{\textbf{The same against width}, at depths 8 and 16 (dashed: $d_\text{head}$ 16, solid: 64).}
+\end{figure}
+
+\begin{center}\small
+\tab{tab_details_drift}
+\end{center}
+{\small Drift between consecutive depth doublings; ``edge'': one of the two optima is at a grid edge (width 512, depth
+8; width 256, depth 24 at $\alpha = \frac12$). Intervals from fewer than half the resamples are not shown.}
+
+\begin{itemize}[leftmargin=12pt]
+  \item \new\ \textbf{The escape threshold is the mechanism at every width.} Over the 29 shape, depth and $\alpha$
+        cells where both exist, $\log\eta_c$ and $\log$(optimum) correlate at $0.96$, and $\eta_c$ is 1.2--2.0 times the
+        optimum (median 1.53). Wherever the optimum moves, the threshold moves with it.
+  \item \new\ \textbf{The low optimum at width 512, depth 8 is a low threshold}: at depth 8, $\eta_c$ falls with width,
+        about $\times1.65$ (128), $\times1.38$ (256), $\times1.25$ (512); at depth 16 it does not fall consistently
+        ($\times1.5$--$2.8$ at every width). The depth $\times$ width interaction of the optimum is that of the threshold.
+  \item \new\ \textbf{The depth drift does not shrink with width}: $\eta^* \propto L^{\gamma}$ with $\gamma = 0.29$--$0.56$ from depth 8 to 16
+        at widths 128 and 256 (every interval excludes 0); at width 512 the depth-8 optimum is at the grid
+        edge, so the drift is only bounded below, and from depth 16 to 32 it is $0.44$ at $\alpha = 1$ (3 seeds).
+  \item \new\ \textbf{With the pooled Stage A runs the width-256 curve has six depths}: the drift is largest between 4 and
+        8 ($0.6$--$0.9$) and smaller beyond ($0.2$--$0.5$), at every $\alpha$; at $\alpha = 1$ it falls to $0.31$ from 12
+        to 24.
+  \item \new\ \textbf{The initial residual stream does not depend on width}: the final stream is $12.2$--$13.6$ times the
+        embedding at $\alpha = \frac12$ and $9.0$ ($L = 16$) to $6.4$ ($L = 32$) at $\alpha = 1$, identical at widths
+        128, 256, 512 and both head dimensions (Table~\ref{tab:init}); the width rules hold at initialization.
+  \item \new\ \textbf{More heads, slightly lower optimum}: at fixed width and depth 16, 4 times more heads lowers the
+        optimum by a factor 1.07--1.32, less than the factor 2 of the draft's $(LM)^{-1/2}$ rule.
+  \item \textbf{The comparison with the papers} is in \url{report_2026-11-18_lr_transfer_vs_completep.pdf}: our rules are
+        CompleteP's Table 1; CompleteP (width 256, depths 2--128) and Complete$^{(d)}$P see no drift at $\alpha = 1$. The
+        code audit (\url{report_2026-11-18_code_audit.pdf}) found no bug; CompleteP's coordinate check passes on our code,
+        but with our base depth 8 the large-depth regime starts later than with their base depth 2.
+  \item Five ablation stages at depths 4 and 16 are submitted on Ceremade (base depth 2, batch $\times4$, attention
+        $1/N$, no weight decay, Complete$^{(d)}$P with QK-norm and z-loss; 392 runs, about 360 GPU-hours).
+\end{itemize}
+
+\section{Next steps}\label{sec:next}
+
+\proposal
+
+\begin{enumerate}[leftmargin=14pt]
+  \item \textbf{Extend the LR grid where it does not bracket the optimum} (done at width 256 for depths 4--16, $\times0.25$--$\times5.66$, finished 18 November; depth 24
+        (\texttt{stage\_a\_lr24}) and width 512 not done): $\times0.5$ and $\times0.35$ at $L = 8$
+        (6 runs); at $L = 32$ the optimum is now inside the grid, so $\times4$ only if a flatter top needs confirming
+        (12 runs for both $\alpha$). 495 PFLOP for both, about 70 P4-hours (13 A6000-hours); worth it only for a
+        result at $5\times10^7$ tokens, which the Jean-Zay protocol replaces by compute-optimal horizons.
+  \item \textbf{Fix the noise floor in the analysis}: use $\srun$ (or a resampling of whole runs) instead of the
+        duplicate pairs, and stop counting same-GPU duplicates as noise measurements.
+  \item \textbf{Horizon test} (13 November proposal; now E3 and E4 of \code{docs/jean\_zay\_protocol.pdf}, whose E2 now scans three LRs per
+        depth because of the drift above). The spread falls from $0.18$ to $0.06$ nats over training but
+        is still larger than the loss differences between neighbouring LRs near an optimum. Longer training is the
+        lever that reduces it per run; more seeds reduce it only as $1/\sqrt{n}$ (8 seeds: standard error $0.024$
+        nats). A longer warmup or gradient clipping may shorten the plateau and its variable escape; untested.
+\end{enumerate}
+
+\section{Reproducing}
+
+From the repository root; outputs go to \url{results/seed_transfer/var/} and \url{results/seed_transfer/scale/}.
+{\small
+\begin{verbatim}
+bash cluster/fetch_seed_transfer.sh
+.venv/bin/python cluster/seed_transfer_analysis.py --stage var --plot
+.venv/bin/python cluster/seed_transfer_analysis.py --stage scale --plot
+.venv/bin/python cluster/seed_transfer_scale_partial.py
+.venv/bin/python cluster/scale_details.py      # pooled runs: Section 8, Appendix A
+\end{verbatim}}
+
+\appendix
+\section{Per-shape details}\label{app:details}
+
+\begin{center}\footnotesize
+\tab{tab_details_cells}
+\end{center}
+{\small Every shape and depth, pooled runs. Vertex [95\%]; $\eta_c$; best seed-mean loss; across-seed sd at the best LR.}
+
+\begin{table}[H]
+\centering\small
+\tab{tab_details_init}
+\caption{Residual stream at initialization (theory-check JSONs, runs at $\times1$), relative to the embedding.}
+\label{tab:init}
+\end{table}
+
+\end{document}

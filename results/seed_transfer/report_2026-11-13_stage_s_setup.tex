@@ -133,7 +133,7 @@ quantities. Figure~\ref{fig:es} illustrates them.
 \end{axis}
 \end{tikzpicture}
 \caption{Schematic (not data) of one seed's two landscapes on the five-point grid. $e_s$: shift of the seed's
-own optimum from the proxy depth to the target depth, in octaves of $\eta$. $r_s$: loss lost on the target by
+own optimum from the proxy depth to the target depth, as $\log_2$ of the ratio of the two optimal $\eta$. $r_s$: loss lost on the target by
 using the proxy's optimum. $\eta_c$ is the centre of the grid.}
 \label{fig:es}
 \end{figure}
@@ -248,8 +248,8 @@ Optimizer & AdamW, $\beta = (0.9, 0.95)$, base $\varepsilon = 10^{-8}$, base wei
 clipping (a global clipping threshold is not depth-scaled and would confound the depth transfer). \\
 Schedule & Linear warmup over the first 10\% of tokens ($\approx 152$ steps), then linear decay to $0.1\eta$ at the
 last step. \\
-Learning-rate grid & $\eta = \eta_c \times \{2^{-1/2}, 1, 2^{1/2}, 2, 2^{3/2}\}$ (0.71 to 2.83, half-octave
-steps). The grid extends above the centre because the Stage A optimum moved up with depth. \\
+Learning-rate grid & $\eta = \eta_c \times \{2^{-1/2}, 1, 2^{1/2}, 2, 2^{3/2}\}$ (0.71 to 2.83, consecutive
+points a factor $\sqrt2$ apart). The grid extends above the centre because the Stage A optimum moved up with depth. \\
 Grid centre $\eta_c$ & $4\times10^{-3}$ at every width, as recommended by the 9 November report (same optimum at
 $W = 256$ and $W = 512$ in the pilots), so $\eta$ ranges from $2.8\times10^{-3}$ to $1.13\times10^{-2}$.
 \emph{To confirm against the manifest on the cluster} (Appendix~\ref{app:checks}). \\
@@ -385,7 +385,7 @@ the GPU type. Task 190 may have resumed on another GPU from a checkpoint; it is 
         move with the horizon (protocol H9).
   \item \textbf{One transfer ratio in \texttt{var}.} Only depth $8 \to 16$; \texttt{scale} adds $8 \to 32$ at
         a single shape.
-  \item \textbf{Coarse grid.} Five half-octave points; a seed's vertex is an interpolation, and an optimum at the
+  \item \textbf{Coarse grid.} Five points a factor $\sqrt2$ apart; a seed's vertex is an interpolation, and an optimum at the
         edge of the grid gives an extrapolated or undefined vertex.
   \item \textbf{Grid centre.} Taken from single-seed pilots at depth 8 (width 256 with 4 heads of 64, and width 512
         with 16 heads of 32), not from each cell of the factorial.

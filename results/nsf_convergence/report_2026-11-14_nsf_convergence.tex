@@ -1,0 +1,507 @@
+% Convergence of finite-depth transformers to their infinite-depth (Neural Stochastic Flow) limit during training:
+% what the existing runs say, the hyperparameter rules of Complete^(d)P (Apple, arXiv:2512.22382), and a proposed
+% experiment up to 20 tokens per parameter. Measured numbers come from cluster/nsf_convergence_partial.py
+% (partial.json, tab_*.tex, figN1-2 in this directory); compute estimates from depthlab.compute.
+% Build from this directory:
+%   latexmk -pdf -interaction=nonstopmode -halt-on-error report_2026-11-14_nsf_convergence.tex && latexmk -c
+
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[english]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[a4paper,margin=2.05cm,headheight=15pt,footskip=28pt]{geometry}
+\usepackage[dvipsnames,table]{xcolor}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage[most]{tcolorbox}
+\usepackage{fancyhdr}
+\usepackage{lastpage}
+\usepackage{titlesec}
+\usepackage{parskip}
+\usepackage{caption}
+\usepackage{float}
+\usepackage{graphicx}
+\usepackage{xurl}
+\usepackage{hyperref}
+
+\definecolor{DepthNavy}{HTML}{17324D}
+\definecolor{DepthBlue}{HTML}{276A9C}
+\definecolor{DepthCyan}{HTML}{DDEFF7}
+\definecolor{DepthGreen}{HTML}{317A5B}
+\definecolor{DepthGreenLight}{HTML}{E8F5EE}
+\definecolor{DepthOrange}{HTML}{A95920}
+\definecolor{DepthOrangeLight}{HTML}{FFF0E4}
+\definecolor{DepthRed}{HTML}{A33A3A}
+\definecolor{DepthRedLight}{HTML}{FBEAEA}
+\definecolor{DepthGray}{HTML}{52514E}
+\definecolor{DepthGrayLight}{HTML}{EFEEEB}
+\definecolor{DepthPurple}{HTML}{5B4A9E}
+\definecolor{DepthPurpleLight}{HTML}{EEEBF8}
+
+\hypersetup{colorlinks=true, linkcolor=DepthBlue, urlcolor=DepthBlue, citecolor=DepthBlue}
+\titleformat{\section}{\large\bfseries\color{DepthNavy}}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\normalsize\bfseries\color{DepthNavy}}{\thesubsection}{0.6em}{}
+\captionsetup{font=small, labelfont={bf,color=DepthNavy}}
+\setlist{itemsep=2pt, topsep=3pt}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\small\color{DepthGray}Convergence to the Neural Stochastic Flow during training}
+\rhead{\small\color{DepthGray}14 November 2026}
+\cfoot{\small\color{DepthGray}\thepage\ / \pageref*{LastPage}}
+\renewcommand{\headrulewidth}{0.3pt}
+
+\newcommand{\tab}[1]{\input{#1}}
+\newcommand{\lab}[3]{{\setlength{\fboxsep}{1.5pt}\colorbox{#2}{\textcolor{#1}{\footnotesize\textbf{#3}}}}}
+\newcommand{\measured}{\lab{DepthGreen}{DepthGreenLight}{MEASURED}}
+\newcommand{\checked}{\lab{DepthBlue}{DepthCyan}{CHECKED IN CODE}}
+\newcommand{\paper}{\lab{DepthPurple}{DepthPurpleLight}{FROM THE PAPER}}
+\newcommand{\model}{\lab{DepthOrange}{DepthOrangeLight}{MODEL}}
+\newcommand{\proposal}{\lab{DepthGray}{DepthGrayLight}{PROPOSAL --- NOT RUN}}
+
+\newtcolorbox{infobox}[1]{colback=DepthCyan, colframe=DepthBlue, boxrule=0.5pt, arc=2pt, left=6pt, right=6pt,
+  title={\bfseries #1}, coltitle=white, colbacktitle=DepthBlue}
+\newtcolorbox{warnbox}[1]{colback=DepthOrangeLight, colframe=DepthOrange, boxrule=0.5pt, arc=2pt, left=6pt,
+  right=6pt, title={\bfseries #1}, coltitle=white, colbacktitle=DepthOrange}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\Einf}{E_\infty}
+
+\begin{document}
+
+\begin{center}
+  {\LARGE\bfseries\color{DepthNavy} Convergence to the Neural Stochastic Flow during training}\\[4pt]
+  {\large Does depth-$\mu$P hold only in a first phase? Partial results and a proposed experiment}\\[4pt]
+  {\small\color{DepthGray} 14 November 2026 \quad$\cdot$\quad no new training: Stage A, \texttt{var} and the
+  initialization Monte-Carlo re-analysed \quad$\cdot$\quad \code{cluster/nsf\_convergence\_partial.py}}
+\end{center}
+
+\begin{infobox}{How to read this report}
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\measured & computed from runs that already exist. \\
+\checked & a property of our training code, read in \code{depthlab}. \\
+\paper & stated in a paper (here the draft or Complete$^{(d)}$P); quoted, not re-derived. \\
+\model & an assumption or heuristic used to interpret or to plan; not a result. \\
+\proposal & a plan for future runs or code; nothing has been run. \\
+\end{tabularx}
+\end{infobox}
+
+\begin{infobox}{Summary}
+\begin{enumerate}[leftmargin=14pt]
+  \item \measured\ \textbf{Up to $5\times10^7$ tokens, depth convergence holds and its rate is stable; its constant
+        grows.} In Stage A (width 256, 4 heads, depths 4/8/16, 8 seeds), the depth gaps shrink with depth at every
+        evaluation from step 750 on, with apparent rate $p = 0.88$ $[0.34, 1.51]$ at $\alpha = \frac12$ and $0.56$
+        $[0.25, 0.89]$ at $\alpha = 1$ at the end, between $1/\sqrt L$ and $1/L$. Meanwhile the gap
+        $E_8 - E_{16}$ grows from $0.005$ (step 250) to $0.078$ nats at $\alpha = \frac12$.
+  \item \measured\ \textbf{Three phases.} Steps 1--60: the loss does not depend on depth. Steps 60--250 (the escape
+        from the initial plateau): the depths are not ordered at $\alpha \le 0.75$. From step 250: ordered gaps
+        and a stable rate. The same growth of the gap appears in all six \texttt{var} shapes at $\alpha = \frac12$;
+        at $\alpha = 1$ the gap is set by step 250 and then stays near $0.10$--$0.15$.
+  \item \textbf{What the partial data cannot answer.} They stop at $5\times10^7$ tokens, 17--47\% of the
+        20-tokens-per-parameter horizon of these models, and they have one depth triple (4, 8, 16), so one rate.
+  \item \model\ \textbf{A testable form of ``depth-$\mu$P only in a first phase''.} The draft's theorem holds at a
+        fixed number of steps $K$ with a constant $C(K)$. Under the depth-$\mu$P AdamW scaling each unit moves by
+        about $(LM)^{-1/2}$ per step, so the expansion around initialization should fail once the accumulated
+        displacement reaches order one, later for larger $L$ and $M$. Signature: the rate fails first on small
+        depths, and relative weight displacement reaches order one at the same time.
+  \item \paper\ \textbf{Complete$^{(d)}$P (Apple):} at a fixed batch the optimal LR falls roughly as
+        $1/\sqrt\kappa$ when the number of iterations grows by $\kappa$; growing the batch with the tokens at fixed
+        iterations (their ``iso-horizon'' rule) transfers the LR almost perfectly.
+  \item \proposal\ \textbf{Experiment N.} Width 256, 4 heads, $\alpha = \frac12$; depths 4--64, each trained to 20
+        tokens per parameter of its own model ($0.11$ to $1.07\times10^9$ tokens); one base LR for every depth,
+        picked by a short check; warmup, constant LR, then a decay over the last 20\% of each run. Depths are
+        compared at the same step while their LRs agree, and at the same fraction of their own training; a
+        \emph{sub-network} test regroups the trained depth-64 network into depth 32, 16, 8, 4 networks up to the end
+        of its training. 16 seeds at depths 4--16, 4 at 32 and 64: about $3.0\times10^{18}$ FLOP, 94 A6000-hours,
+        about 3 days on the Ceremade cluster.
+\end{enumerate}
+\end{infobox}
+
+\section{The question, and what the theory predicts}\label{sec:theory}
+
+\paper\ The draft (\code{weak\_error\_transformer.tex}, Theorem~1) considers $L$ layers of $H$ full-state attention
+heads with increment $Z_\ell = (LH)^{-1/2}\sum_{h\le H}\xi_{\theta_{\ell,h}}$, trained for a \emph{fixed} number of
+steps $K$, and bounds
+\[
+  \bigl|\mathbb E\,g(O^{L,H}_j) - \mathbb E\,g(O_{t_j})\bigr| \le C\,\|g\|_{C^3_b}\Bigl(\frac1L + \frac1{\sqrt{LH}}\Bigr),
+\]
+for the forward states and adjoints $O_j$ at layer $j$ ($t_j = j/L$) of every training step $k \le K$. The
+constant depends on $K$. The AdamW note (\code{NSF\_adamW.tex}) gives the depth-$\mu$P AdamW scaling: learning rate
+$\gamma_A \propto (LM)^{-1/2}$, $\epsilon_A \propto (LM)^{-1/2}$, weight decay per step $\lambda(LM)^{-1/2}$, and a
+displacement of each unit of order $(LM)^{-1/2}$ per step, so that the expansion around $\theta^0$ is valid to first
+order and the limit is the stochastic NSF.
+
+\model\ \textbf{Why a first phase is plausible.} After $k$ steps, a unit has moved by up to $k\,(LM)^{-1/2}$ (with
+sign-like Adam steps that do not cancel). The first-order expansion around $\theta^0$, and with it the NSF
+description, should hold while this stays small, so up to $k \sim \sqrt{LM}$ in these units, and fail later. This is
+a heuristic, not a statement of the draft. It makes three testable predictions: (i) at late times the depth gaps
+stop shrinking at small $L$ first; (ii) the time at which this happens grows with $L$ (and with $M$); (iii) the
+relative displacement of the weights from initialization reaches order one at about the same time.
+
+\checked\ \textbf{Our implementation.} The \code{alpha\_family} preset at $\alpha = \frac12$ uses the residual
+multiplier $m_L^{-1/2}$, the hidden-layer LR $\times m_L^{-1/2}$, the block AdamW $\epsilon \times m_L^{-1/2}$, and
+PyTorch's AdamW multiplies the weight decay by the LR, so the decay per step scales as $m_L^{-1/2}$ too
+($m_L = L/8$). This is the draft's depth-$\mu$P AdamW scaling in $L$ at fixed width. It differs from the draft in the
+units: our attention splits the width into heads of dimension 64 (4 heads at width 256) instead of full-state heads,
+with $\mu$P width scaling rather than a $1/\sqrt H$ factor, and the MLP neurons are units too. At fixed width the
+practical test is therefore of convergence in $L$ at fixed $M$, where the theorem predicts a rate between $1/\sqrt L$
+(the $1/\sqrt{LM}$ term) and $1/L$.
+
+\textbf{Measuring a weak error without the limit.} For an observable with seed mean $E_L$, the successive differences
+$D(L) = E_L - E_{2L}$ give the Richardson ratio $R = D(L)/D(2L)$ and the apparent rate $p = \log_2 R$. If $E_L -
+\Einf \approx C L^{-p}$, then $R = 2^p$: $p = 1$ for $1/L$, $p = \frac12$ for $1/\sqrt L$, and $R \le 1$ means the
+gaps no longer shrink with depth. Given $p$, $E_{2L} - \Einf \approx D(L)/(2^p - 1)$ \model. The NSF is random, so
+two networks trained from independent seeds do not converge to each other; only their laws do. Strong (pathwise)
+comparisons need a coupling (Section~\ref{sec:regroup}).
+
+\section{What the existing runs say}
+
+\subsection{At initialization}
+
+\measured\ (9 November report; width 512, $d_\text{head}$ 32, 256 seeds, forward pass only). At $\alpha = \frac12$
+the gaps between depth $L$ and $2L$ shrink at a stable rate from $L = 8$ to $128$: $p = 0.71$--$0.85$ for the mean
+increment norm and $0.54$--$0.61$ for the mean token cosine (Table~\ref{tab:init}). At $\alpha = 1$ the increment
+norm converges more slowly ($p = 0.25$--$0.40$) and the token cosine is not monotone in depth; at $\alpha = 1$ the
+branches vanish at initialization as $L$ grows, so this is a different limit.
+
+\begin{table}[htbp]
+  \centering\small
+  \tab{tab_init_rates}
+  \caption{\textbf{Depth convergence at initialization} (\code{init\_mc\_deep}): Richardson ratio of successive
+  seed-mean differences and $p = \log_2 R$. The $\alpha = 1$ token cosine at $8 \to 16 \to 32$ has differences of
+  opposite signs and is left out.}
+  \label{tab:init}
+\end{table}
+
+\subsection{During training: Stage A}
+
+\measured\ Width 256, $d_\text{head}$ 64 (4 heads); depths 4, 8, 16; $\alpha \in \{\frac12, \frac34, 1\}$ (depth 8
+shared); 8 seeds; LR $4\times10^{-3} \times \{0.5, 0.75, 1, 1.5, 2\}$; $5\times10^7$ tokens (1,525 steps, linear
+decay); one data order. The differences are pooled over the 5 LRs: the infinite-depth limit exists at every fixed
+base LR, and pooling averages the run-to-run noise. Intervals resample the seeds of each depth (2,000 draws).
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{figN1_stage_a_depth_gaps}
+  \caption{\textbf{Depth gaps during training (Stage A).} Top: $E_4 - E_8$ and $E_8 - E_{16}$, seed means pooled
+  over the 5 LRs. Lines: training loss in 50-step windows; every run sees the same batch at a given step, so these
+  differences carry no batch-sampling noise. Dots: validation loss with 95\% seed-bootstrap intervals. Bottom: the
+  apparent rate $p = \log_2[(E_4 - E_8)/(E_8 - E_{16})]$ from the validation loss; grey band: $p \in [\frac12, 1]$.
+  Step 250 is left out of the bottom row where $E_8 - E_{16}$ is within noise of zero.}
+  \label{fig:stagea}
+\end{figure}
+
+\begin{table}[htbp]
+  \centering\footnotesize
+  \tab{tab_stage_a_rates}
+  \caption{\textbf{Rates during training (Stage A, validation loss).} $P(R \le 1)$: share of bootstrap draws in
+  which the gaps do not shrink with depth. $E_{16} - \Einf = (E_8 - E_{16})/(2^p - 1)$ assumes the power law with the
+  point estimate of $p$ \model; its uncertainty is large.}
+  \label{tab:stagea}
+\end{table}
+
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{Steps 1--60:} the training loss does not depend on depth (gaps below $0.01$ nats).
+  \item \textbf{Steps 60--250, the plateau escape:} at $\alpha = \frac12$ and $\frac34$ the depth-16 networks leave the
+        initial plateau later than the depth-8 ones ($E_8 - E_{16}$ down to $-0.09$), so the depths are not ordered.
+        This is also the phase in which run-to-run noise is created (14 November \texttt{scale} report).
+  \item \textbf{From step 250:} the gaps are ordered and shrink with depth ($P(R \le 1) \le 0.02$ from step 750
+        on, every $\alpha$). The rate is stable: $p$ between $0.6$ and $0.9$ at $\alpha = \frac12$ and $\frac34$,
+        $0.4$--$0.6$ at $\alpha = 1$, with wide intervals (one triple of depths).
+  \item \textbf{The gaps grow with training at $\alpha = \frac12$}: $E_8 - E_{16}$ is $0.005$ at step 250, $0.048$ at
+        500 and $0.078$ at the end; $E_4 - E_8$ grows from $0.10$ to $0.14$. If the power law holds \model, the
+        depth-16 network ends about $0.09$ nats above the infinite-depth limit at $\alpha = \frac12$, $0.14$ at
+        $\frac34$ and $0.27$ at $1$.
+\end{itemize}
+
+\subsection{During training: six shapes (\texttt{var})}
+
+\measured\ Depths 8 and 16 only (no rate), 8 seeds, 5 LRs, widths 128--512 and 2--32 heads.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{figN2_var_depth_gap}
+  \caption{\textbf{$E_8 - E_{16}$ during training for the six \texttt{var} shapes} (validation loss, seed means pooled
+  over the 5 LRs). Line style: width; colour: number of heads (light to dark, 2 to 32).}
+  \label{fig:var}
+\end{figure}
+
+\begin{table}[htbp]
+  \centering\footnotesize
+  \tab{tab_var_gaps}
+  \caption{\textbf{$E_8 - E_{16}$ (nats) by evaluation step} for the six \texttt{var} shapes.}
+  \label{tab:var}
+\end{table}
+
+\begin{itemize}[leftmargin=12pt]
+  \item At $\alpha = \frac12$ the gap grows during training in all six shapes, from $-0.07$--$0.09$ at step 250 to
+        $0.075$--$0.116$ at the end. At $\alpha = 1$ it is already $0.05$--$0.20$ at step 250 and changes little.
+        At $\alpha = \frac12$, networks of different depth are therefore close early and separate later; at
+        $\alpha = 1$ they separate at once.
+  \item No ordering with the number of heads: at the end the gaps of the 2-head and 32-head shapes are $0.111$ and
+        $0.085$ at $\alpha = \frac12$, and width changes together with heads. The $1/\sqrt{LM}$ term cannot be
+        isolated from these runs.
+\end{itemize}
+
+\textbf{Limits of the partial data.} The runs stop at $5\times10^7$ tokens: 47\%, 29\% and 17\% of the
+20-tokens-per-parameter horizon of the depth-4, 8 and 16 models. There is one triple of depths, so one rate, and
+the linear decay of the LR ends every run, so ``late training'' and ``end of the schedule'' are confounded.
+
+\section{Hyperparameter rules from Complete$^{(d)}$P (Apple)}\label{sec:apple}
+
+\paper\ Mlodozeniec, Ablin, B\'ethune, Busbridge, Klein, Ramapuram, Cuturi, \emph{Completed Hyperparameter Transfer
+across Modules, Width, Depth, Batch and Duration}, arXiv:2512.22382 (Apple). Pre-LN transformers with QK-norm,
+RedPajama, cosine schedule, depths 4--128 in their Figure~2.
+
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{Depth} (Table 1): residual $m_L^{-\alpha}$ on both branches; hidden-weight LR $\times m_N^{-1}
+        m_L^{\alpha-1}$; AdamW $\epsilon$ of hidden weights $\times m_N^{-1} m_L^{-\alpha}$; hidden weight decay
+        $\times m_N$ (no depth factor; PyTorch-style decay, multiplied by the LR). They report LR transfer across
+        depth for both $\alpha = \frac12$ and $\alpha = 1$ (Fig.~2, three seeds), and a slightly better loss at
+        the largest depth for $\alpha = \frac12$.
+  \item \textbf{Batch $B$ and tokens $D$} (Table 1, SDE argument after Malladi et al.): LR $\times\sqrt{m_B/m_D}$,
+        $\epsilon \times\sqrt{m_D/m_B}$, weight decay $\times\sqrt{m_B/m_D}$, $(1-\beta_1)$ and $(1-\beta_2) \times
+        m_B/m_D$, iterations $\propto m_D/m_B$.
+  \item \textbf{Duration at a fixed batch} (Sec.~2.3, Fig.~5): ``the optimal learning rate decays at a rate roughly
+        proportional to $1/\sqrt\kappa$'', $\kappa$ the increase in iterations; Bjorck et al.\ (2025) find exponents
+        0.3--0.7. The raw LR does not transfer across horizons at a fixed batch (Fig.~15).
+  \item \textbf{Iso-horizon rule} (Sec.~2.3, Fig.~14): increase the tokens through the batch at a fixed number of
+        iterations, which keeps the SDE integration horizon fixed; ``near-perfect learning rate transfer across
+        the token horizon''. They expect it to break at very large batches.
+  \item \textbf{Schedules} (App.~D.1): the best annealing at a short horizon is never a prefix of the best at a
+        longer horizon. They do not study depth transfer as a function of training duration.
+\end{itemize}
+
+\checked\ Our preset already has their depth rules for the LR, $\epsilon$ and weight decay; it has no batch or
+duration factors, because no stage so far changed $B$ or $D$.
+
+\model\ Two uses here. (a) At our batch, their rule puts the best LR of a run of $T$ tokens near
+$4\times10^{-3}\sqrt{5\times10^7/T}$: from $2.75\times10^{-3}$ at the horizon of depth 4 to $0.86\times10^{-3}$ at that
+of depth 64. This brackets the base LR of experiment N; Section~\ref{sec:lr} explains why one LR is kept for every
+depth. (b) The iso-horizon rule gives a way to reach each depth's horizon \emph{at a fixed number of steps}, the
+setting of the draft's theorem (optional arm, Section~\ref{sec:arms}).
+
+\section{Proposed experiment N}\label{sec:proposal}
+
+\proposal
+
+\subsection{Design}
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+Shape & Width 256, $d_\text{head}$ 64 (4 heads), SwiGLU 704, pre-RMSNorm, RoPE, context 512, BPE 4,096: the Stage A
+shape, so the partial results above concern the same models over $5\times10^7$ tokens (with other LRs and a linear
+decay). \\
+Parametrization & \code{alpha\_family}, $\alpha = \frac12$ (depth-$\mu$P, NSF scaling in $L$), base depth 8. \\
+Depths & $L \in \{4, 8, 16, 32, 64\}$: three triples, $(4,8,16)$, $(8,16,32)$, $(16,32,64)$, so three rates. \\
+Horizon & Each depth trained to 20 tokens per parameter of its own model, $T_L = 20\,N_L$
+(Table~\ref{tab:horizons}): from 3,235 steps (depth 4) to 32,654 steps (depth 64) of 32,768 tokens. The depth-64 run
+uses $1.07\times10^9$ of the about $2.4\times10^9$ tokens of FineWeb-2B: one pass for every run. \\
+Schedule & Warmup $5\times10^6$ tokens (152 steps, as Stage A), constant LR, then a linear decay to $0.1\times$
+over the last 20\% of each run (recommended; Section~\ref{sec:align}). One run per depth and seed. \\
+Learning rate & One base LR for every depth, chosen by a short check (Section~\ref{sec:lr}). \\
+Seeds & 16 at depths 4, 8 and 16 (cheap), 4 at depths 32 and 64; more where the late-time noise requires them
+(Section~\ref{sec:power}). One data order, as before. \\
+Saved weights & Initialization; a common list of steps that every run reaches, $\{50, 100, 150, 250, 500, 10^3,
+2\cdot10^3\}$, plus $\{4, 8, 16, 26\}\cdot10^3$ where reached; and the fractions $\{0.1, 0.2, 0.4, 0.6, 0.8, 0.9,
+1\}$ of each run's own horizon. About 30 GB in all (fp32). \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\begin{table}[htbp]
+  \centering\footnotesize\setlength{\tabcolsep}{4pt}
+  \begin{tabular}{rrrrrrrrr}
+  \toprule
+  depth & parameters & tokens $T_L$ & steps & constant LR until & LR, Apple rule \model & PFLOP & A6000 h & P4 h \\
+  \midrule
+  4 & 5.3M & $0.106\times10^9$ & 3,235 & 85M (step 2,588) & $2.75\times10^{-3}$ & 3.4 & 0.1 & 0.7 \\
+  8 & 8.5M & $0.170\times10^9$ & 5,203 & 136M (4,162) & $2.17\times10^{-3}$ & 9.8 & 0.3 & 2.1 \\
+  16 & 15.0M & $0.299\times10^9$ & 9,125 & 239M (7,300) & $1.64\times10^{-3}$ & 32 & 1.0 & 7.0 \\
+  32 & 27.8M & $0.556\times10^9$ & 16,968 & 445M (13,574) & $1.20\times10^{-3}$ & 117 & 3.7 & 25 \\
+  64 & 53.5M & $1.070\times10^9$ & 32,654 & 856M (26,123) & $0.86\times10^{-3}$ & 444 & 14.1 & 96 \\
+  \bottomrule
+  \end{tabular}
+  \caption{\textbf{Per-depth horizons} (20 tokens per parameter), one run each. ``Constant LR until'': start of the
+  final decay. PFLOP from \code{depthlab.compute} (training, fp32); hours at the throughputs measured on
+  \texttt{var} at width 256 (RTX A6000, clust12: 8.8 TFLOP/s; Tesla P4: 1.28 TFLOP/s).}
+  \label{tab:horizons}
+\end{table}
+
+\subsection{Two ways to line up depths in time}\label{sec:align}
+
+The theorem compares depths at the same step $k$. With a horizon per depth the runs have different lengths, so
+there are two comparisons, and one gap that the sub-network test fills.
+
+\begin{enumerate}[leftmargin=14pt]
+  \item \textbf{Same step $k$} (the theorem's comparison). It is clean only while every depth being compared has
+        the same LR at step $k$: during the warmup and the constant phase. A triple can be compared up to the start
+        of the decay of its shortest run: $(4,8,16)$ up to $85\times10^6$ tokens (step 2,588), $(8,16,32)$ up to
+        $136\times10^6$ (step 4,162), $(16,32,64)$ up to $239\times10^6$ (step 7,300). This extends the Stage A rates
+        from $5\times10^7$ tokens to about $2.4\times10^8$, but not into the late phase of the deepest networks.
+  \item \textbf{Same fraction of own training}, $\tau = $ tokens$/(20\,N_L) \in [0, 1]$ (the practical question):
+        compute-optimally trained models at the same relative stage, including their decayed ends at $\tau = 1$. At
+        a given $\tau$ the deeper network has taken more steps (in proportion to $N_L$), so this is outside the
+        theorem's fixed-$K$ setting; it is the comparison that matters for depth-$\mu$P in practice.
+  \item \textbf{The late phase of the deep networks} (depth 64 from $2.4\times10^8$ to $1.07\times10^9$ tokens) has no
+        same-step partners at depths 16 and 32. The sub-network test (Section~\ref{sec:regroup}) covers it: it needs
+        only the depth-64 checkpoints.
+\end{enumerate}
+
+\textbf{Why this schedule} (recommended). With a linear decay over each run's own horizon (as in Stage A), the deeper
+run has a larger LR than the shallower one at the same step from the end of the warmup on, so only the same-$\tau$
+comparison remains. A warmup, a constant LR and a final decay keep both. The final 20\% is a common length for that
+decay \model; Apple use a cosine schedule and find that the best annealing depends on the horizon.
+
+\subsection{Learning rate}\label{sec:lr}
+
+\model\ \textbf{One base LR for every depth}, as depth-$\mu$P prescribes: all depths then discretize the same limit,
+which the same-step comparison needs. Apple's horizon rule would set it per depth, from $2.75\times10^{-3}$ (depth 4)
+to $0.86\times10^{-3}$ (depth 64), a factor $\sqrt{10} \approx 3.2$; networks of different depths would then
+approximate different limits.
+
+\textbf{Choosing the value}: before the main runs, depths 8 and 32 at their own horizons with three LRs in that range
+($1$, $1.6$, $2.5\times10^{-3}$), one seed each: 381 PFLOP, 12 A6000-hours (or 83 P4-hours); the depth-8 runs can
+take more seeds at little cost. Take the LR in the region that is good for both depths. If their optima differ by
+more than the grid step, that is itself a measurement of depth transfer at compute-optimal horizons.
+
+\subsection{Observables}
+
+Computed offline from the saved weights on a fixed probe set (extending \code{depthlab/probe.py}), so that they never
+touch training:
+\begin{enumerate}[leftmargin=14pt]
+  \item \textbf{Weak observables}, seed means: validation loss; mean predictive entropy; at relative depths
+        $t \in \{\frac14, \frac12, \frac34, 1\}$ (layer $j = tL$, the theorem's $t_j$), the hidden-state RMS, the mean
+        token cosine and the attention entropy. Rates from the three depth triples at the same step and at the same
+        fraction $\tau$ (Section~\ref{sec:align}).
+  \item \textbf{Displacement from initialization}: $\|\theta_k - \theta_0\| / \|\theta_0\|$ per layer and per role,
+        against $k$ and $L$. The NSF needs it small; the heuristic of Section~\ref{sec:theory} predicts that it
+        grows like $k\,L^{-1/2}$ at first \model.
+  \item \textbf{Sub-network (regrouping) test}, below.
+\end{enumerate}
+
+\subsection{Sub-networks of the depth-64 network}\label{sec:regroup}
+
+Write block $j$ of the trained depth-64 network as $h \mapsto h + \Delta_j(h)$. Its depth-$L'$ sub-network
+($L' = 64/k$) applies each group $G_i$ of $k$ consecutive blocks in parallel:
+\[
+  h \mapsto h + \sum_{j \in G_i} \Delta_j(h).
+\]
+\model\ At initialization this is distributed as a depth-$L'$ network with $k$ times as many heads and MLP units per
+layer and the same multiplier per unit, so the same $LM$ and the same limiting flow: it is an Euler step of size
+$k/64$ along the \emph{same} Brownian path. In the NSF regime the pathwise (strong) error between the sub-network and
+the full network should scale as $L'^{-1/2}$ and the seed-mean (weak) error as $L'^{-1}$. If training takes the
+network out of that regime, the regrouping error stops decreasing with $L'$.
+
+It is applied at every snapshot of the depth-64 runs (and of the depth-32 runs, with $L' \le 16$), up to the end of
+their training: it is the test of the late phase that needs no other depth of the same length. It costs only forward
+passes, and being pathwise it is not limited by run-to-run noise.
+
+It answers ``is the trained network still a discretization of a flow?''. The weak comparison of independently
+trained networks answers ``do networks of different depths still train alike?''. Independent training from coupled
+initializations is not proposed: same-seed runs of depth 8 and 16 share their first 8 blocks yet their final losses
+are uncorrelated ($r = 0.01$), and identical runs on two GPU types diverge from step 60 (\texttt{scale} report), so
+pathwise agreement does not survive training.
+
+Before training: validate the predicted $L'^{-1/2}$ and $L'^{-1}$ scalings at initialization with a CPU Monte-Carlo.
+
+\subsection{Reading the outcomes}
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}XX@{}}
+\toprule
+Outcome & Reading \\
+\midrule
+Same-step and same-$\tau$ rates keep $P(R \le 1)$ small and $p \in [\frac12, 1]$; the regrouping errors keep their
+slopes up to the end of the depth-64 run & The NSF description holds up to 20 tokens per parameter at these depths;
+the growth of the constant is measured. \\
+Same-step rates hold where they can be measured, but at late $\tau$ the rate falls first on the small-depth triple;
+the regrouping error of the depth-64 network grows late; displacement reaches order one at about the same time & A
+first phase whose length grows with $L$. Its scaling with $L$ tests the $\sqrt{LM}$ heuristic. \\
+Late in the depth-64 run the regrouping error stops decreasing with $L'$, and same-$\tau$ rates fall on all triples &
+Depth-$\mu$P fails late, whatever the depth in this range. \\
+Gaps shrink but $p$ settles below $\frac12$ & Slower than the theorem's rate; candidates: the $1/\sqrt{LM}$ term
+with 4 heads, RMSNorm, AdamW (outside the theorem). \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Seeds and noise}\label{sec:power}
+
+\measured\ At $5\times10^7$ tokens the run-to-run sd of the final loss is $0.02$--$0.035$ nats at the two lowest
+LRs of \texttt{var} and $0.045$--$0.10$ at the highest; it falls during training (0.18 at step 250, 0.06 at the
+end, pooled). \model\ At a low LR and with more steps it should be at the low end, but this is unmeasured. With sd
+$0.02$, a depth gap has standard error $0.007$ with 16 seeds per depth and $0.014$ with 4. That resolves $E_4 - E_8$
+and $E_8 - E_{16}$ well, and $E_{16} - E_{32}$ and $E_{32} - E_{64}$ only if they stay near $0.05$. Rule: after the
+first seeds, add seeds to a depth until the standard error of each gap is below a third of the gap. The regrouping
+test does not need this.
+
+\subsection{Compute}
+
+\model\ (Table~\ref{tab:horizons})
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{Main plan} (16 seeds at depths 4--16, 4 at 32 and 64): 2,976 PFLOP, 94 A6000-hours or 646 P4-hours.
+        Depths 4--16: 730 PFLOP, 158 P4-hours. Depths 32 and 64: 2,246 PFLOP, 71 A6000-hours.
+  \item \textbf{Ceremade.} Depth-64 runs on the A6000 (14 hours each, 56 for 4 seeds), depth 32 on the A6000 or the
+        RTX 4000, depths 4--16 on the P4s (about a day with 6 of them): about 3 days of wall time if clust12 is
+        mostly available. A depth-64 run on a P4 takes 96 hours, beyond the 2-day limit, so it would rely on requeue
+        and resume.
+  \item \textbf{Jean-Zay.} 33--83 A100-hours (10--25 TFLOP/s effective for these small models), after building a
+        submission path. Not needed for the main plan.
+  \item \textbf{LR check} (Section~\ref{sec:lr}): 381 PFLOP, 12 A6000-hours.
+\end{itemize}
+
+\subsection{Optional arms}\label{sec:arms}
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lXr@{}}
+\toprule
+Arm & Purpose & PFLOP \\
+\midrule
+$\alpha = 1$ (CompleteP) & Same design. The AdamW note expects a deterministic, optimizer-dependent limit with
+order-one unit motion; Stage A gives a lower rate ($p \approx 0.5$). A contrast for the first-phase claim. & 2,976 \\
+Fixed steps (iso-horizon) & Every depth at its own 20 tokens per parameter \emph{and} the same number of steps (3,235,
+that of depth 4), the batch growing from 32,768 tokens (depth 4) to about 331,000 (depth 64), LR unchanged (Apple's
+rule). It puts every compute-optimal run in the theorem's fixed-$K$ setting; but the gradient noise per step then
+falls with depth, so the depths no longer share the same training dynamics. & 2,976 \\
+Depth 128 & A fourth triple $(32, 64, 128)$; 20 tokens per parameter is $2.1\times10^9$ tokens, which fits the
+corpus. & 1,729 per seed \\
+Heads (full-state) & The draft's architecture: $H$ full-state heads with $1/\sqrt{LH}$, at fixed state dimension;
+separates the $1/L$ and $1/\sqrt{LH}$ terms. Needs model code. & small at width 64--128 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{What has to be built}
+
+\proposal\ (none of this exists yet)
+\begin{enumerate}[leftmargin=14pt]
+  \item The warmup, constant, final-decay schedule (a new value of \code{optim.decay}; the LR schedule is one function
+        in \code{depthlab/optim.py}).
+  \item Weight snapshots at a list of steps and at fractions of the horizon (\code{save\_weights} exists).
+  \item An offline observable script: relative-depth statistics, displacement (from \code{probe.py}), the regrouped
+        forward pass, and its Monte-Carlo validation at initialization.
+  \item A generator stage and sbatch for experiment N, and the analysis (rates per triple at the same step and at the
+        same fraction of training; bootstrap).
+  \item If Jean-Zay: the submission path.
+\end{enumerate}
+Each with CPU tests, as for the earlier stages. About two to three days of work before any GPU time.
+
+\section{Decisions needed}
+
+\begin{enumerate}[leftmargin=14pt]
+  \item \textbf{Schedule}: warmup, constant LR, decay over the last 20\% (recommended: keeps the same-step
+        comparison), or a linear decay over each run as in Stage A (same-fraction comparison only).
+  \item \textbf{Learning rate}: one base LR for every depth (recommended), chosen by the check at depths 8 and 32
+        (12 A6000-hours); or a per-depth LR from Apple's horizon rule.
+  \item \textbf{Seeds}: 16 at depths 4--16 and 4 at 32 and 64, or another split.
+  \item \textbf{Optional arms}: $\alpha = 1$, fixed steps, depth 128, full-state heads.
+\end{enumerate}
+
+\end{document}
