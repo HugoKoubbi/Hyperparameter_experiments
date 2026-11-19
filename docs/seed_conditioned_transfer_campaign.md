@@ -418,6 +418,20 @@ e_s and r_s (H10). It also needs the duplicate-run floor and a regression of log
 the diagonal cells with constant heads = W / d_head (8 heads: 128/16, 256/32, 512/64) separate a heads effect from
 a width effect.
 
+Implemented (2026-11-13) in `cluster/seed_transfer_stage_s.py`, run as
+`cluster/seed_transfer_analysis.py --stage var|scale [--plot] [--latex]`. Choices made there:
+
+- x*_s is the minimiser of the fitted quadratic over the scanned interval (the vertex when it is inside, else the
+  better end, counted as "edge"), so a seed never gets an extrapolated optimum. r_s is read off the fitted target
+  curve. Grid versions are reported too.
+- The duplicate floor sigma (per W x d_head, split by same and different GPU type) is propagated to e_s and r_s by
+  refitting each seed's landscapes with N(0, sigma^2) noise, then subtracted from Var_s.
+- The regression of log Var_s(e) on log W and log d_head resamples the seeds of each cell independently.
+- A GPU-type check on the double-centred final losses (permutation test within W x d_head). Resumed runs are
+  flagged because they may have trained on two GPUs.
+- `scale` takes its missing depth-8/16 runs from the identical `var` runs. When both exist, they are extra
+  duplicate pairs.
+
 ### Stage B: coupling validation
 
 Use depths `L0` and `2 * L0`, initially at fixed width. Run all four coupling modes at initialization and

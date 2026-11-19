@@ -19,7 +19,7 @@ import torch
 from . import checkpoint as ckpt
 from .config import RunConfig, config_hash, from_dict, to_dict, validate
 from .data import TokenStream, fixed_windows, load_manifest
-from .model import build_model, lm_loss
+from .model import build_model, lm_loss, z_loss_term
 from .optim import build_optimizer, check_groups, lr_scale, set_lr
 from .parameterization import format_report, init_parameters, parameterization_report, scaling_for
 from .probe import attention_sinks
@@ -128,6 +128,9 @@ def train(cfg: RunConfig | None, run_dir: Path, resume: bool = False, overrides:
     payload = None
     if resume:
         payload = ckpt.load(ckpt.latest_full(run_dir), "full")
+        if payload.get("optimizer_state_removed"):
+            raise ValueError(f"{run_dir}: the Adam state was removed from this checkpoint "
+                             "(cluster/strip_optimizer_state.py); it cannot be resumed exactly")
         cfg = from_dict(payload["config"])
         validate(cfg)
         if config_hash(cfg) != payload["config_hash"]:
@@ -192,22 +195,36 @@ def train(cfg: RunConfig | None, run_dir: Path, resume: bool = False, overrides:
     _set_status(run_dir, "running", step=step)
     model.train()
     start = time.perf_counter()
+    noise = {"micro": 0.0, "full": 0.0, "n": 0}  # gradient-noise sums since the last logged step
     try:
         while step < total_steps:
             scale = lr_scale(tokens, cfg)
             set_lr(optimizer, cfg.optim.lr, scale)
 
             loss_sum = torch.zeros((), device=device)
+            noise_first = True
             for _ in range(accum):
                 x, y = stream.batch(cursor, mb)
                 cursor += mb
                 with precision_context(cfg):
-                    loss = lm_loss(forward(x.to(device)), y.to(device))
-                (loss / accum).backward()
+                    logits = forward(x.to(device))
+                    loss = lm_loss(logits, y.to(device))  # logged: plain cross-entropy
+                    objective = loss + cfg.optim.z_loss * z_loss_term(logits) if cfg.optim.z_loss else loss
+                # Drop the Python reference before backward: autograd keeps what it needs, and holding the
+                # (microbatch x T x V) logits adds 256 MiB at the Stage A shape, which made depth 16 OOM on 8 GB P4s.
+                del logits
+                (objective / accum).backward()
                 loss_sum += loss.detach()
+                if t.log_grad_noise and noise_first:
+                    # the accumulated gradient is g_1 / accum here: squared norm of one microbatch's gradient
+                    noise["micro"] += float(sum(p.grad.float().pow(2).sum() for p in params if p.grad is not None)) * accum**2
+                    noise_first = False
 
             clip = cfg.optim.grad_clip
             grad_norm = torch.nn.utils.clip_grad_norm_(params, clip if clip is not None else float("inf"))
+            if t.log_grad_noise:
+                noise["full"] += float(grad_norm) ** 2
+                noise["n"] += 1
             optimizer.step()
             optimizer.zero_grad(set_to_none=True)
             step += 1
@@ -221,6 +238,13 @@ def train(cfg: RunConfig | None, run_dir: Path, resume: bool = False, overrides:
                     "clip_multiplier": min(1.0, clip / (norm + 1e-6)) if clip is not None else 1.0,
                     "data_passes": stream.passes_completed(cursor), "elapsed_s": time.perf_counter() - start,
                 }
+                if t.log_grad_noise and noise["n"]:
+                    # B_small = microbatch tokens, B_big = global batch tokens; |G|^2 and tr(Sigma) follow from
+                    # E|g_B|^2 = |G|^2 + tr(Sigma)/B (McCandlish et al. 2018, App. A)
+                    record.update(grad_sq_micro=noise["micro"] / noise["n"], grad_sq_full=noise["full"] / noise["n"],
+                                  grad_noise_steps=noise["n"], micro_tokens=mb * cfg.model.context_length,
+                                  batch_tokens=gbt)
+                    noise.update(micro=0.0, full=0.0, n=0)
                 _append(metrics, record)
                 _wandb_log(wandb_run, record)
                 if not (torch.isfinite(torch.tensor(loss_value)) and torch.isfinite(torch.tensor(norm))):

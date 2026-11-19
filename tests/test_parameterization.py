@@ -164,8 +164,15 @@ def test_plain_configs_keep_the_hash_and_report_saved_before_loops_and_gates():
     """Checkpoints written before model.loop_count and model.attn_gate* existed must still pass the resume checks."""
     cfg = make_cfg()
     raw = to_dict(cfg)
-    for key in ("loop_count", "attn_gate", "attn_gate_position"):
+    for key in ("loop_count", "attn_gate", "attn_gate_position", "qk_norm"):
         del raw["model"][key]
+    del raw["optim"]["z_loss"]
+    del raw["optim"]["decay_fraction"]
+    del raw["param"]["base_batch_tokens"]
+    del raw["param"]["base_train_tokens"]
+    del raw["train"]["log_grad_noise"]
+    del raw["model"]["embedding_multiplier"]
+    del raw["optim"]["module_lr_mults"]
     saved = hashlib.sha256(json.dumps(raw, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     assert config_hash(cfg) == saved
     assert config_hash(make_cfg(model={"loop_count": 2})) != saved
@@ -174,4 +181,119 @@ def test_plain_configs_keep_the_hash_and_report_saved_before_loops_and_gates():
               for p in ("sdpa_output", "dense_output")}
     assert len(hashes) == 2
     report = parameterization_report(build(cfg, "cpu")[0], cfg)
-    assert not {"loop_count", "attn_gate", "attn_gate_position"} & report.keys()
+    assert not {"loop_count", "attn_gate", "attn_gate_position", "qk_norm"} & report.keys()
+    assert "qk_norm" not in report["rules"]
+    assert config_hash(make_cfg(model={"qk_norm": True})) != saved
+    assert config_hash(make_cfg(optim={"z_loss": 1e-4})) != saved
+    assert config_hash(make_cfg(model={"embedding_multiplier": 10.0})) != saved
+    assert config_hash(make_cfg(optim={"module_lr_mults": {"attn": 2.0}})) != saved
+    assert not {"embedding_multiplier", "module_lr_mults"} & report.keys()
+
+
+def test_module_lr_mults_split_hidden_groups_and_embedding_multiplier():
+    """module_lr_mults multiplies one module's LR (hidden matrices split into attention and MLP); the embedding
+    multiplier scales the embedding output in the forward pass only."""
+    from depthlab.optim import build_optimizer
+    import torch
+    cfg = make_cfg(optim={"module_lr_mults": {"attn": 2.0, "norms": 0.5}})
+    validate(cfg)
+    model, scaling, _ = build(cfg, "cpu")
+    base = {g["role"]: g["lr_mult"] for g in build_optimizer(*build(make_cfg(), "cpu")[:2], make_cfg(), "cpu").param_groups}
+    groups = build_optimizer(model, scaling, cfg, "cpu").param_groups
+    hidden = [g for g in groups if g["role"] == "hidden_matrix"]
+    assert len(hidden) == 2
+    attn = [g for g in hidden if all(".attn." in n for n in g["tensor_names"])][0]
+    mlp = [g for g in hidden if all(".mlp." in n for n in g["tensor_names"])][0]
+    assert attn["lr_mult"] == 2.0 * base["hidden_matrix"] and mlp["lr_mult"] == base["hidden_matrix"]
+    assert [g for g in groups if g["role"] == "block_norm"][0]["lr_mult"] == 0.5 * base["block_norm"]
+    assert [g for g in groups if g["role"] == "embedding"][0]["lr_mult"] == base["embedding"]
+    plain = make_cfg()
+    scaled = make_cfg(model={"embedding_multiplier": 10.0})
+    m0, m1 = build(plain, "cpu")[0], build(scaled, "cpu")[0]
+    m1.load_state_dict(m0.state_dict())
+    x = torch.randint(0, plain.model.vocab_size, (1, 8))
+    t0, t1 = {}, {}
+    m0(x, t0), m1(x, t1)
+    assert torch.allclose(t1["block0.resid_in"], 10.0 * t0["block0.resid_in"])
+
+
+def test_complete_d_p_unembedding_and_qk_norm():
+    """Mlodozeniec et al. Table 1: unembedding init var m_N^-2, LR m_N^-1, no forward factor, eps unscaled; QK-norm LR
+    m_L^(alpha-1), eps m_L^-alpha without a width factor. Width and depth as in wide_deep_cfg: m_w = 2, m_L = 4."""
+    cfg = wide_deep_cfg("complete_d_p", 0.5)
+    cfg.model.qk_norm = True
+    validate(cfg)
+    s = scaling_for(cfg)
+    close = lambda a, b: math.isclose(a, b, rel_tol=1e-12)
+    assert s.readout_multiplier == 1.0
+    assert close(s.rules["readout"].init_std, 0.01) and close(s.rules["readout"].lr_mult, 0.5)
+    assert close(s.rules["readout"].eps, EPS) and close(s.rules["final_norm"].eps, EPS)
+    assert close(s.rules["embedding"].eps, EPS / 2)
+    assert close(s.rules["hidden_matrix"].lr_mult, 0.5 * 4**-0.5) and close(s.residual_multiplier, 0.5)
+    assert close(s.rules["qk_norm"].lr_mult, 4**-0.5) and close(s.rules["qk_norm"].eps, EPS * 0.5)
+    model, _, opt = build(cfg, "cpu")
+    names = {n for g in opt.param_groups if g["role"] == "qk_norm" for n in g["tensor_names"]}
+    assert names == {f"blocks.{i}.attn.{k}.weight" for i in range(8) for k in ("q_norm", "k_norm")}
+    assert model.state_dict()["blocks.0.attn.q_norm.weight"].shape == (64,)
+    # at the base shape the preset equals CompleteP's alpha family (QK-norm off)
+    base = make_cfg(model={"width": 32, "depth": 1, "head_dim": 16}, param={"preset": "complete_d_p", "alpha": 0.5})
+    ref = make_cfg(model={"width": 32, "depth": 1, "head_dim": 16}, param={"preset": "alpha_family", "alpha": 0.5})
+    assert scaling_for(base).rules == scaling_for(ref).rules
+
+
+def test_z_loss_changes_the_objective_not_the_logged_loss():
+    from depthlab.model import lm_loss, z_loss_term
+    logits = torch.randn(2, 5, 7) * 3
+    assert z_loss_term(logits) > 0
+    assert torch.isclose(z_loss_term(logits), logits.logsumexp(-1).pow(2).mean())
+
+
+def test_layernorm_with_bias_and_qk_norm():
+    cfg = wide_deep_cfg("complete_d_p", 0.5)
+    cfg.model.norm, cfg.model.qk_norm = "layernorm", True
+    validate(cfg)
+    model, scaling, opt = build(cfg, "cpu")
+    sd = model.state_dict()
+    assert torch.equal(sd["blocks.0.attn_norm.bias"], torch.zeros(512)) and torch.equal(sd["final_norm.bias"], torch.zeros(512))
+    assert torch.equal(sd["blocks.0.mlp_norm.weight"], torch.ones(512))
+    assert "blocks.0.attn.q_norm.bias" not in sd  # QK-norm: gain only
+    roles = {n: g["role"] for g in opt.param_groups for n in g["tensor_names"]}
+    assert roles["blocks.3.mlp_norm.bias"] == "block_norm" and roles["final_norm.bias"] == "final_norm"
+    x = torch.randn(2, 5, 512) * 3 + 1
+    y = model.blocks[0].attn_norm(x)
+    assert torch.allclose(y.mean(-1), torch.zeros(2, 5), atol=1e-5)  # mean removed, unlike RMSNorm
+
+
+def test_complete_d_p_batch_and_horizon_factors():
+    """m_B = 4, m_D = 1 (4x the batch at the base's tokens): LR and weight decay x 2, eps / 2, (1 - beta) x 4."""
+    cfg = wide_deep_cfg("complete_d_p", 1.0)
+    gbt, tokens = cfg.global_batch_tokens, cfg.train.train_tokens
+    ref = scaling_for(cfg)
+    cfg.param.base_batch_tokens, cfg.param.base_train_tokens = gbt // 4, tokens
+    validate(cfg)
+    s = scaling_for(cfg)
+    assert (s.m_B, s.m_D) == (4.0, 1.0)
+    for role in ref.rules:
+        assert math.isclose(s.rules[role].lr_mult, 2 * ref.rules[role].lr_mult)
+        assert math.isclose(s.rules[role].eps, ref.rules[role].eps / 2)
+        assert math.isclose(s.rules[role].weight_decay, 2 * ref.rules[role].weight_decay)
+    assert all(math.isclose(1 - b, 4 * (1 - b0)) for b, b0 in zip(s.betas, (0.9, 0.95)))
+    opt = build(cfg, "cpu")[2]
+    assert all(tuple(g["betas"]) == s.betas for g in opt.param_groups)
+    # same multipliers when tokens grow with the batch (m_B = m_D): fixed steps, factors 1
+    cfg.param.base_train_tokens = tokens // 4
+    assert scaling_for(cfg).rules == ref.rules
+
+
+@pytest.mark.parametrize("decay", ["linear", "cosine", "wsd", "constant"])
+def test_schedules(decay):
+    cfg = make_cfg(optim={"decay": decay, "min_lr_ratio": 0.1, "decay_fraction": 0.25})
+    gbt, total, warm = cfg.global_batch_tokens, cfg.train.train_tokens, cfg.optim.warmup_tokens
+    after = [lr_scale(t, cfg) for t in range(warm, total, gbt)]
+    assert math.isclose(after[0], 1.0)
+    assert all(a >= b - 1e-12 for a, b in zip(after, after[1:]))  # non-increasing after warmup
+    end = lr_scale(total, cfg)
+    assert math.isclose(end, 1.0 if decay == "constant" else 0.1, rel_tol=1e-9)
+    if decay == "wsd":
+        progress = [(t - warm) / (total - warm) for t in range(warm, total, gbt)]
+        assert all(math.isclose(a, 1.0) for a, p in zip(after, progress) if p <= 0.75)

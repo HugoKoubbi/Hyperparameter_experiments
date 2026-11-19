@@ -1,0 +1,545 @@
+% Follow-up on the Stage A runs: what the existing data say about seeds and proxy tuning, a correction about the
+% initialization, and the proposed next experiment. No new training: every number comes from the 280 Stage A runs
+% (results/seed_transfer/stage_a/analysis.json) through cluster/seed_transfer_followup.py, except the coupling check,
+% which builds the Stage A initial models.
+% Build from this directory:
+%   latexmk -pdf -interaction=nonstopmode -halt-on-error report_2026-11-13_stage_a_followup.tex && latexmk -c
+
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[english]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[a4paper,margin=2.05cm,headheight=15pt,footskip=28pt]{geometry}
+\usepackage[dvipsnames,table]{xcolor}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage[most]{tcolorbox}
+\usepackage{fancyhdr}
+\usepackage{lastpage}
+\usepackage{titlesec}
+\usepackage{parskip}
+\usepackage{caption}
+\usepackage{float}
+\usepackage{graphicx}
+\usepackage{xurl}
+\usepackage{hyperref}
+
+\definecolor{DepthNavy}{HTML}{17324D}
+\definecolor{DepthBlue}{HTML}{276A9C}
+\definecolor{DepthCyan}{HTML}{DDEFF7}
+\definecolor{DepthGreen}{HTML}{317A5B}
+\definecolor{DepthGreenLight}{HTML}{E8F5EE}
+\definecolor{DepthOrange}{HTML}{A95920}
+\definecolor{DepthOrangeLight}{HTML}{FFF0E4}
+\definecolor{DepthRed}{HTML}{A33A3A}
+\definecolor{DepthRedLight}{HTML}{FBEAEA}
+\definecolor{DepthGray}{HTML}{52514E}
+\definecolor{DepthGrayLight}{HTML}{EFEEEB}
+
+\hypersetup{colorlinks=true, linkcolor=DepthBlue, urlcolor=DepthBlue, citecolor=DepthBlue}
+\titleformat{\section}{\large\bfseries\color{DepthNavy}}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\normalsize\bfseries\color{DepthNavy}}{\thesubsection}{0.6em}{}
+\captionsetup{font=small, labelfont={bf,color=DepthNavy}}
+\setlist{itemsep=2pt, topsep=3pt}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\small\color{DepthGray}Seed-transfer campaign --- Stage A follow-up}
+\rhead{\small\color{DepthGray}13 November 2026}
+\cfoot{\small\color{DepthGray}\thepage\ / \pageref*{LastPage}}
+\renewcommand{\headrulewidth}{0.3pt}
+
+\graphicspath{{stage_a/}{results/seed_transfer/stage_a/}}
+\newcommand{\rdir}{}
+\IfFileExists{stage_a/tab_followup_shape.tex}{}{\renewcommand{\rdir}{results/seed_transfer/}}
+\newcommand{\tab}[1]{\input{\rdir stage_a/#1}}
+
+\newcommand{\lab}[3]{{\setlength{\fboxsep}{1.5pt}\colorbox{#2}{\textcolor{#1}{\footnotesize\textbf{#3}}}}}
+\newcommand{\measured}{\lab{DepthGreen}{DepthGreenLight}{MEASURED}}
+\newcommand{\checked}{\lab{DepthBlue}{DepthCyan}{CHECKED IN CODE}}
+\newcommand{\model}{\lab{DepthOrange}{DepthOrangeLight}{MODEL}}
+\newcommand{\proposal}{\lab{DepthGray}{DepthGrayLight}{PROPOSAL --- NOT RUN}}
+\newcommand{\inreport}{\lab{DepthGray}{white}{in 9 Nov report}}
+\newcommand{\new}{\lab{DepthRed}{DepthRedLight}{new}}
+
+\newtcolorbox{infobox}[1]{colback=DepthCyan, colframe=DepthBlue, boxrule=0.5pt, arc=2pt, left=6pt, right=6pt,
+  title={\bfseries #1}, coltitle=white, colbacktitle=DepthBlue}
+\newtcolorbox{warnbox}[1]{colback=DepthOrangeLight, colframe=DepthOrange, boxrule=0.5pt, arc=2pt, left=6pt,
+  right=6pt, title={\bfseries #1}, coltitle=white, colbacktitle=DepthOrange}
+\newcommand{\Lz}{L_0}
+\newcommand{\code}[1]{\texttt{#1}}
+
+\begin{document}
+
+\begin{center}
+  {\LARGE\bfseries\color{DepthNavy} Seed-conditioned transfer campaign}\\[4pt]
+  {\large Stage A follow-up: seeds, proxy tuning, and the next experiment}\\[4pt]
+  {\small\color{DepthGray} 13 November 2026 \quad$\cdot$\quad no new training: 280 Stage A runs re-analysed
+  \quad$\cdot$\quad \code{cluster/seed\_transfer\_followup.py}}
+\end{center}
+
+\begin{infobox}{How to read this report}
+Every statement carries one of four labels.
+
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\measured & computed from the 280 Stage A runs that already exist (final validation losses). \\
+\checked & a property of our training code, verified by building the models. \\
+\model & an approximation used to interpret the measurements; not itself a result. \\
+\proposal & a plan for future runs; nothing has been run. \\
+\end{tabularx}
+
+A second tag says whether the point was already in the 9 November Stage A report (\inreport) or is \new.
+Nothing here uses the \texttt{var} or \texttt{scale} runs: they are still finishing on the cluster.
+\end{infobox}
+
+\begin{infobox}{Summary}
+\begin{enumerate}[leftmargin=14pt]
+  \item \measured\ \inreport\ \textbf{The seed matters about a third as much as the LR.} Seed sd of the final loss
+        $0.03$--$0.05$ nats; LR effect over the grid $0.11$--$0.16$ nats. Much of the seed spread is an early
+        two-mode event (fast or slow start), mostly at the two highest LRs.
+  \item \measured\ \new\ \textbf{Seeds do not shift the loss-versus-LR curve; they add noise to it.} A seed's
+        deviation from the mean curve has no left/right (linear) component and no constant component beyond what
+        shuffled data give. The spread of per-seed optimal LRs is what noise alone produces in 6 of 7 cells.
+        So, at this scale, ``a seed's own optimal LR'' is not a property of the seed.
+  \item \checked\ \new\ \textbf{The ``uncoupled'' control was partly coupled.} With the same seed, the depth-16
+        model has exactly the embedding and the first 8 blocks of the depth-8 model; only the extra blocks and the
+        readout differ. The 9 and 13 November reports say the draws are ``not aligned'': that is wrong
+        (Section~\ref{sec:prefix}).
+  \item \measured\ \new\ \textbf{How many proxy seeds, what regret.} Choosing the depth-16 LR from $k$ seeds at
+        depth 8: with $\alpha = 0.5$ or $0.75$, regret falls until $k = 2$ (fitted curves) or $k = 4$ (grid) and
+        then stays at the transfer-bias level, $0.004$--$0.006$ nats (fitted) or $0.015$--$0.031$ (grid). With
+        $\alpha = 1$ the bias dominates at every $k$: $0.027$ (fitted) to $0.037$ (grid) nats.
+  \item \model\ \new\ \textbf{A formula splits the regret into bias and seed parts.} It matches the measurements
+        for $k \geq 2$; for one proxy seed it is about $4\times$ too low when $\alpha \leq 0.75$: a single curve is
+        too distorted by the early event for a local expansion.
+  \item \proposal\ \textbf{Next experiment.} Answer both ``how many proxy seeds / what regret'' and the scaling
+        question with one design: many cheap proxy seeds, fresh target seeds, heads and width slices, a chaos test
+        first (Section~\ref{sec:proposal}).
+\end{enumerate}
+\end{infobox}
+
+\section{Data}
+
+\measured\ All numbers come from Stage A (details in the 9 November report).
+\begin{itemize}[leftmargin=12pt]
+  \item Width 256 with 4 heads of dimension 64; depths $L \in \{4, 8, 16\}$; residual exponent
+        $\alpha \in \{0.5, 0.75, 1\}$. At $L = \Lz = 8$ the three $\alpha$ are the same model, so those runs are shared.
+  \item Five learning rates $\eta = 4\times10^{-3} \times \{0.5, 0.75, 1, 1.5, 2\}$. We write
+        $x = \log_2(\eta / 4\times10^{-3})$, so that $x \in \{-1, -0.42, 0, 0.58, 1\}$.
+  \item Eight init seeds (0--7), one fixed data order for every run, $5\times10^7$ training tokens, AdamW.
+  \item The statistic is the final validation loss of each run: 8 seeds $\times$ 5 LRs in each of 7 cells
+        ($L = 8$ shared; $L = 4$ and $L = 16$ for each $\alpha$), 280 runs.
+\end{itemize}
+
+Figure~\ref{fig:data} shows all of it: every other figure and table in this report is computed from these points.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{fig1_landscapes}
+  \caption{\textbf{The data.} Final validation loss of every Stage A run against the learning rate (faint dots: one
+  run each; lines: mean over the 8 seeds, band $\pm$ one standard error; $\star$: best grid point). One panel per
+  depth; at depth 8 the three $\alpha$ are the same model. Same figure as in the 9 November report.}
+  \label{fig:data}
+\end{figure}
+
+\section{How much the seed matters}
+
+\measured\ \inreport\ (the count by LR is \new)
+
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{Size.} At a fixed LR, the 8 seeds have a median sd of $0.03$--$0.05$ nats. Across the whole LR grid
+        (a factor 4), the seed-mean loss changes by $0.11$--$0.16$ nats.
+  \item \textbf{An early two-mode event.} Example: at $L = 8$ and $\times1.5$, 2 of 8 seeds have loss $4.90$ at step
+        250 and the other 6 have $5.2$--$5.5$. At the end of training they are at $3.75$ and $3.87$--$3.97$.
+  \item \textbf{Decided early.} Over the 280 runs, a run's deviation from its cell mean at step 250 predicts its final
+        deviation with $r = 0.74$: about 55\% of the final seed variance is already fixed at step 250.
+  \item \textbf{Where.} 27 runs end more than $0.08$ nats from their cell mean (Figure~\ref{fig:dev}): 21 of them are
+        at $\times1.5$ or $\times2$, and they split evenly between better and worse than the mean. Two modes, not a
+        few failed runs.
+\end{itemize}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{fig3_early_start}
+  \caption{\textbf{The early event.} Left: each run's deviation from its cell mean (the mean of its 8 seeds) at step
+  250 against at the end; most of the final gap is already there at step 250. Right: the 8 seeds of one cell (depth 8,
+  $\times1.5$): two start fast and stay ahead. Same figure as in the 9 November report.}
+  \label{fig:early}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.85\linewidth]{fig8_deviations_by_lr}
+  \caption{\textbf{Where the large deviations are.} Every run's final loss minus the mean of its 8 seeds (same depth,
+  $\alpha$ and LR), by LR. Dark: more than $0.08$ nats away. Counts at the top. They sit at high LR and are as often
+  better as worse.}
+  \label{fig:dev}
+\end{figure}
+
+\section{Seeds add noise to the curve; they do not shift it}\label{sec:shape}
+
+\measured\ \new
+
+\paragraph{Question.} Each seed has a loss-versus-LR curve $F_s(x)$. Write it as the seed-mean curve plus a seed
+deviation, $F_s(x) = \bar F(x) + \delta_s(x)$. Two pictures are possible:
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{Shift:} each seed moves the curve left or right (it ``prefers'' a higher or lower LR). Then
+        $\delta_s$ is mostly a straight line in $x$ near the optimum, and the seed's optimal LR is a real property of
+        the seed.
+  \item \textbf{Noise:} each run gets an independent perturbation. Then $\delta_s$ at one LR says nothing about
+        $\delta_s$ at another, and a seed's optimal LR is only where its noise happened to be lowest.
+\end{itemize}
+
+Figure~\ref{fig:shift} shows the two pictures side by side: on the left, synthetic curves built to follow the shift
+picture; on the right, the measured depth-8 curves. The bottom row removes the seed mean, which is what the two tests
+below analyse.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.82\linewidth]{fig9_shift_vs_noise}
+  \caption{\textbf{Shift or noise?} Left (synthetic, for illustration only): the depth-8 mean curve, fitted by a
+  parabola, shifted left or right by a random amount per seed, with the same spread of optima as measured; the
+  deviations from the seed mean (bottom) are smooth, one slope per seed. Right (measured): the 8 depth-8 seeds; their
+  deviations zigzag from one LR to the next. One seed is highlighted in each column.}
+  \label{fig:shift}
+\end{figure}
+
+\paragraph{Test 1: shape of the deviations.} Over the 5 LRs, each $\delta_s$ is split into five orthogonal
+polynomial components in $x$: constant, linear, quadratic, cubic, quartic. A shift loads the linear component; a
+seed that is better at every LR loads the constant one. The reference (``null'') is the same statistic after shuffling
+seeds within each LR column, which destroys any within-seed structure and leaves pure noise. 4{,}000 shuffles.
+Figure~\ref{fig:tests} summarises both tests; the tables give every cell.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{fig10_noise_tests}
+  \caption{\textbf{The two tests against pure noise.} Gray bars: the range (95\%) that the statistic takes when seeds
+  are shuffled within each LR, i.e.\ under pure noise. Dots: measured. Left: the measured shares sit inside the noise
+  range, including the linear one that a shift would raise. Right: the spread of each seed's own optimum is inside or
+  below the noise range in 6 of 7 cells (the grid version at depth 8 is at its top edge). At depth 4 the optima pile
+  up at the lowest LR, hence the zero spreads.}
+  \label{fig:tests}
+\end{figure}
+
+\begin{table}[H]
+  \centering\small
+  \caption{Share of the seed variance carried by each component, per cell and pooled over the 7 cells. Null: mean
+  share after shuffling seeds within each LR. $p$: fraction of shuffles with a share at least as large as observed.
+  Under noise each share is near $0.2$; the linear null is a little higher because the variance is larger at the
+  ends of the grid.}
+  \label{tab:shape}
+  \tab{tab_followup_shape}
+\end{table}
+
+\textbf{Result.} Pooled over the 7 cells, every component carries the share that shuffled data give (constant
+$0.21$ vs $0.20$; linear $0.20$ vs $0.24$; all $p \geq 0.28$). Individual cells vary (the linear share is $0.40$ for
+$\alpha = 0.5$, $L = 16$), as expected with 8 seeds, but there is no consistent shift component.
+
+\paragraph{Test 2: spread of per-seed optima against noise.} For each seed, its own optimum (best grid point, or
+minimiser of a fitted parabola, no extrapolation outside the grid), then the sd of these optima over the 8 seeds;
+compared with the same sd after shuffling seeds within each LR (1{,}000 shuffles).
+
+\begin{table}[H]
+  \centering\small
+  \caption{sd over seeds of each seed's own optimum, in $\log_2$ units, and its value under pure noise (seeds
+  shuffled within each LR). At $L = 4$ the optimum is at or below the lowest LR, so the optima pile up at the edge
+  (sd $0$ for $\alpha = 1$).}
+  \label{tab:optima}
+  \tab{tab_followup_optima}
+\end{table}
+
+\textbf{Result.} In 6 of 7 cells the observed spread is at or below the noise-only value. The exception is the shared
+$L = 8$ cell ($0.48$ vs $0.31$ on the grid, $p = 0.05$; $0.38$ vs $0.24$ fitted, $p = 0.17$): weak evidence, one test of
+seven.
+
+\paragraph{What it means.} At width 256 with 4 heads, the 9 November results (per-seed optimum shifts with sd
+$0.44$--$0.60$ in $\log_2$, no matched-seed advantage, no seed rank carried across depth) are what noise produces.
+The seed does not carry a preferred learning rate; the early event decides each run separately. Whether this
+changes with more heads, more width or more depth is an open question (Section~\ref{sec:proposal}).
+
+\emph{Note.} In our discussion I quoted a correlation of $-0.06$ between a seed's deviations at neighbouring LRs.
+That statistic is weak: under a shift, pairs on the same side of the optimum correlate positively and pairs that
+straddle it negatively, so the average can be near zero either way. Tests 1 and 2 replace it.
+
+\section{The ``uncoupled'' control was partly coupled}\label{sec:prefix}
+
+\checked\ \new\ --- \textbf{correction to the 9 and 13 November reports}
+
+\paragraph{What the code does.} \code{build()} calls \code{torch.manual\_seed(seed)}, then draws every parameter in
+module order: embedding, block 0, block 1, \dots, final norm, readout. The draws happen on the CPU before the model is
+moved to the GPU, so the same holds on the cluster. Figure~\ref{fig:init} draws the consequence on a common depth axis.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{fig11_init_coupling}
+  \caption{\textbf{Initial weights at the same seed, drawn on a common depth axis.} Top: depth 8, one colour per block.
+  Middle: depth 16 as our code draws it: blocks 0--7 are the depth-8 blocks bit for bit (same colours) but now fill
+  only the first half of the network; blocks 8--15 and the readout are new draws (hatched). Bottom: the protocol's
+  Brownian refinement (Stage B, not built): each depth-8 block is split into two depth-16 children at the same place
+  in depth, so both models follow one path.}
+  \label{fig:init}
+\end{figure}
+
+Building the Stage A models of seed 3 confirms it tensor by tensor:
+
+\begin{table}[H]
+  \centering\small
+  \caption{Initial tensors of Stage A models with seed 3 (configurations from \code{configs/seed\_transfer/stage\_a}).}
+  \label{tab:prefix}
+  \tab{tab_followup_prefix}
+\end{table}
+
+\begin{itemize}[leftmargin=12pt]
+  \item With the same seed, the depth-16 model starts with \emph{exactly} the embedding and the 8 blocks of the
+        depth-8 model, then 8 new blocks and a different readout (correlation $0.000$). Likewise depth 4 inside depth 8.
+  \item The two $\alpha$ at the same depth have identical initial weights: their comparison is fully paired (good).
+  \item The same holds in \texttt{var} and \texttt{scale} (same code).
+\end{itemize}
+
+\paragraph{Consequences.}
+\begin{itemize}[leftmargin=12pt]
+  \item The 9 November report (``the random draws are not aligned'') and the 13 November Stage S report say the
+        opposite; both need this correction.
+  \item The negative result of Section~\ref{sec:shape} is stronger than reported: even sharing the embedding and half
+        of the network did not make a seed's optimum or rank carry over from depth 8 to 16.
+  \item It is still not the coupling of the protocol. Depth 16's first half replays depth 8's blocks with branch scale
+        $1/\sqrt{16}$ instead of $1/\sqrt{8}$, i.e.\ on half the ``time''; the Brownian refinement of the protocol
+        (Stage B) couples the two depths along the same path. The theory's seed-conditioned transfer remains untested.
+  \item For per-seed statistics across depths, the depth-8 and depth-16 runs of one seed are not independent; the
+        resampling in Section~\ref{sec:regret} also reports a held-out version for this reason.
+\end{itemize}
+
+\section{How many proxy seeds, and what regret}\label{sec:regret}
+
+\measured\ \new
+
+\paragraph{Procedure.} Proxy depth $\Lz = 8$; target depth 16 (also 4). For every subset of $k$ of the 8 seeds:
+\begin{enumerate}[leftmargin=14pt]
+  \item average the $k$ proxy curves at depth 8 and pick the LR that minimises the average;
+  \item use that LR at the target depth;
+  \item regret $=$ target seed-mean loss at that LR $-$ minimum of the target seed-mean curve.
+\end{enumerate}
+Figure~\ref{fig:procedure} shows one instance of this procedure on the measured curves. It is then averaged over all
+$\binom{8}{k}$ subsets of seeds.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{fig12_regret_procedure}
+  \caption{\textbf{The regret procedure, once.} Left: at depth 8, the LR is picked as the lowest point of one seed's
+  curve ($k = 1$, blue) or of the mean of all 8 seeds ($k = 8$, black). Right: at depth 16, the regret is how far the
+  seed-mean curve at that LR lies above its minimum (arrows). Here one seed alone picks $\times0.75$ and loses
+  $0.109$ nats; the mean of 8 picks $\times1$ and loses $0.015$.}
+  \label{fig:procedure}
+\end{figure}
+
+Three versions:
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{grid}: LRs restricted to the 5 grid points; target curve over all 8 seeds;
+  \item \textbf{fitted}: a parabola in $x$ is fitted to each mean curve and minimised over the grid range (no
+        extrapolation); regret read off the fitted target curve;
+  \item \textbf{held-out}: grid, but the target curve uses only the seeds \emph{not} in the proxy subset (fresh
+        target seeds, which also removes the prefix coupling of Section~\ref{sec:prefix}); $k \leq 4$.
+\end{itemize}
+\textbf{Per-run floor}: the average, over target seeds, of the loss at the best fixed grid LR minus that seed's own
+best grid LR. It is what each run loses even with a perfect choice of a single LR.
+
+\begin{table}[H]
+  \centering\small
+  \caption{Regret (nats) at the target depth when the LR is chosen from $k$ proxy seeds at depth 8.}
+  \label{tab:regret}
+  \tab{tab_followup_regret}
+\end{table}
+
+\paragraph{Reading.}
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{Grid and held-out agree} (within $0.004$ at depth 16, $0.008$ at depth 4): using the same seeds for
+        proxy and target does not bias the grid numbers much.
+  \item \textbf{Grid and fitted differ by a factor 2--10} for $\alpha \leq 0.75$. The grid version counts whole grid
+        steps (the depth-16 grid optimum is $\times1.5$, one step above depth 8's $\times1$) and its target minimum is
+        taken on a noisy curve, which makes it too low. The fitted version smooths both, but assumes the curve is a
+        parabola, which the heavy top-LR tail violates. The truth is likely between the two.
+  \item \textbf{More proxy seeds help only up to about 2--4.} For $\alpha = 0.5$: from $0.054$ ($k = 1$) to $0.019$
+        ($k = 4$) on the grid, from $0.025$ to $0.006$ fitted. Beyond that the regret no longer moves: what is left is
+        transfer bias, which no number of proxy seeds removes.
+  \item \textbf{$\alpha = 1$ is bias-limited.} The depth-16 optimum is $\times1.78$ the depth-8 one; regret stays at
+        $0.027$ (fitted) to $0.037$ (grid) for every $k$.
+  \item \textbf{Per-run floor} $0.013$--$0.018$ nats at depth 16: the cost of the early event that no LR chosen in
+        advance can recover.
+  \item \textbf{Depth 4 is the opposite case.} The optimum is at or below the lowest LR; the proxy's choice is too
+        high and more proxy seeds make the regret slightly \emph{larger} ($0.062 \to 0.066$ for $\alpha = 0.5$): they
+        only make the wrong choice more consistent. Its per-run floor is near $0$ for $\alpha \geq 0.75$ only because
+        every seed's best grid LR is the lowest one.
+  \item \textbf{Limits.} 8 seeds, one width, a 5-point grid, and a small number of distinct subsets for $k = 1$ (8)
+        and $k = 8$ (1).
+\end{itemize}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{fig7_regret_vs_k}
+  \caption{\textbf{Regret against the number of proxy seeds} (depth 8 $\to$ 16; the averages of
+  Figure~\ref{fig:procedure} over all subsets). Solid: grid; dashed: fitted curves; dotted: the formula of
+  Section~\ref{sec:formula}; gray lines: the formula's bias part and the per-run floor.}
+  \label{fig:regret}
+\end{figure}
+
+\section{A formula for the regret}\label{sec:formula}
+
+\model\ \new
+
+Near the optimum, approximate the seed-mean curves by parabolas with curvature $c_0$ (proxy) and $c_t$ (target), and
+let $\sigma$ be the sd over seeds of the slope $\delta_s'(x^\star_0)$ of a proxy seed's deviation at the proxy
+optimum. Choosing the LR from $k$ proxy seeds then gives, to second order,
+\[
+  R(k) \;\approx\; \frac{c_t}{2}\Big[\, b^2 \;+\; \frac{\sigma^2}{k\, c_0^2}\cdot\frac{N - k}{N - 1} \Big],
+  \qquad b = x^\star_0 - x^\star_t ,
+\]
+where $b$ is the transfer bias in $\log_2$ units and the last factor corrects for drawing $k$ of $N = 8$ seeds
+without replacement. The first term is the \textbf{bias part}, the second the \textbf{seed part}.
+
+\begin{table}[H]
+  \centering\small
+  \caption{Inputs from fitted parabolas (depth 8 $\to$ 16) and the formula against the measured fitted regret
+  (``formula / measured'', nats). Optima as multiples of $4\times10^{-3}$. $c_t$: target curvature (nats per
+  $\log_2$ unit squared). Depth 4 is omitted: its optimum is below the grid.}
+  \label{tab:formula}
+  \tab{tab_followup_decomposition}
+\end{table}
+
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{For $k \geq 2$ the formula matches} (e.g.\ $0.006$ vs $0.007$ for $\alpha = 0.5$, $k = 2$), and the
+        bias part alone gives the plateau.
+  \item \textbf{For $k = 1$ it is too low}: about $4\times$ for $\alpha \leq 0.75$ ($0.007$ vs $0.025$; $0.005$ vs
+        $0.019$), $1.3\times$ for $\alpha = 1$, where the bias dominates anyway. A single seed's curve is
+        distorted far from a parabola by the early event (a slow start at one LR moves its minimiser a long way), so a
+        local expansion does not hold. Averaging two curves already removes most of this.
+  \item \textbf{Why it is useful anyway.} It ties the two questions together:
+        ``what regret'' is $R(k)$ split into bias and seed parts; ``how many proxy seeds'' is the smallest $k$ whose
+        seed part is below a tolerance $\tau$, $k^\star \approx c_t\sigma^2/(2\tau c_0^2)$; and the scaling question
+        is how $b$ and $\sigma$ change with heads, width, depth and $\alpha$. The one-seed regret has to be measured
+        directly.
+\end{itemize}
+
+\section{Proposed next experiment}\label{sec:proposal}
+
+\proposal
+
+\subsection{Questions, each with what is measured and what it decides}
+
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{0.5cm} >{\raggedright\arraybackslash}p{4.3cm} X >{\raggedright\arraybackslash}p{4.0cm}@{}}
+\toprule
+ & Question & Measured & Decides \\
+\midrule
+Q0 & Is a run's outcome a continuous function of its initialization? & Spread of the final loss after a tiny
+perturbation $\varepsilon$ of the initial weights (from a bitwise rerun to a fresh seed), divided by the spread
+across seeds & If $\varepsilon = 10^{-6}$ already gives most of the seed spread, per-seed and coupling questions are
+moot \\
+Q1 & How does seed variability scale with heads, width, depth, $\alpha$? & Seed variance of the loss and of the
+slope $\delta_s'$ near the optimum (the $\sigma$ of Section~\ref{sec:formula}); curvatures & Heuristic from the
+stochastic-flow picture: at $\alpha = \tfrac12$ a plateau in $L$ that falls with the number of heads; at
+$\alpha = 1$ a decay in $L$ \\
+Q2 & Does the population optimum transfer across depth, and how fast? & Bias $b$ for $L = 8 \to 16, 32, 64$ &
+A transfer rate rather than a two-depth contrast \\
+Q3 & Only if Q0 allows: does the protocol's coupling make transfer seed-specific? & Seed variance of the transfer
+error under Brownian coupling vs independent seeds & The test specific to the theory \\
+Q4 & How many proxy seeds, what regret? & $R(k)$ on fresh target seeds, $k = 1$--$8$, bias and seed parts & The
+practical answer, per size \\
+Q5 & Where does the variance come from? & Initialization vs data order vs numerics (GPU type, precision) &
+Reproducibility of the conclusions \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Design}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.9\linewidth]{fig13_design_map}
+  \caption{\textbf{Model shapes}: width against head dimension; diagonals: constant number of heads ($W/d_{\mathrm{head}}$).
+  Black: Stage A (this report). Gray: Stage S \texttt{var}, running; ring: Stage S \texttt{scale}, running. Blue:
+  proposed. The heads slice moves along a vertical line (fixed width, more and smaller heads); the width slice along a
+  horizontal line (fixed head dimension, more heads of the same size).}
+  \label{fig:design}
+\end{figure}
+
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{Heads slice} (closest to the theorem: fixed residual width, more heads; the theorem's heads act on
+        the full state, ours on $W/H$ coordinates): width 512, $d_{\mathrm{head}} \in \{16, 32, 64, 128\}$, i.e.\ 32,
+        16, 8, 4 heads; MLP width fixed. Depths 8, 16, 32, 64; $\alpha \in \{0.5, 1\}$.
+  \item \textbf{Width slice} (the practical muP axis): $d_{\mathrm{head}} = 64$, width 256, 512, 1024 (2048
+        optional); depths 8, 16, 32.
+  \item \textbf{Seeds, unequal by role.} Proxy runs at depth 8 are 4--8$\times$ cheaper than targets at depth
+        32--64, and $R(k)$ resamples proxy seeds: 32 proxy seeds, 8--12 target seeds.
+  \item \textbf{Fresh targets.} Proxy and target seeds disjoint (e.g.\ 0--31 and 100--111), so $R(k)$ is for a new
+        target run and the prefix coupling cannot leak in. $\alpha = 0.5$ and $1$ stay paired on identical weights.
+  \item \textbf{Learning rates.} 5 points around each cell's predicted optimum; fitted and grid analyses side by
+        side; 2 extra points near the optimum in 2--4 anchor cells, which also get more seeds to measure $R(1)$
+        directly and to check the formula.
+  \item \textbf{Reproducibility.} One GPU type (Jean-Zay A100); deterministic mode checked to give bitwise reruns;
+        whole-curve duplicates (4 seeds $\times$ 5 LRs in 4 cells); a data-order cross (4 init $\times$ 4 data seeds);
+        fp32 vs bf16 on complete curves before using bf16; one bridge cell run on both clusters; a $\times4$ token
+        horizon in a few cells; estimands and decision rules written before the runs.
+  \item \textbf{Order.} (1) Stage S \texttt{var} analysis with the statistics of this report, as soon as it lands;
+        (2) Jean-Zay setup and Q0; (3) heads slice; (4) width slice; (5) coupling arm only if Q0 allows it.
+\end{itemize}
+
+\subsection{Cost}
+
+Training compute at $5\times10^7$ tokens per run, from the repository's FLOP counter.
+
+\begin{center}
+\small
+\begin{tabular}{@{}lr@{}}
+\toprule
+Block & PFLOP \\
+\midrule
+Heads slice: 32 proxy seeds, 8 target seeds (12 target seeds) & 47{,}000 (67{,}000) \\
+Width slice: width 256 and 1024, depths 8--32 & $\approx$20{,}000 \\
+Width 2048, depths 8 and 16 (optional) & 26{,}000 \\
+Q0 chaos test & 6{,}600 \\
+Data order, $\times4$ horizon, precision check & 9{,}600 \\
+Coupling arm (only if Q0 allows) & $\approx$20{,}000 \\
+\midrule
+Core total (without the optional and conditional blocks) & 83{,}000--103{,}000 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+At 20--40 TFLOP/s effective per A100, the core total is about 600--1{,}400 A100-hours, within the 2{,}000 available on
+Jean-Zay. The real throughput must be benchmarked first. On the Ceremade cluster ($\approx$65 PFLOP/h) the same work
+would take about two months.
+
+\subsection{Open decisions}
+\begin{enumerate}[leftmargin=14pt]
+  \item Build the Jean-Zay submission path, and add to the trainer a deterministic mode, a weight-perturbation option
+        (for Q0) and a fresh-seed-per-depth option.
+  \item Training horizon: the same $5\times10^7$ tokens at every size (the theorem's fixed horizon), with the
+        $\times4$ check on the side, or tokens proportional to parameters.
+  \item The tolerance $\tau$ that defines ``enough proxy seeds'' (for instance $0.005$ nats, about half the
+        difference between two identical runs on different GPUs, $0.009$).
+\end{enumerate}
+
+\appendix
+\section{Reproduction}
+
+\begin{itemize}[leftmargin=12pt]
+  \item \path{.venv/bin/python}~\path{cluster/seed_transfer_followup.py} reads
+        \path{results/seed_transfer/stage_a/analysis.json} (written by \code{cluster/seed\_transfer\_analysis.py} from
+        the run folders) and writes \code{stage\_a/followup.json}, \code{fig7\_regret\_vs\_k} and the
+        \code{tab\_followup\_*.tex} tables used here. The prefix-coupling check builds the models from
+        \code{configs/seed\_transfer/stage\_a/}.
+  \item Shuffle tests: 4{,}000 (Table~\ref{tab:shape}) and 1{,}000 (Table~\ref{tab:optima}) permutations, seed 13.
+        Parabolas: least squares in $x$ over the 5 grid points, minimised over $[-1, 1]$.
+  \item The cost figures come from \code{depthlab.compute.flops\_per\_token} with the Stage S shapes (SwiGLU width
+        $11/4 \times$ model width) and \code{SEEDTR\_GPU\_MEMORY\_GB=60}.
+\end{itemize}
+
+\end{document}

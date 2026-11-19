@@ -1,0 +1,632 @@
+% Why the optimal base LR moves with depth in our runs and not in CompleteP / Complete^(d)P.
+% Sources: depthlab/parameterization.py (our rules), the run configs and param_report.json files,
+% cluster/depth_series_analysis.py (depth_series/analysis.json), cluster/lr_drift_mechanism.py (lr_drift/analysis.json),
+% cluster/plateau_probe.py (plateau_probe/*.json, local MPS runs),
+% Dey et al. arXiv:2505.01618v4 and Mlodozeniec et al. arXiv:2512.22382v1 (tables checked against the page images).
+% Build from this directory:
+%   latexmk -pdf -interaction=nonstopmode -halt-on-error report_2026-11-18_lr_transfer_vs_completep.tex && latexmk -c
+
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[english]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[a4paper,margin=1.9cm,headheight=15pt,footskip=28pt]{geometry}
+\usepackage[dvipsnames,table]{xcolor}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{enumitem}
+\usepackage[most]{tcolorbox}
+\usepackage{fancyhdr}
+\usepackage{lastpage}
+\usepackage{titlesec}
+\usepackage{parskip}
+\usepackage{caption}
+\usepackage{float}
+\usepackage{graphicx}
+\usepackage{xurl}
+\usepackage{hyperref}
+
+\definecolor{DepthNavy}{HTML}{17324D}
+\definecolor{DepthBlue}{HTML}{276A9C}
+\definecolor{DepthCyan}{HTML}{DDEFF7}
+\definecolor{DepthGreen}{HTML}{317A5B}
+\definecolor{DepthGreenLight}{HTML}{E8F5EE}
+\definecolor{DepthOrange}{HTML}{A95920}
+\definecolor{DepthOrangeLight}{HTML}{FFF0E4}
+\definecolor{DepthGray}{HTML}{52514E}
+\definecolor{DepthGrayLight}{HTML}{EFEEEB}
+\definecolor{DepthPurple}{HTML}{5B3F8C}
+\definecolor{DepthPurpleLight}{HTML}{EFEAF7}
+
+\hypersetup{colorlinks=true, linkcolor=DepthBlue, urlcolor=DepthBlue, citecolor=DepthBlue}
+\titleformat{\section}{\large\bfseries\color{DepthNavy}}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\normalsize\bfseries\color{DepthNavy}}{\thesubsection}{0.6em}{}
+\captionsetup{font=small, labelfont={bf,color=DepthNavy}}
+\setlist{itemsep=2pt, topsep=3pt}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\small\color{DepthGray}Seed-transfer campaign --- LR depth transfer against CompleteP and Complete$^{(d)}$P}
+\rhead{\small\color{DepthGray}18 November 2026}
+\cfoot{\small\color{DepthGray}\thepage\ / \pageref*{LastPage}}
+\renewcommand{\headrulewidth}{0.3pt}
+
+\graphicspath{{lr_drift/}{depth_series/}{results/seed_transfer/lr_drift/}{results/seed_transfer/depth_series/}}
+\newcommand{\lab}[3]{{\setlength{\fboxsep}{1.5pt}\colorbox{#2}{\textcolor{#1}{\footnotesize\textbf{#3}}}}}
+\newcommand{\measured}{\lab{DepthGreen}{DepthGreenLight}{MEASURED}}
+\newcommand{\model}{\lab{DepthOrange}{DepthOrangeLight}{MODEL}}
+\newcommand{\proposal}{\lab{DepthGray}{DepthGrayLight}{PROPOSAL}}
+\newcommand{\paper}{\lab{DepthPurple}{DepthPurpleLight}{PAPER}}
+\newtcolorbox{infobox}[1]{colback=DepthCyan, colframe=DepthBlue, boxrule=0.5pt, arc=2pt, left=6pt, right=6pt,
+  title={\bfseries #1}, coltitle=white, colbacktitle=DepthBlue}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\CP}{CompleteP}
+\newcommand{\CdP}{Complete$^{(d)}$P}
+\newcommand{\ebase}{\eta_\text{base}}
+\newcommand{\rd}{$^\dagger$}
+
+\begin{document}
+
+\begin{center}
+  {\LARGE\bfseries\color{DepthNavy} Why our optimal LR moves with depth}\\[4pt]
+  {\large Our setup, CompleteP and Complete$^{(d)}$P side by side, and hypotheses}\\[4pt]
+  {\small\color{DepthGray} 18 November 2026 \quad$\cdot$\quad Stage A shape (width 256, 4 heads), 1,160 runs, 8 seeds
+  \quad$\cdot$\quad \code{cluster/depth\_series\_analysis.py}, \code{cluster/lr\_drift\_mechanism.py}}
+\end{center}
+
+\begin{infobox}{How to read this report}
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\paper & stated in Dey et al.\ (\CP, arXiv:2505.01618v4) or Mlodozeniec et al.\ (\CdP, arXiv:2512.22382v1), with the page.
+Values marked \rd\ are read off a figure or derived by us from stated numbers; the papers do not print them. \\
+\measured & from our runs (final validation loss at $5\times10^7$ tokens, training-loss curves, theory-check JSONs). \\
+\model & an argument or extrapolation; not a result. \\
+\proposal & an experiment to run. \\
+\end{tabularx}
+Throughout, ``LR'' on an axis is $\ebase$, the base LR before any width or depth factor; a ``drift'' is the exponent $\gamma$ in
+$\eta^*(L) \propto L^{\gamma}$ for the optimal $\ebase$, fitted as the slope of $\log_2 \eta^*$ against $\log_2 L$ ($\gamma = 0$: transfer). $L$ counts layers (one attention and one
+MLP block each) in all three works.
+\end{infobox}
+
+\begin{infobox}{Summary}
+\begin{enumerate}[leftmargin=14pt]
+  \item \textbf{Our scaling rules are \CP's Table 1, row for row} (checked in code and in each run's
+        \code{param\_report.json}). In Stage A the width is the base width, so only the depth factors act: residual
+        branches $\times m_L^{-\alpha}$, hidden and norm LR $\times m_L^{\alpha-1}$, hidden Adam $\epsilon$ $\times
+        m_L^{-\alpha}$. Our measured drift is therefore a drift \emph{after} \CP's normalization.
+  \item \textbf{The papers disagree with us at $\alpha = 1$, not at $\alpha = \frac12$.} \CP\ (Fig.~2) sees no drift
+        from depth 2 to 128 at $\alpha = 1$ and an upward drift of about $\gamma = 0.3$\rd\ at $\alpha = \frac12$;
+        \CdP\ (Fig.~2, with QK-norm and z-loss) sees none, or one grid step down, at both. We measure $\gamma = 0.45$
+        ($\alpha = \frac12$) and $0.65$ ($\alpha = 1$) over depths 4--16.
+  \item \textbf{Ten setup differences} (Section~\ref{sec:mismatch}). The ones that can move the optimum with depth at
+        $\alpha = 1$: the base depth (8 against 2, which makes our residual branches 4 times larger at the same depth;
+        not absorbed by $\ebase$), the batch (8 times fewer tokens per step than \CP), and the attention logits (no
+        QK-norm, scale $1/d_\text{head}$). Adam $\epsilon$ is ruled out; weight decay can act at $\alpha = \frac12$ only;
+        the number of steps is close to \CP's (corrected 18 November, evening: \CP\ trains 6 times more tokens, through
+        its 8 times larger batch; at equal depth the non-embedding sizes are the same).
+  \item \measured\ \textbf{Our optimum sits a factor 1.5 below an early-training threshold that rises with depth.}
+        Above a threshold LR $\eta_c(L)$ the runs leave the initial plateau (loss $\approx 7$) more slowly: the median
+        step to reach training loss 5 jumps from about 250 to 350--440. $\eta_c$ rises with depth like the optimum
+        ($\eta_c/\eta^* = 1.2$--$1.75$), and within a cell the escape step predicts the final loss ($r = 0.72$). The
+        papers' landscapes are smooth bowls; ours has a cliff.
+  \item \measured\ \textbf{The plateau is a collapse to the unigram solution} (Section~\ref{sec:plateau}, local probe).
+        In 20 steps the blocks write one vector into every position (final stream $99.98\%$ common, 300 times the
+        embedding), and the readout cannot see the token. Base depth 2 or an embedding $\times10$ removes it at the same
+        LR and ends lower; a final-norm bias does not.
+  \item \textbf{Seven hypotheses} (Section~\ref{sec:hyp}), and a four-arm ablation at depths 4 and 16 (base depth 2;
+        batch $\times4$; attention scale $1/N$; no weight decay), about 290 GPU-hours on Ceremade, that tests the three
+        leading ones. A consequence for the protocol: at 20 tokens per parameter, \CdP's horizon rule predicts a
+        \emph{downward} drift, $\gamma = -0.5$, which would cancel ours and make the LR look transferable
+        (H6).
+\end{enumerate}
+\end{infobox}
+
+\section{The scaling rules}\label{sec:rules}
+
+$m_N = N/N_\text{base}$ (width), $m_L = L/L_\text{base}$ (depth); \CdP\ adds $m_B$ (batch) and $m_D$ (tokens).
+Blank in the papers' tables means ``no factor''. Multipliers act on the base values $\sigma_\text{base}^2$,
+$\ebase$, $\epsilon_\text{base}$, $\lambda_\text{base}$.
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.0cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\toprule
+Quantity & \CP\ (Table 1, p.\,4) \paper & \CdP\ (Table 1, p.\,5) \paper & Ours (\code{scaling\_for}) \\
+\midrule
+Residual branch & $m_L^{-\alpha}$ & $m_L^{-\alpha}$ & $m_L^{-\alpha}$ \\
+Hidden init var. & $m_N^{-1}$ & $m_N^{-1}$ & $m_N^{-1}$ ($\sigma = 0.02$) \\
+Hidden LR & $m_N^{-1} m_L^{\alpha-1}$ & $m_N^{-1} m_L^{\alpha-1} \cdot \sqrt{m_B/m_D}$ & $m_N^{-1} m_L^{\alpha-1}$ \\
+Hidden bias / norm LR & $m_L^{\alpha-1}$ & $m_L^{\alpha-1} \cdot \sqrt{m_B/m_D}$ & $m_L^{\alpha-1}$ (norm gains; no biases) \\
+Hidden weight decay & $\lambda\, m_N$ (no depth factor) & $\lambda\, m_N \cdot \sqrt{m_B/m_D}$ & $\lambda\, m_N$, $\lambda = 0.1$ \\
+Embedding init / LR & $1$ / $1$ & $1$ / $\sqrt{m_B/m_D}$ & $1$ / $1$ \\
+Final norm LR & $1$ & $\sqrt{m_B/m_D}$ & $1$ \\
+Unembedding & init $1$, LR $1$, forward $\times m_N^{-1}$ & init $m_N^{-2}$, LR $m_N^{-1}$, no forward factor & init $1$, LR $1$, forward $\times m_N^{-1}$ \\
+Adam $\epsilon$, hidden & $m_N^{-1} m_L^{-\alpha}$ & $m_N^{-1} m_L^{-\alpha} \cdot \sqrt{m_D/m_B}$ & $m_N^{-1} m_L^{-\alpha}$ \\
+Adam $\epsilon$, embedding & $m_N^{-1}$ (corrected in v4, fn.\,4) & $m_N^{-1}$ & $m_N^{-1}$ \\
+Adam $\epsilon$, unembedding & $m_N^{-1}$ & $1$ & $m_N^{-1}$ \\
+QK-norm & --- & $\epsilon \times m_L^{-\alpha}$ & --- (none) \\
+$1-\beta_1$, $1-\beta_2$ & fixed & $\times\, m_B/m_D$ & fixed \\
+Iterations & fixed tokens, or 20 TPP & $\propto m_D/m_B$ & fixed (1,525) \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{Width and depth: identical in all three} for every module we have. \CdP's unembedding (no forward
+        factor, init $m_N^{-2}$, LR $m_N^{-1}$) is the same dynamics under Adam up to $\epsilon$ (\model: moving a
+        constant forward factor $c$ into the weight multiplies its init std and Adam step by $c$). In Stage A,
+        $m_N = 1$ and none of the width factors act.
+  \item \textbf{What \CdP\ adds is the batch and horizon factors} (an SDE argument, \S2.2--2.3): at fixed batch,
+        multiplying the tokens by $\kappa$ divides the LR and weight decay by $\sqrt\kappa$. Our depths all train for
+        the same 1,525 steps at the same batch, so these factors are 1 for every depth in Stage A.
+  \item \textbf{Our depth unit.} $L_\text{base} = 8$ (ours), $2$ (\CP; not stated for \CdP's depth sweep). The
+        LR factor $m_L^{\alpha-1}$ only rescales $\ebase$ when the base changes, but the \emph{forward} factor
+        $m_L^{-\alpha} = (L_\text{base}/L)^\alpha$ does not: at the same depth our branches are $(8/2)^\alpha$ larger
+        than \CP's, 2 times at $\alpha = \frac12$ and 4 times at $\alpha = 1$ (Section~\ref{sec:mismatch}, item 1).
+\end{itemize}
+
+\section{Architecture, optimizer and training}\label{sec:setup}
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{2.9cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\toprule
+& \CP\ \paper & \CdP\ \paper & Ours (Stage A config) \\
+\midrule
+Normalization & pre-LN, LayerNorm with gain and bias & pre-norm with multipliers and biases; \textbf{QK-norm} & pre-norm, RMSNorm, gain only \\
+Positions & ALiBi & not stated & RoPE ($\theta = 10^4$) \\
+MLP & ReLU$^2$, $4N$ & two matrices with biases; activation not stated & SwiGLU, 704 ($2.75N$) \\
+Attention logits & ``$Q^\top K/N$'' (text; reference code $1/d_\text{head}$) & not stated (QK-norm) & $1/d_\text{head} = 1/64$ \\
+Loss & cross-entropy & cross-entropy $+$ \textbf{z-loss} & cross-entropy \\
+Biases & LN and hidden biases (Table 1 rows) & yes & none \\
+Embeddings & untied & untied & untied \\
+Tokenizer, context & GPT-2 (about 50k\rd), 2,048 & not stated & 4,096-token BPE, 512 \\
+Data & SlimPajama & RedPajama & FineWeb sample (2B tokens) \\
+Base shape & $N = 256$, $L = 2$, $d_\text{head} = 64$ & not stated for Fig.~2 (head dim fixed) & $N = 256$, $L = 8$, $d_\text{head} = 64$, 4 heads \\
+Adam $\epsilon_\text{base}$; $\beta$ & $10^{-16}$; $(0.9, 0.95)$ & swept $10^{-14}$--$10^{-7}$; swept & $10^{-8}$; $(0.9, 0.95)$ \\
+Weight decay & $0$ in the LR sweeps (Fig.~2); $\tau_\text{EMA} = 0.14$ rule at 20 TPP & swept; optimum $\approx 0.1$\rd\ (50M) & $0.1$, PyTorch AdamW (decay $\propto$ LR) \\
+Batch & 128 seq.\ $\times$ 2,048 $= 262{,}144$ tokens (Fig.~2) & not stated (multiples $\frac18$--$4$) & 64 seq.\ $\times$ 512 $= 32{,}768$ tokens \\
+Schedule & warmup $\min(10\%, 375\text{M tokens})$, linear decay to 0 & cosine; warmup not stated & warmup 152 steps (10\%), linear decay to $0.1\times$ \\
+Clipping, precision & not stated & not stated & none, fp32 \\
+Base optimum & $\ebase = 2^{-8} = 3.9\times10^{-3}$ (p.\,24) & $\approx 10^{-2}$ at small depth\rd & $\approx 3.7\times10^{-3}$ (vertex $\times0.92$ at $L = 8$) \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\section{The depth-transfer evidence}\label{sec:evidence}
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{2.5cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\toprule
+& \CP\ Fig.~2 \paper & \CP\ Fig.~3 \paper & \CdP\ Fig.~2 \paper & Ours, Stage A \measured \\
+\midrule
+Width & 256 & 256 & not stated & 256 \\
+Depths & 2--128 & 2--128 & 4--128 & 4--24 \\
+Tokens; steps & 300M; 1,144 & 20 per parameter; varies & not stated & 50M; 1,525 \\
+Tokens per param. & $\approx 11 \to 2.4$\rd & 20 & not stated & $9.4 \to 2.3$ \\
+per non-emb.\ param. & $\approx 190 \to 3$\rd & --- & not stated & $15.6 \to 2.6$ \\
+Model size & $\approx 27$--126M\rd & same & not stated & 5--21M \\
+LR grid ratio & 2 & 2 & $\sqrt{10} \approx 3.2$ & $\sqrt2$ (8 seeds) \\
+Seeds & not stated (no error bars) & not stated & 3 & 8 \\
+Landscape & smooth bowls & flatter bowls & smooth, flat bowls & jump above the optimum, then a plateau \\
+Drift, $\alpha = \frac12$ & $2^{-8} \to 2^{-6}$ over $2 \to 128$: $\approx +0.3$/doubling\rd & to $\approx 2^{-5}$ at 128\rd & $10^{-2} \to 3\times10^{-3}$ from depth 24: one step \emph{down}\rd & $+0.45$ $[0.28, 0.65]$ (4--16) \\
+Drift, $\alpha = 1$ & none within one grid step ($2^{-8}$; ties with $2^{-7}$ at 4 and 8)\rd & none ($2^{-8}$--$2^{-7}$)\rd & $10^{-2} \to 3\times10^{-3}$ from depth 64: one step down\rd & $+0.65$ $[0.58, 0.72]$ (4--16) \\
+\bottomrule
+\end{tabularx}
+\end{center}
+{\small \rd\ Tokens per parameter of \CP: our arithmetic, $12N^2L$ non-embedding parameters plus $2 \times 50{,}257
+\times 256$ embedding parameters (GPT-2 vocabulary assumed). Drifts of the papers: grid points marked as optimal in
+their figures.}
+
+\subsection*{Model size: embedding and non-embedding parameters}
+
+The model sizes above differ by a factor of about 5, but the transformer bodies have the same size at the same depth:
+nearly all of the gap is in the embedding tables (input embedding plus untied readout, $2 V N$), and it is the same at
+every depth. The rest of the headline gap comes from the depth ranges (\CP's 126M is depth 128, which we do not train).
+
+\begin{center}\small
+\begin{tabular}{r rrrr rrrr}
+\toprule
+& \multicolumn{4}{c}{Ours ($V = 4{,}096$) \measured} & \multicolumn{4}{c}{\CP\ ($V = 50{,}257$)\rd} \\
+\cmidrule(lr){2-5}\cmidrule(lr){6-9}
+Depth & non-emb. & emb. & total & emb.\ share & non-emb. & emb. & total & emb.\ share \\
+\midrule
+2   & ---     & ---    & ---     & ---    & $1.57$   & $25.73$ & $27.30$  & $94\%$ \\
+4   & $3.21$  & $2.10$ & $5.31$  & $40\%$ & $3.15$   & $25.73$ & $28.88$  & $89\%$ \\
+8   & $6.43$  & $2.10$ & $8.52$  & $25\%$ & $6.29$   & $25.73$ & $32.02$  & $80\%$ \\
+16  & $12.85$ & $2.10$ & $14.95$ & $14\%$ & $12.58$  & $25.73$ & $38.31$  & $67\%$ \\
+24  & $19.28$ & $2.10$ & $21.38$ & $10\%$ & $18.87$  & $25.73$ & $44.61$  & $58\%$ \\
+64  & ---     & ---    & ---     & ---    & $50.33$  & $25.73$ & $76.06$  & $34\%$ \\
+128 & ---     & ---    & ---     & ---    & $100.66$ & $25.73$ & $126.39$ & $20\%$ \\
+\midrule
+Tokens & \multicolumn{4}{c}{50M} & \multicolumn{4}{c}{300M (Fig.~2)} \\
+per param. & \multicolumn{4}{c}{$9.4 \to 2.3$ (depth 4--24)} & \multicolumn{4}{c}{$11 \to 2.4$ (depth 2--128)} \\
+per non-emb. & \multicolumn{4}{c}{$15.6 \to 2.6$} & \multicolumn{4}{c}{$191 \to 3.0$} \\
+\bottomrule
+\end{tabular}
+\end{center}
+{\small Millions of parameters. Ours: \code{depthlab/compute.py}, \code{parameter\_counts}, Stage A configs (width 256,
+SwiGLU with hidden size 704, two RMSNorm gains per block, final norm; 803,328 parameters per block). \CP: $12N^2L$
+non-embedding (4 attention matrices, MLP $4N$; biases and norms omitted) and $2 \times 50{,}257 \times 256$ untied
+embeddings, GPT-2 vocabulary assumed, computed at the same depths whether or not they are in \CP's grid. Embedding
+tables: 12.3 times larger in \CP; per block: ours 2\% larger.}
+
+\model\ \textbf{Can the embedding gap explain the drift? Unlikely on its own.} The embedding and readout have the same
+initialization, LR ($\ebase$, with no depth factor) and vocabulary at every depth, in both setups. A difference that is
+the same at every depth can shift the level of the optimum but not its slope $\gamma$, unless it interacts with depth.
+The number of rows does not enter Adam's per-coordinate step. At initialization the readout's gradient into the
+residual stream, $W_U^\top(p - e_y) \approx -W_U[y]$ for a near-uniform $p$, has a norm independent of $V$, so the
+backward signal reaching the blocks does not depend on the vocabulary. Three ways it could still act:
+\begin{enumerate}[leftmargin=14pt, label=(\roman*)]
+  \item \textbf{Through the task.} The vocabulary sets the unigram plateau and the size of the bigram table that the
+        embedding-to-readout path has to learn ($4{,}096^2$ against $50{,}257^2$ entries, through rank 256). Our drift
+        is carried by the escape from that plateau (H1), and the papers do not show their early training. This is
+        possible, but there is no argument for a sign or size.
+  \item \textbf{Through gradient sparsity.} With 50k tokens, many embedding and readout rows are absent from a given
+        batch, and Adam gives them large normalized steps when they reappear; with 4k tokens and our batch, nearly every
+        row is updated at every step. This changes the effective LR of the embedding group, which is H7's channel. It
+        moves the drift only if the best embedding LR and the best hidden LR change differently with depth.
+  \item \textbf{Through parameter accounting (certain, but only at 20 tokens per parameter).} \CP's total size is
+        dominated by the embeddings at small depth: from depth 4 to 16 it grows by $\times1.33$, ours by $\times2.8$.
+        At 20 tokens per parameter (their Fig.~3, our H6) the horizon therefore grows much less with depth for them. H6's
+        horizon rule then predicts a downward drift of $\gamma \approx -0.1$ for \CP\ against $-0.37$ for us over 4--16
+        (instead of the $-0.5$ that assumes steps $\propto L$). This does not concern their Fig.~2 or our Stage A, which
+        train a fixed number of tokens at every depth.
+\end{enumerate}
+\textbf{Tests.} \code{abl\_modlr} (embedding and readout LR $\times\frac14$--$4$ at depths 4 and 16, H7) and
+\code{abl\_emb10} (embedding output $\times10$) are configured in \code{cluster/seed\_transfer.py} and not yet run. A
+direct test, a GPT-2-vocabulary arm, needs a retokenized dataset and costs about $1.7\times$ (depth 16) to $3.2\times$
+(depth 4) per run, because of the readout matmul.
+
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{At $\alpha = \frac12$ we agree with \CP}: the optimum rises with depth as $L^{\gamma}$,
+        $\gamma \approx 0.3$--$0.45$. \CP\ explains it by laziness: at $\alpha < 1$ the non-linear part of each block's update vanishes
+        with depth, so ``we do not expect these HPs to be optimal when scaling depth'' (p.\,10). \CdP\ does not see it
+        (with or without QK-norm).
+  \item \textbf{At $\alpha = 1$ we disagree with both.} Our rise from depth 4 to 16, a factor 2.5, would move \CP's
+        argmin on its factor-2 grid by one or two points; at depths 4 and 8 their near-ties lean the other way ($2^{-7}$).
+        Against \CdP\ the contradiction is weaker: a rise by a factor 2.8 from 4 to 24 fits inside one of their grid cells
+        on flat bowls, but they see no rise beyond 24 either.
+  \item \textbf{Scale.} \CdP\ notes that transfer ``start[s] degrading at smaller scales'' and that a 58M proxy
+        already pays a penalty (p.\,15, Fig.~12). Our Stage A models are 5--21M and \CP's 27--126M\rd, but at equal
+        depth the bodies are the same size (3.2M against 3.1M at depth 4, 12.9M against 12.6M at depth 16); the gap is
+        their GPT-2 embedding tables (25.7M against 2.1M) and their deeper range (table above).
+\end{itemize}
+
+\section{What differs, and what each difference can do}\label{sec:mismatch}
+
+Ordered by how plausibly each can produce a depth drift \emph{at $\alpha = 1$}, where the disagreement is.
+
+\begin{enumerate}[leftmargin=14pt]
+  \item \textbf{Base depth 8 against 2: our residual branches are larger.} \model\ At depth $L$ each block is
+        multiplied by $(L_\text{base}/L)^\alpha$. At $\alpha = 1$ ours is $8/L$ (2 at depth 4, 0.5 at 16), \CP's is $2/L$
+        (0.5 and 0.125). A forward factor changes the network, not just $\ebase$: our depth-$L$ network has the
+        per-block size of \CP's depth-$L/4$ network. Finite-depth corrections to the optimum, if they decay with depth,
+        are therefore larger at our depths 4--24 than at \CP's. \measured\ At initialization the first block's increment
+        is 3.3 times the embedding at depth 4 and 0.8 times at depth 16 ($\alpha = 1$); see Section~\ref{sec:new}.
+  \item \textbf{Batch: 8 times fewer tokens per step than \CP} (32,768 against 262,144; 2 times fewer sequences), at a
+        similar number of steps (1,525 against 1,144). More gradient noise per step. \CdP's SDE rule ties the LR to
+        the batch ($\eta \propto \sqrt{B}$ at fixed tokens), but at a fixed batch it has no depth term; whether the noise
+        acts differently at different depths is hypothesis H3.
+  \item \textbf{Attention logits.} No QK-norm, no z-loss, scale $1/d_\text{head} = 1/64$. \CP's text says $Q^\top K/N$,
+        which at $N = 256$ would be 4 times smaller logits (their reference code uses $1/d_\text{head}$; unresolved, see
+        \url{docs/parameterization_spec.md}, issue 4). \CdP\ uses QK-norm, which ``improve[s] stability'' (p.\,4,
+        Fig.~13).
+  \item \textbf{Vocabulary and context.} 4,096 tokens and 512 positions against GPT-2 and 2,048. \measured\ Every run
+        spends its first 60--80 steps on a plateau at loss $\approx 7$ (the unigram level), and the outcome is decided by
+        how fast it leaves it (Section~\ref{sec:new}). Whether the papers' runs have such a plateau is not shown.
+  \item \textbf{Weight decay $0.1$ against $0$ (\CP's sweep).} \model\ Decay is applied as $p \leftarrow p(1 -
+        \eta_t\lambda)$ with the group LR, so on hidden matrices the integrated decay is $\ebase\, m_L^{\alpha-1}\lambda
+        \sum_t s_t$ ($\sum_t s_t \approx 0.55 \times 1{,}525$). At $\times1$: $0.33$ at depth 8, and at $\alpha = \frac12$
+        $0.48$ at depth 4, $0.19$ at depth 24; at $\alpha = 1$ it is the same at every depth. It can contribute to the
+        $\alpha = \frac12$ drift, not to the $\alpha = 1$ drift.
+  \item \textbf{Normalization, activation, positions} (RMSNorm/LayerNorm, SwiGLU/ReLU$^2$, RoPE/ALiBi). \CP\ states
+        that none of these needs a change of rule (App.~D.1, p.\,20). They change $O(1)$ constants, which matter at
+        finite depth only through items 1 and 4.
+  \item \textbf{Final LR $0.1\times$ against 0, linear against cosine.} Same shape at every depth; no depth term.
+  \item \textbf{Adam $\epsilon = 10^{-8}$ against $10^{-16}$: ruled out.} \measured\ The median $\sqrt{\hat v}$ is
+        1,100--9,900 times $\epsilon$ in every run, and no coordinate falls below it (theory-checks report).
+  \item \textbf{Horizon: same steps, 6 times fewer tokens.} Corrected on 18 November (evening). Steps are similar
+        (1,525 against \CP's 1,144) and the same at every depth. Counted with the embeddings, tokens per parameter look
+        similar ($9.4 \to 2.3$ against $\approx 11 \to 2.4$\rd), but \CP's GPT-2 embeddings are 26M parameters. At equal
+        depth our non-embedding sizes are the same as theirs (12.9M against 12.6M\rd\ at depth 16), and they train on
+        300M tokens against our 50M: 6 times more data per non-embedding parameter, all of it through the 8 times larger
+        batch (item 2). \CdP's horizon rule depends on steps and batch, which do not change with depth here, so it
+        predicts no drift; the difference with \CP\ is a batch (noise) difference, H3.
+  \item \textbf{Measurement.} \CP\ uses LRs a factor 2 apart and does not state seeds; \CdP\ a half-decade grid and 3 seeds,
+        on flat bowls. With our grid (ratio $\sqrt2$) and 8 seeds the 95\% interval of $\gamma$ is $\pm0.08$--$0.16$; a single optimum per depth on their grids is known to about one grid step. Their ``transfer'' and our drift are compatible only if the drift is below about
+        one grid step over their depth range, which at $\alpha = 1$ it is not for \CP.
+\end{enumerate}
+
+\section{New measurements: the optimum sits below an escape threshold}\label{sec:new}
+
+\measured\ \code{cluster/lr\_drift\_mechanism.py} on the 1,160 Stage A runs (training loss logged every 10 steps,
+smoothed over 50).
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{figE1_escape_threshold}
+  \caption{\textbf{Left, middle}: median (8 seeds) step at which the training loss falls below 5, against LR, per depth;
+  dotted: 300 steps. \textbf{Right}: the threshold $\eta_c$ (LR at which that median first exceeds 300 steps, above the
+  fastest LR) and the optimum (vertex of the final-loss landscape), against depth.}
+\end{figure}
+
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{Two regimes.} Below a threshold LR the median escape step (training loss below 5) is 230--280 at every
+        depth and $\alpha$. Above it, 350--500. No spike, no NaN: above the threshold the runs simply leave the plateau
+        more slowly (at depth 4, $\alpha = 1$: training loss 5.21 at step 200 with $\times0.5$, 5.71 with $\times4$).
+  \item \textbf{The threshold moves with depth like the optimum:}
+\end{itemize}
+
+\begin{center}\small
+\begin{tabular}{lcccccc}
+\toprule
+& \multicolumn{6}{c}{$\eta_c$ / optimum (vertex), LR multiplier $\times 4\times10^{-3}$, at depth} \\
+$\alpha$ & 4 & 6 & 8 & 12 & 16 & 24 \\
+\midrule
+$\frac12$ & $1.00$ / $0.62$ & $1.26$ / $0.85$ & $1.42$ / $0.93$ & $1.56$ / $0.99$ & $1.62$ / $1.24$ & $> 2$ / $\ge 2$ \\
+$0.75$ & $0.64$ / $0.52$ & $1.13$ / $0.78$ & $1.42$ / $0.93$ & $1.57$ / $0.98$ & $1.69$ / $1.14$ & $> 2$ / $1.39$ \\
+$1$ & $0.60$ / $0.50$ & $1.20$ / $0.77$ & $1.42$ / $0.93$ & $1.70$ / $1.11$ & $2.21$ / $1.26$ & $> 2$ / $1.37$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+{\small Slope of $\log_2\eta_c$ against $\log_2 L$ (4--16): $0.34$, $0.66$, $0.86$; of the optimum: $0.45$, $0.53$,
+$0.65$. Depth 24 has LRs up to $\times2$ only. Depths 8 and 16 include the identical \texttt{var} runs at $\times0.71$ and
+$\times1.41$ (each run counted once).}
+
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{The optimum is a factor 1.2--2.0 below $\eta_c$}, and within a cell the escape step predicts the
+        final loss ($r = 0.72$, 1,400 run-alphas): seeds that escape later end higher, with a gap already 0.8 nats at
+        step 250 (e.g.\ $\alpha = \frac12$, depth 16, $\times2$: seeds 1, 5, 6 end at 3.63--3.69, the others at
+        3.88--4.01). The jump and plateau of the final-loss landscape above the optimum is this slow escape.
+  \item \textbf{At initialization the stream is mostly block output, and its composition depends on depth.} RMS of the
+        residual stream entering the final norm, and of the first block's increment, relative to the embedding
+        (std 0.02), mean of 8 seeds:
+\end{itemize}
+
+\begin{center}\small
+\begin{tabular}{lcccccc}
+\toprule
+& \multicolumn{6}{c}{at depth} \\
+& 4 & 6 & 8 & 12 & 16 & 24 \\
+\midrule
+final stream / embedding, $\alpha = \frac12$ & $10.7$ & $11.7$ & $12.3$ & $12.8$ & $13.1$ & $13.4$ \\
+final stream / embedding, $\alpha = 1$ & $15.6$ & $13.6$ & $12.3$ & $10.3$ & $9.0$ & --- \\
+block 0 increment / embedding, $\alpha = \frac12$ & $2.34$ & $1.91$ & $1.65$ & $1.35$ & $1.17$ & $0.95$ \\
+block 0 increment / embedding, $\alpha = 1$ & $3.31$ & $2.20$ & $1.65$ & $1.10$ & $0.82$ & --- \\
+\bottomrule
+\end{tabular}
+\end{center}
+{\small Theory-check JSONs, runs at $\times1$ (depth 24 at $\alpha = 1$ not checked yet). After training the final
+stream is 40--220 times the embedding.}
+
+\model\ The token identity reaches the first block as a small signal under block outputs that are 1--3 times larger, and
+this ratio is not depth-invariant: at $\alpha = 1$ the summed branch variance at initialization scales as $L\, m_L^{-2}
+\propto 1/L$, at $\alpha = \frac12$ as $L\,m_L^{-1} = $ constant but with each block $\propto 1/L$. \CP's desiderata
+fix the \emph{order} in $L$ of these quantities, not their size at a given finite depth.
+
+\section{What the plateau is: an instrumented look at the first 250 steps}\label{sec:plateau}
+
+\measured\ Added 18 November (night). Our loss curves fall from 8.4 to 7.0 in 20--30 steps, stay at 6.9--7.0 until
+step 60--80, and leave it more slowly at higher LR. \code{cluster/plateau\_probe.py}
+reruns the Stage A shape ($\alpha = 1$, seed 0, same configs and code) for 250 steps on MPS, on the local 27M-token
+FineWeb sample (\code{data/fineweb\_30k}, also a 4,096-token BPE), and measures every 10 steps on a fixed batch:
+the share of the final residual stream that is common to all positions ($\lVert\bar h\rVert^2 / \overline{\lVert
+h\rVert^2}$; 1 means every position carries the same vector), its RMS relative to the token embeddings, and the loss of
+the direct path (embedding, final norm, readout; no blocks). Outputs in \code{results/seed\_transfer/plateau\_probe/}.
+
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{The plateau is the unigram solution.} The unigram entropy of the data is $6.99$ nats ($\ln 4096 =
+        8.32$; plug-in bigram entropy $4.81$). On the plateau the model predicts token frequencies and ignores the input.
+  \item \textbf{The blocks write one vector into every position.} At $\times1$ the common share of the final stream goes
+        from $0.18$ at initialization to $0.998$ at step 20 and $0.9998$ at steps 40--50, while the stream grows from 15
+        to 300 times the embedding RMS. The embedding rows do not collapse (common share below $1\%$). After the final norm the readout
+        sees nearly the same input at every position, and the direct path learns nothing (loss $8.36 \to 8.31$ by
+        step 60). The escape (steps 60--80) is the moment this common share falls ($0.99 \to 0.43$).
+  \item \textbf{Why so fast.} \model\ Early on the loss gradient at the readout input is nearly the same at every
+        position ($W_U^\top(p - \pi)$, $\pi$ the unigram distribution), so the gradient of each hidden matrix is
+        close to rank one. Adam turns it into a full-size step on every coordinate, which writes about $\eta \times
+        \text{fan-in} \times$ (activation size) coherently into the stream per branch, times the branch multiplier.
+        The token signal it competes with is the embedding, std $0.02$. The write grows with $\ebase$ and with the
+        branch multiplier: $(8/L)^\alpha$ with our base depth 8, 4 times less at $\alpha = 1$ with base depth 2.
+\end{itemize}
+
+\begin{center}\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lcccccccc}
+\toprule
+& \multicolumn{3}{c}{depth 4, base depth 8} & low LR & base depth 2 & emb.\ $\times10$ & LayerNorm & depth 16 \\
+\cmidrule(lr){2-4}
+& $\times0.5$ & $\times1$ & $\times2$ & $\times0.075$ & $\times1$ & $\times1$ & $\times1$ & $\times1$ \\
+\midrule
+Common share, step 20 & $0.995$ & $0.998$ & $1.000$ & $0.75$ & $0.994$ & $0.974$ & $0.999$ & $1.000$ \\
+Common share, step 40 & $1.000$ & $1.000$ & $1.000$ & $0.98$ & $\mathbf{0.49}$ & $\mathbf{0.20}$ & $1.000$ & $0.992$ \\
+Common share, step 80 & $0.42$ & $0.43$ & $0.58$ & $0.996$ & $0.22$ & $0.16$ & $0.43$ & $0.57$ \\
+Common share, step 250 & $0.14$ & $0.21$ & $0.56$ & $0.21$ & $0.14$ & $0.13$ & $0.26$ & $0.20$ \\
+Stream / embedding RMS, step 60 & 222 & 296 & 1,092 & 76 & 48 & --- & 502 & 381 \\
+Loss, step 60 & $6.92$ & $6.92$ & $6.89$ & $7.40$ & $6.30$ & $5.79$ & $6.92$ & $6.79$ \\
+Loss, step 250 & $4.87$ & $5.22$ & $5.33$ & $5.73$ & $4.66$ & $\mathbf{4.59}$ & $5.29$ & $4.89$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+{\small One seed per arm, $\alpha = 1$, Stage A schedule (warmup 152 steps, $\ebase$ peak $4\times10^{-3}\times$ the
+multiplier), local data. ``emb.\ $\times10$'': \code{model.embedding\_multiplier = 10} (the cluster arm \code{abl\_emb10});
+its stream ratio is not comparable (the embedding is rescaled). Four repeats of the $\times1$ arm agree to $10^{-3}$ in
+loss. The local loss is not the cluster loss (different data sample), but the plateau has the same height and length.}
+
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{Higher LR, deeper collapse.} At $\times2$ the stream reaches 1,000--1,800 times the embedding and is still
+        $56\%$ common at step 250. This is the slow escape above $\eta_c$ (Section~\ref{sec:new}).
+  \item \textbf{Smaller branches or a larger embedding remove the plateau at the same LR.} Base depth 2 (branches 4
+        times smaller) leaves the common mode by step 40; embedding $\times10$ by step 40 with the lowest loss of all
+        arms. Both beat our current optimum ($\times0.5$) at step 250 while running at $\times1$, i.e.\ they also move the
+        best LR up.
+  \item \textbf{Not the missing bias.} A final LayerNorm with bias (a cheap way to output the unigram without a constant
+        stream) changes nothing.
+  \item \textbf{Depth.} At the same $\ebase$ the depth-16 network collapses less (common share $0.91$ at step 60 against
+        $0.99$) and ends lower ($4.89$ against $5.22$), as a threshold that rises with depth would. Its stream at
+        initialization is 9 times the embedding against 15 at depth 4 (base depth 2: 3).
+  \item \textbf{A low LR} ($\times0.075$, $\ebase = 3\times10^{-4}$) collapses too, but slowly (common share $0.99$ at
+        step 80), so its loss curve has no visible plateau: the unigram is learned at the same time as the escape begins.
+        It is the slowest arm (5.73 at step 250): avoiding the plateau by lowering the LR costs more than it saves.
+\end{itemize}
+
+\textbf{Reading.} \model\ The plateau is not a bug in the code. It is a scale mismatch: the
+token signal (embedding std 0.02) is small against what one Adam step lets the residual branches write, and the
+branches are large because the base depth is 8. This supports H1 and H2: the escape threshold, and with it the optimum,
+is set by the ratio of branch writes to token signal. At $\alpha = 1$ that ratio falls with depth through the
+$(8/L)$ multipliers. Caveats: one seed, 250 steps, depths 4 and 16 only, and the local data; the cluster arms (H2,
+\code{abl\_emb10}) measure the effect on the final loss and on $\gamma$.
+
+\section{Hypotheses}\label{sec:hyp}
+
+Each: the claim, the argument, what the existing data say, a prediction, and a test. H1 is the frame; H2--H5 are
+candidate causes; H6 is a consequence for the Jean-Zay protocol; H7 a lower-priority alternative.
+
+\subsection*{H1. The optimum transfers if and only if the escape threshold does}
+\model\ In our runs the best LR is not the bottom of a smooth bowl but the largest LR that still leaves the initial
+plateau quickly, about a factor 1.5 below $\eta_c(L)$. \CP's rules make the per-step changes of order $1/L$ per block
+and $O(1)$ overall; a threshold is an $O(1)$ constant that can still move at finite depth. \textbf{Evidence}:
+Section~\ref{sec:new}. \textbf{Prediction}: any change that removes the cliff (a smooth bowl, as in both papers) also
+removes most of the drift; any change that moves $\eta_c$ moves the optimum by the same amount.
+
+\subsection*{H2. Finite-depth correction set by the branch size (base depth)}
+\model\ The size of each block's contribution, $(L_\text{base}/L)^\alpha$ times an $O(1)$ constant, controls how far a
+finite network is from its depth limit. With $L_\text{base} = 8$, our networks are ``effectively shallower'' than
+\CP's at the same depth (4 times at $\alpha = 1$), so our depths 4--24 sit where corrections to the optimum are largest.
+\textbf{Evidence}: the block-0 / embedding ratio falls from 3.3 to 0.8 between depths 4 and 16 at $\alpha = 1$; the
+$\alpha = 1$ optimum nearly stops moving from 16 to 24 ($\times1.26 \to \times1.37$), as a correction that decays with
+depth would. Local probe (Section~\ref{sec:plateau}): at depth 4 and $\times1$, base depth 2 leaves the unigram collapse by
+step 40 instead of 80 and ends $0.56$ nats lower at step 250. Against: at width 512 the $\alpha = 1$ optimum still rises from 16 to 32 ($\gamma \approx 0.4$,
+3 seeds). \textbf{Prediction}: with $L_\text{base} = 2$ (branches 4 times smaller at $\alpha = 1$, same hidden LR) the
+drift from depth 4 to 16 falls below $\gamma = 0.25$; the threshold rises at depth 4. \textbf{Test}:
+\code{param.base\_depth = 2} (config only).
+
+\subsection*{H3. A noise-limited threshold (small batch)}
+\model\ Part of each Adam step is loss-irrelevant (coordinates whose gradient sign is set by minibatch noise). If that
+part is roughly independent across blocks, its effect on the output adds in quadrature, $\sqrt{L}\cdot m_L^{-\alpha}\cdot
+\ebase m_L^{\alpha-1} \propto \ebase/\sqrt{L}$, while the useful part adds coherently and is held fixed by the rules.
+A threshold set by the noise then scales as $L^{1/2}$: $\gamma = 0.5$, \emph{at every $\alpha$}. This is a
+heuristic; whether minibatch noise really decorrelates across blocks (they share the minibatch) is the weak point.
+\textbf{Evidence}: drifts of $0.45$--$0.65$ (optimum) and $0.34$--$0.86$ ($\eta_c$) at all three $\alpha$; \CP, with 8
+times the batch, sees none at $\alpha = 1$. \textbf{Prediction}: with 4 times the batch at the same steps, the cliff moves
+up and the $\alpha = 1$ drift shrinks; $\eta_c$ grows with the batch. \textbf{Test}: batch $\times4$ at 1,525 steps
+(config only; 4 times the tokens).
+
+\subsection*{H4. The cliff is attention-logit growth}
+\model\ Without QK-norm, logits $q\cdot k/d_\text{head}$ grow quickly under Adam at high LR and can saturate the
+softmax before the first useful attention patterns form, which would slow the escape. Because the block input is
+normalized, the growth rate depends on the hidden LR only: $\propto \ebase m_L^{\alpha-1}$. This predicts a threshold
+rising as $m_L^{1/2}$ at $\alpha = \frac12$ and \emph{flat} at $\alpha = 1$, so H4 alone cannot explain our largest
+drift ($\alpha = 1$); it can explain why our landscape has a cliff and the papers' (with QK-norm or 4 times smaller
+logits) do not. \textbf{Prediction}: with logits 4 times smaller ($1/N$, \CP's text) the cliff moves up by a factor of
+about 2 at every depth. \textbf{Test}: \code{model.attn\_scale = inv\_width} (config only); QK-norm needs code.
+
+\subsection*{H5. Weight decay contributes at $\alpha = \frac12$}
+\model\ If the best run has a given integrated decay $\ebase\lambda\sum_t s_t$ on the hidden matrices (the $\tau_\text{EMA}$
+view \CP\ adopts at 20 TPP), the optimum of $\ebase$ moves as $m_L^{1-\alpha}$: $\gamma = 0.5$ at
+$\alpha = \frac12$, 0 at $\alpha = 1$. \textbf{Evidence}: our $\alpha = \frac12$ drift ($0.45$) is of that size, but \CP\
+sees a similar drift with $\lambda = 0$, so decay is at most part of it. \textbf{Test}: $\lambda = 0$ at both $\alpha$
+(config only).
+
+\subsection*{H6. At 20 tokens per parameter the drift may cancel (consequence for E3/A1)}
+\model\ \CdP's horizon rule, at a fixed batch, sets the LR $\propto (\text{steps})^{-1/2}$. At 20 tokens per parameter
+the steps grow with the parameter count, about $\propto L$ at fixed width, so the rule predicts an optimum moving as
+$L^{-1/2}$: $\gamma = -0.5$. Added to our fixed-steps drift ($\gamma = 0.45$ to $0.65$), the net is close to 0. The
+LR could then look transferable at compute-optimal horizons (as in \CP's Fig.~3, which also changes the batch) for a
+reason unrelated to the depth parametrization. \textbf{Consequence}: E3 should report the optimum of $\ebase$ and of
+$\ebase\sqrt{T_L/T_8}$ (horizon-corrected), and A1 should be judged on both.
+
+\subsection*{H7. The embedding and readout LR is not depth-scaled}
+\model\ Embedding, final norm and readout train at $\ebase$ at every depth, and they carry most of the early escape (the
+token signal enters through the embedding). If their best LR and that of the hidden group change differently with depth,
+the single knob $\ebase$ drifts even if the hidden rule is right. \textbf{Test}: separate LR multipliers for the
+embedding/readout groups (small code change), scanned at a fixed hidden LR at depths 4 and 16. Lower priority: it does
+not explain why the papers, with the same rule, see no drift.
+
+\section{Proposed ablation}\label{sec:ablation}
+
+\proposal\ A ``mismatch'' stage on the Stage A shape, $\alpha = 1$ (where we disagree with the papers), depths 4 and 16
+(the largest measured change: $\times0.50 \to \times1.26$), LR $\times\{0.35, 0.5, 0.75, 1, 1.5, 2, 2.83\}$ (the grid that
+already exists for the baseline), seeds 0--3. One arm per hypothesis, everything else as Stage A; all four are config
+changes in \code{cluster/seed\_transfer.py}.
+
+\begin{center}\small
+\begin{tabular}{llrrr}
+\toprule
+Arm & Change & Runs & FLOP & GPU-h at 1.5 TFLOP/s \\
+\midrule
+H2 base depth & \code{base\_depth} 2 & 56 & $1.96\times10^{17}$ & 36 \\
+H3 batch & 4$\times$ tokens per step, same 1,525 steps & 56 & $7.85\times10^{17}$ & 145 \\
+H4 logits & \code{attn\_scale} $1/N$ & 56 & $1.96\times10^{17}$ & 36 \\
+H5 no decay & $\lambda = 0$, at $\alpha = \frac12$ and $1$ & 112 & $3.93\times10^{17}$ & 73 \\
+\midrule
+Total & & 280 & $1.57\times10^{18}$ & 290 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{Decision rule}: an arm explains the drift if its depth-4-to-16 exponent $\gamma$ is below $0.25$
+(A1's acceptance threshold) with a bootstrap interval that excludes the baseline's (0.80 at depths 4 and 16 with seeds 0--3, on this grid); the escape threshold
+$\eta_c$ is reported for every arm to test H1. Depth 4 is the cheapest place to see an effect (H2 and H4 predict its
+threshold to move by a factor of about 2). If no arm removes the drift, the next candidates are H7 and a closer replica of
+\CP\ (LayerNorm with bias, ReLU$^2$, GPT-2 vocabulary, 2,048 context, $\lambda = 0$).
+
+\subsection*{First results: depth 4 only (19 November)}
+
+\measured\ All five arms ran on Ceremade, but \textbf{every depth-16 run failed} with CUDA out-of-memory at step 1 on
+the 8 GB P4s (196 runs). The cause is a code change of 13 November (z-loss support): the training loop held the
+logits ($32 \times 512 \times 4{,}096$ floats, 256 MiB) in a Python variable during backward, which pushed depth 16 at
+microbatch 32 over the P4's memory (Stage A had fitted). Fixed on 19 November (\code{del logits} before backward;
+peak memory back to Stage A's, measured). So $\gamma$ cannot be computed yet; the depth-4 landscapes ($\alpha = 1$
+unless stated, seeds 0--3, \code{cluster/ablation\_analysis.py}) already say a lot:
+
+\begin{center}\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lccccccc ccc}
+\toprule
+& \multicolumn{7}{c}{mean final loss at LR multiplier} & & & \\
+\cmidrule(lr){2-8}
+Arm (depth 4) & $\times0.35$ & $\times0.5$ & $\times0.75$ & $\times1$ & $\times1.5$ & $\times2$ & $\times2.83$ & vertex [95\%] & best & escape step \\
+\midrule
+Baseline & $3.999$ & $\mathbf{3.949}$ & $4.042$ & $4.081$ & $4.043$ & $4.074$ & $4.039$ & $0.48$ $[0.46, 0.49]$ & $3.949$ & 250--395 \\
+H2 base depth 2 & $3.991$ & $3.964$ & $3.900$ & $3.841$ & $\mathbf{3.806}$ & $3.821$ & $3.830$ & $\mathbf{1.77}$ $[1.72, 1.92]$ & $\mathbf{3.806}$ & 170--220 \\
+H3 batch $\times4$ & $3.750$ & $\mathbf{3.656}$ & $3.719$ & $3.727$ & $3.696$ & $3.695$ & $3.697$ & $0.59$ $[0.55, 0.84]$ & $3.656$ & 190--285 \\
+H4 logits $1/N$ & $4.036$ & $\mathbf{3.976}$ & $3.990$ & $4.127$ & $4.136$ & $4.119$ & $4.150$ & $0.54$ $[0.52, 0.56]$ & $3.976$ & 280--435 \\
+H5 no decay & $4.005$ & $\mathbf{3.958}$ & $4.045$ & $4.090$ & $4.058$ & $4.094$ & $4.140$ & $0.48$ $[0.45, 0.50]$ & $3.958$ & 255--400 \\
+\CdP\ (QK-norm, z-loss) & $4.103$ & $\mathbf{4.025}$ & $4.084$ & $4.213$ & $4.243$ & $4.251$ & $4.295$ & $0.53$ $[0.46, 0.56]$ & $4.025$ & 350--520 \\
+\bottomrule
+\end{tabular}
+\end{center}
+{\small Escape step: median over seeds of the step at which the training loss falls below 5, range over the 7 LRs.
+H3 trains 4 times more tokens, so its losses are lower overall; its comparison is the shape. At $\alpha = \frac12$:
+no decay $3.950$ at $\times0.5$--$\times0.75$ (baseline $3.950$), \CdP\ $3.915$ at $\times0.75$ (vertex $0.63$).}
+
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{H2 is the only arm that changes the picture.} With base depth 2 the depth-4 optimum moves from
+        $\times0.48$ to $\times1.77$ (a factor 3.7), the best loss drops by $0.14$ nats (run-to-run sd $0.06$), the escape
+        is fast at every LR (170--220 steps) and the cliff is gone. The depth-4 network with base depth 2 has branch
+        multiplier $2/4 = 0.5$, the same as our base-depth-8 network at depth 16, whose optimum is $\times1.30$--$1.44$:
+        the optimum follows the branch size, as H2 and the plateau probe (Section~\ref{sec:plateau}) predict. Whether
+        $\gamma$ falls below $0.25$ needs the depth-16 runs: it does if their vertex is below $\times2.5$.
+  \item \textbf{H3 (batch $\times4$)} leaves the optimum where it was ($\times0.59$) but flattens the high-LR side (the
+        loss above the optimum is $0.04$--$0.07$ higher instead of $0.09$--$0.13$; escape 270--285 steps): more data per step softens
+        the cliff without moving it.
+  \item \textbf{H4 (logits $1/N$)} does not move the cliff by the predicted factor 2 ($\eta_c$ $0.60 \to 0.76$) and is
+        worse above $\times0.5$. \textbf{H5} changes nothing at depth 4, as expected at $\alpha = 1$.
+  \item \textbf{\CdP's recipe on our setup is worse at depth 4} ($+0.08$ nats at the optimum, slower escape, 350--520
+        steps): QK-norm and z-loss do not remove the plateau.
+\end{itemize}
+
+\section{Reproducing}
+
+{\small
+\begin{verbatim}
+.venv/bin/python cluster/depth_series_analysis.py   # optimum, bootstrap, seeds, regret
+.venv/bin/python cluster/lr_drift_mechanism.py      # escape threshold, init stream
+\end{verbatim}}
+Paper tables: \CP\ Table 1 p.\,4, Table 4 p.\,24, Fig.~2 p.\,5, Fig.~3 p.\,5; \CdP\ Table 1 p.\,5, Fig.~2 p.\,4,
+Fig.~13 p.\,17, \S2.2--2.3 pp.\,4--7, A.1 p.\,15.
+
+\end{document}

@@ -1,0 +1,9 @@
+\begin{tabular}{llllp{4.2cm}}
+\toprule
+models (seed 3) & identical tensors & embedding & identical blocks & different \\
+\midrule
+L8 vs L16 a0.5 & 50 of 51 & yes & 0--7 & readout.weight \\
+L4 a0.5 vs L8 & 26 of 27 & yes & 0--3 & readout.weight \\
+L16 a0.5 vs L16 a1 & 99 of 99 & yes & 0--15 & none \\
+\bottomrule
+\end{tabular}

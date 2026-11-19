@@ -6,6 +6,8 @@ and every group's lr is set to lr_base * scalar * lr_mult, so group ratios never
 
 from __future__ import annotations
 
+import math
+
 import torch
 from torch import nn
 
@@ -23,24 +25,33 @@ def _role_groups(model: nn.Module, scaling: Scaling, cfg: RunConfig, optimizer_n
         if p.requires_grad:
             by_role[role_of(name)].append((name, p))
 
-    groups = []
+    mods = cfg.optim.module_lr_mults
+    parts = []  # (role, module, items): hidden matrices split into attention and MLP when module multipliers are set
     for role, items in by_role.items():
+        if role == "hidden_matrix" and mods is not None:
+            parts += [(role, "attn", [it for it in items if ".attn." in it[0]]),
+                      (role, "mlp", [it for it in items if ".attn." not in it[0]])]
+        else:
+            parts.append((role, {"block_norm": "norms", "qk_norm": "norms", "final_norm": "norms"}.get(role, role), items))
+    groups = []
+    for role, module, items in parts:
         if not items:
             continue
         rule = scaling.rules[role]
+        lr_mult = rule.lr_mult * (mods or {}).get(module, 1.0)
         use_muon = optimizer_name == "muon" and role == "hidden_matrix"
         groups.append(
             {
                 "params": [p for _, p in items],
                 "tensor_names": [n for n, _ in items],
                 "role": role,
-                "lr_mult": rule.lr_mult,
-                "lr": cfg.optim.lr * rule.lr_mult * lr_scale(0, cfg),
+                "lr_mult": lr_mult,
+                "lr": cfg.optim.lr * lr_mult * lr_scale(0, cfg),
                 "eps": rule.eps,
                 "weight_decay": rule.weight_decay,
                 "optimizer": "muon" if use_muon else "adamw",
                 "momentum": cfg.optim.muon_momentum,
-                "betas": (cfg.optim.beta1, cfg.optim.beta2),
+                "betas": tuple(scaling.betas),  # (beta1, beta2), after Complete^(d)P's batch/horizon rule if set
             }
         )
     return groups
@@ -135,7 +146,7 @@ def build_optimizer(model: nn.Module, scaling: Scaling, cfg: RunConfig, device: 
     if impl == "auto":
         impl = "fused" if device == "cuda" else "standard"
     kwargs = {"fused": True} if impl == "fused" else {"foreach": impl == "foreach"}
-    return torch.optim.AdamW(groups, lr=cfg.optim.lr, betas=(cfg.optim.beta1, cfg.optim.beta2), **kwargs)
+    return torch.optim.AdamW(groups, lr=cfg.optim.lr, betas=tuple(scaling.betas), **kwargs)
 
 
 def check_groups(optimizer: torch.optim.Optimizer, expected: list[dict]) -> None:
@@ -155,7 +166,13 @@ def lr_scale(tokens_before_step: int, cfg: RunConfig) -> float:
     if o.decay == "constant":
         return 1.0
     progress = (tokens_before_step - o.warmup_tokens) / max(1, total - o.warmup_tokens)
-    return 1.0 - (1.0 - o.min_lr_ratio) * progress
+    floor = o.min_lr_ratio
+    if o.decay == "cosine":  # half cosine from 1 to min_lr_ratio over the post-warmup steps
+        return floor + (1.0 - floor) * 0.5 * (1.0 + math.cos(math.pi * progress))
+    if o.decay == "wsd":  # warmup-stable-decay: constant, then linear to min_lr_ratio over the last decay_fraction
+        start = 1.0 - o.decay_fraction
+        return 1.0 if progress < start else 1.0 - (1.0 - floor) * (progress - start) / o.decay_fraction
+    return 1.0 - (1.0 - floor) * progress
 
 
 def set_lr(optimizer: torch.optim.Optimizer, base_lr: float, scale: float) -> None:

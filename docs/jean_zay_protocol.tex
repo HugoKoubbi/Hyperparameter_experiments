@@ -1,0 +1,768 @@
+% Protocol for the Jean-Zay campaign. Two questions: (A) the seed variance of hyperparameter transfer across scale,
+% and (B) the convergence of finite transformers to the Neural Stochastic Flow. Gathers the campaign protocol
+% (docs/seed_conditioned_transfer_campaign.md, H1-H10), the literature review (procedure/), the seed-transfer reports
+% of 7, 9, 13 and 14 November, the NSF report of 14 November and the discussions that followed. Updated 16 November
+% with E0 and the extra Stage A depths and LRs (results/seed_transfer/report_2026-11-15_theory_checks).
+% Supersedes docs/nsf_protocol_jean_zay.tex (which covered question B only).
+% Build from this directory:
+%   latexmk -pdf -interaction=nonstopmode -halt-on-error jean_zay_protocol.tex && latexmk -c
+
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[english]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[a4paper,margin=2.0cm,headheight=15pt,footskip=28pt]{geometry}
+\usepackage[dvipsnames,table]{xcolor}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{enumitem}
+\usepackage[most]{tcolorbox}
+\usepackage{fancyhdr}
+\usepackage{lastpage}
+\usepackage{titlesec}
+\usepackage{parskip}
+\usepackage{caption}
+\usepackage{xurl}
+\usepackage{hyperref}
+
+\definecolor{DepthNavy}{HTML}{17324D}
+\definecolor{DepthBlue}{HTML}{276A9C}
+\definecolor{DepthCyan}{HTML}{DDEFF7}
+\definecolor{DepthGreen}{HTML}{317A5B}
+\definecolor{DepthGreenLight}{HTML}{E8F5EE}
+\definecolor{DepthOrange}{HTML}{A95920}
+\definecolor{DepthOrangeLight}{HTML}{FFF0E4}
+\definecolor{DepthRed}{HTML}{A33A3A}
+\definecolor{DepthRedLight}{HTML}{FBEAEA}
+\definecolor{DepthGray}{HTML}{52514E}
+\definecolor{DepthGrayLight}{HTML}{EFEEEB}
+\definecolor{DepthPurple}{HTML}{5B4A9E}
+\definecolor{DepthPurpleLight}{HTML}{EEEBF8}
+
+\hypersetup{colorlinks=true, linkcolor=DepthBlue, urlcolor=DepthBlue, citecolor=DepthBlue}
+\titleformat{\section}{\large\bfseries\color{DepthNavy}}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\normalsize\bfseries\color{DepthNavy}}{\thesubsection}{0.6em}{}
+\captionsetup{font=small, labelfont={bf,color=DepthNavy}}
+\setlist{itemsep=2pt, topsep=3pt}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\small\color{DepthGray}Jean-Zay campaign --- protocol (for decision)}
+\rhead{\small\color{DepthGray}14 November 2026, updated 18 November}
+\cfoot{\small\color{DepthGray}\thepage\ / \pageref*{LastPage}}
+\renewcommand{\headrulewidth}{0.3pt}
+
+\newcommand{\lab}[3]{{\setlength{\fboxsep}{1.5pt}\colorbox{#2}{\textcolor{#1}{\footnotesize\textbf{#3}}}}}
+\newcommand{\measured}{\lab{DepthGreen}{DepthGreenLight}{MEASURED}}
+\newcommand{\paper}{\lab{DepthPurple}{DepthPurpleLight}{FROM THE DRAFT / PAPER}}
+\newcommand{\model}{\lab{DepthOrange}{DepthOrangeLight}{MODEL}}
+\newcommand{\proposal}{\lab{DepthGray}{DepthGrayLight}{PROPOSAL}}
+\newcommand{\open}{\lab{DepthRed}{DepthRedLight}{OPEN}}
+\newcommand{\decided}{\lab{DepthGreen}{DepthGreenLight}{DECIDED}}
+
+\newtcolorbox{infobox}[1]{colback=DepthCyan, colframe=DepthBlue, boxrule=0.5pt, arc=2pt, left=6pt, right=6pt,
+  title={\bfseries #1}, coltitle=white, colbacktitle=DepthBlue}
+\newtcolorbox{decision}[1]{colback=DepthRedLight, colframe=DepthRed, boxrule=0.5pt, arc=2pt, left=6pt, right=6pt,
+  title={\bfseries #1}, coltitle=white, colbacktitle=DepthRed}
+\newcommand{\code}[1]{\texttt{#1}}
+
+\begin{document}
+
+\begin{center}
+  {\LARGE\bfseries\color{DepthNavy} Jean-Zay campaign protocol}\\[4pt]
+  {\large Seed variance of hyperparameter transfer, and convergence to the Neural Stochastic Flow}\\[4pt]
+  {\small\color{DepthGray} Draft for decision, 14 November 2026, updated 16 and 18 November with E0 and the extra Ceremade
+  depths and LRs \quad$\cdot$\quad nothing in it has been run on Jean-Zay \quad$\cdot$\quad supersedes \code{docs/nsf\_protocol\_jean\_zay.tex}}
+\end{center}
+
+\begin{infobox}{How to read this protocol}
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\measured & computed from runs that exist (Ceremade, November 2026). \\
+\paper & stated in the draft \emph{Depth-$\mu$P and Neural Stochastic Flows} or in a cited paper. \\
+\model & an assumption, heuristic or cost estimate used for planning; not a result. \\
+\proposal & what we plan to run or build. \\
+\open\ / \decided & a decision that is yours, with a recommendation (Section~\ref{sec:decisions}) / already taken. \\
+\end{tabularx}
+Every hypothesis (A1--A10, B1--B11) has an acceptance rule and a refutation rule written \emph{before} the runs. A
+result that meets neither is reported as inconclusive, with the number of seeds that would settle it.
+\end{infobox}
+
+\begin{infobox}{Summary}
+\begin{enumerate}[leftmargin=14pt]
+  \item \textbf{Question A (the campaign's question).} How much does the transferred hyperparameter vary across
+        initialization seeds; how does that variance change with width, head dimension, depth, $\alpha$ and training
+        horizon; what does it cost in regret on a new run; and can a seed's own landscape be transferred when proxy
+        and target follow the same random depth path?
+  \item \textbf{Question B.} Do finite transformers converge to the Neural Stochastic Flow (NSF) at the rate
+        $1/L + 1/\sqrt{LH}$, and does this hold late in training or only in a first phase?
+  \item \textbf{The link.} The NSF limit is random at $\alpha = \frac12$: the seed variance of the loss landscape, and
+        of its optimum, need not vanish with depth (A4, B6). Seed-conditioned transfer needs pathwise (strong)
+        convergence, which the theorem does not give (A5, B7). Population transfer is the weak statement (A1, B8).
+  \item \textbf{What Ceremade taught.} At $5\times10^7$ tokens, per-seed optima are run noise, created during warmup
+        and redrawn by any change, and the models are under-trained. Question A is therefore re-asked at
+        compute-optimal horizons, with the chaotic part of the noise measured and removed, fresh target seeds and one
+        GPU type. E0 and the extra depths (16 November) add: every trained network is far from its linearization;
+        weight displacements follow the parametrization at low LR; at $5\times10^7$ tokens the depth gaps stop
+        shrinking beyond depth 6--8 at a fixed LR, while the optimal LR keeps moving up with depth. The complete
+        extra LRs (18 November) add: no divergence up to $\times5.66$, no seed main effect, and a regret of a
+        depth-$2\times$ transfer that is bias (the optimum drift), reached with 4 proxy seeds.
+  \item \textbf{Experiments.} E0 (Ceremade CPU, done 15--16 November): theory checks on 1,300 existing checkpoints.
+        E1: the draft's own model (the ``bridge''), thousands of seeds, LR scans and couplings along the same Brownian
+        path: questions A and B in the theory's setting. E3: LR centres at the compute-optimal horizon. E4: seed
+        variance of LR transfer in the language model at 20 tokens per parameter (heads slice, width slice, chaos,
+        data-order and precision blocks). E2: depth convergence of the language model at one LR, depths 4--128.
+  \item \textbf{Budget} \model: core plan about 1,265 A100-hours, plus a 300-hour reserve; options up to about 1,850 of
+        the 2,000.
+  \item \textbf{Decisions}: D1--D15 (Section~\ref{sec:decisions}); two taken (20 tokens per parameter; E0 run). D11's
+        recommendation changed on 16 November (three LRs per depth in E2).
+\end{enumerate}
+\end{infobox}
+
+\tableofcontents
+
+\section{Where we stand}\label{sec:stand}
+
+\measured\ Sources: the seed-transfer reports of 7, 9, 13, 14 and 15 November (the last one updated 16 November with
+the extra depths 6, 12, 24 and updated 18 November with all 8 seeds of the LRs $\times0.25$--$\times5.66$;
+\url{results/seed_transfer/}) and the NSF report of 14
+November (\url{results/nsf_convergence/}).
+
+{\small
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{4.4cm}p{\dimexpr\linewidth-4.4cm-2\tabcolsep\relax}@{}}
+\toprule
+Finding & Numbers \\
+\midrule
+\endfirsthead
+\toprule
+Finding & Numbers (continued) \\
+\midrule
+\endhead
+\multicolumn{2}{@{}l}{\emph{Seed variance and LR transfer}} \\
+Run-to-run noise at a fixed configuration and LR & sd $0.061$ nats at $5\times10^7$ tokens ($0.048$--$0.074$ by shape);
+$0.18$ at step 250, $0.06$ at the end. \\
+Created during warmup & The loss at step 250 predicts the final deviation with $r = 0.85$; the plateau-escape step with
+$r = 0.75$. \\
+A new draw for every run & Same-seed correlation of the deviation: $0.05$ (adjacent LRs), $0.01$ (depths 8 and 16,
+although the depth-16 model starts from the depth-8 model's first 8 blocks), $-0.03$ (the two $\alpha$). \\
+Seeds add noise to the curve, not a shift & No linear (left/right) or constant component beyond shuffled data (Stage A,
+13 November). \\
+Per-seed optimal LRs are noise & In all 12 \texttt{var} cells the spread of per-seed optimum shifts ($0.33$--$0.73$ in
+$\log_2$ LR) is what independent per-run noise gives ($0.36$--$0.74$). \\
+Spread grows with the LR & \texttt{var}: sd $0.02$--$0.035$ at $\times0.71$--$\times1$; $0.045$--$0.10$ at
+$\times1.41$--$\times2.83$. Stage A shape (18 Nov., 8 seeds, depths 4--24): median $0.013$ at $\times0.25$, $0.023$ at
+$\times0.5$, $0.041$ at $\times1$, $0.06$--$0.065$ from $\times2$ to $\times5.66$; largest one grid step above the
+optimum ($0.079$). The gap between seeds is set by step 250. \\
+No divergence up to $\times5.66$ & 1,160 runs, depths 4--24, no NaN. The landscape is asymmetric: slow rise below the
+optimum ($0.01$--$0.05$ per factor $\sqrt2$ in LR), a jump of up to $0.17$ one step above it, then a plateau $0.11$--$0.34$
+above the optimum. \\
+No seed main effect (18 Nov.) & All runs share one data order, so a seed is an initialization. Seed offsets across the 10
+LRs of a cell: permutation $p < 0.05$ in 1 of 16 cells (not significant after correction); offset sd $0$--$0.024$
+against a residual $0.035$--$0.098$. A seed that does badly at one LR is not more likely to do badly at another. \\
+How many proxy seeds (Stage A) & Regret at depth 16 of the LR picked at depth 8 with $k$ seeds. 13 Nov.\ (fitted curves,
+5 LRs): $\alpha = \frac12$: $0.025$ ($k = 1$), $0.006$ ($k \ge 2$); $\alpha = 1$: bias-limited, $0.027$--$0.037$.
+18 Nov.\ (grid argmin, 10--12 LRs): $0.04$--$0.05$ at $k = 1$, P(regret $> 0.05$) $0.38$--$0.40$; at $k = 4$ within $0.004$ of
+$k = 8$: $0.015$ ($\alpha = \frac12$), $0.031$ ($0.75$), $0.050$ ($1$). A depth-4 proxy costs $0.11$--$0.14$ at any $k$. \\
+GPU numerics & P4/P4 duplicates identical (49/49); A6000/A6000 rms $0.019$; different types rms $0.012$--$0.067$, up to
+$0.21$; copies diverge at steps 40--110. A same-GPU duplicate is therefore not a noise floor. \\
+Population LR and depth & The optimum moves up with depth in every \texttt{var} cell; at width 512 the depth-8 optimum is
+below the grid, and from depth 16 to 32 (3 seeds) the vertex goes $\times1.12 \to \times2.36$ ($\alpha = \frac12$) and
+$\times1.23 \to \times1.68$ ($\alpha = 1$), at a fixed $5\times10^7$ tokens. Stage A shape (width 256, 8 seeds, 18 Nov.):
+exponent $\gamma$ of $\eta^* \propto L^{\gamma}$ (slope of $\log_2$ vertex against $\log_2 L$) over depths 4--16, $0.45$ $[0.28, 0.65]$ ($\alpha = \frac12$), $0.53$
+$[0.45, 0.63]$ ($0.75$), $0.65$ $[0.58, 0.72]$ ($1$) (6--16: $0.35$, $0.36$, $0.50$). Depth 24
+(19 Nov., LRs $\times0.25$--$\times5.66$, 93 of 120 runs, 6--8 seeds per LR): $\times1.33$ $[1.08, 2.06]$, $\times1.57$,
+$\times1.38$ $[1.27, 1.73]$ ($\alpha = \frac12$, $0.75$, $1$); from 16 to 24 the optimum moves by a factor 1.1--1.4 only. \\
+Against CompleteP / Complete$^{(d)}$P (18 Nov.) & Our rules are CompleteP's Table 1. The papers see no drift at
+$\alpha = 1$ (CompleteP: depths 2--128, 300M tokens, batch 262k tokens); at $\alpha = \frac12$ CompleteP sees $\gamma \approx
+0.3$, like us. Our optimum sits a factor 1.2--2.0 below an early-training threshold (slow escape
+from the loss-7 plateau) that rises with depth like the optimum; within a cell the escape step predicts the final loss
+($r = 0.72$). Candidate causes: base depth 8 (branches 4 times larger than CompleteP's at the same depth), 8 times
+smaller batch, no QK-norm. No code bug in the parametrization (audit, coordinate check). \\
+Ablations, depth 4 only (19 Nov.) & The five arms ran, but all 196 depth-16 runs failed (CUDA out of memory at step 1
+on the P4s: since 13 Nov.\ the training loop held the 256 MiB logits during backward; fixed 19 Nov.), so no $\gamma$
+yet. At depth 4 ($\alpha = 1$, seeds 0--3): base depth 2 moves the optimum from $\times0.48$ to $\times1.77$
+$[1.72, 1.92]$, lowers the best loss by $0.14$ nats and removes the slow escape (170--220 steps at every LR); batch
+$\times4$ flattens the high-LR side but leaves the optimum ($\times0.59$); logits $1/N$, no decay and
+Complete$^{(d)}$P's recipe (QK-norm, z-loss) do not help (the last is $0.08$ worse). \\
+What the loss-7 plateau is (18 Nov., night) & Local probe (\texttt{cluster/plateau\_probe.py}, MPS, Stage A shape,
+$\alpha = 1$, 1 seed, 250 steps). The plateau is the unigram solution (data unigram entropy $6.99$ nats): within 20 steps the
+blocks write one vector into every position (final stream $99.98\%$ common, 300 times the embedding RMS at $\times1$,
+1,000--1,800 at $\times2$), and the readout cannot see the token. At the same LR ($\times1$, depth 4), base depth 2 or
+an embedding $\times10$ leaves it by step 40 instead of 80 and ends lower at step 250 ($4.66$, $4.59$) than our optimum
+$\times0.5$ ($4.87$); a final LayerNorm bias changes nothing; depth 16 collapses less than depth 4. Reading: a scale
+mismatch between branch writes and the token signal (std 0.02), not a code bug. \\
+Complete$^{(d)}$P match (planned, 18 Nov.) & Four stages \texttt{cdpm\_*} at a fixed budget of $4.98\times10^7$
+tokens, in Complete$^{(d)}$P's recipe (LayerNorm with bias, QK-norm, z-loss $10^{-4}$, cosine, $\epsilon = 10^{-12}$,
+decay $0.1$ on hidden matrices and both embeddings): base depth $\{8, 2\}$ $\times$ batch $\{32{,}768, 262{,}144\}$
+tokens (1,520 or 190 steps), the batch moved with their SDE rules from a base batch of 262,144 (at 32,768: LR and
+decay $\times 8^{-1/2}$, $\epsilon \times 8^{1/2}$, $\beta = (0.9875, 0.99375)$). $\alpha = 1$, depths 4, 8, 16,
+2 seeds, $\eta_\text{base} = 10^{-2} \times 2^{k/2}$, $k = -4, \dots, 4$; 216 runs, about 130 GPU-h. Analysis
+\texttt{cluster/cdpm\_analysis.py} (drift of the optimum, escape threshold, gradient-noise scale). \\
+\multicolumn{2}{@{}l}{\emph{Depth convergence}} \\
+At initialization ($\alpha = \frac12$) & Apparent rate $p = 0.54$--$0.85$ (256 seeds, depths 8--128). \\
+During training (Stage A) & Gaps shrink with depth from step 750; $p = 0.88$ $[0.34, 1.51]$ ($\alpha = \frac12$), $0.56$
+$[0.25, 0.89]$ ($\alpha = 1$) at $5\times10^7$ tokens; $E_8 - E_{16}$ grows from $0.005$ to $0.078$ ($\alpha = \frac12$). \\
+Deeper chain (18 Nov., 8 seeds) & At a fixed LR, chain $(6, 12, 24)$ (19 Nov., depth 24 at 93 of 120 runs): $p = 0.23$ $[-0.49, 1.05]$, $-0.10$ $[-0.62, 0.46]$,
+$0.28$ $[-0.28, 0.92]$ ($\alpha = \frac12$, $0.75$, $1$): $0.06$--$0.10$ nats per depth doubling from 6 to 24, not a
+$1/L$ rate (excluded at $\alpha = 0.75$, $1$). Caveat: the LR optimum moves with depth; between the best grid points,
+$16 \to 24$ gains $0.03$ ($\alpha = 0.75$, $1$) and $0.01$ ($\frac12$). \\
+\multicolumn{2}{@{}l}{\emph{Theory checks on the checkpoints (E0, 15--16 November)}} \\
+Weight displacement (B10) & Hidden matrices: $L^{b}$ with $b = -0.49$, $-0.25$, $-0.02$ at $\alpha = \frac12$, $0.75$,
+$1$ (LR $\times0.5$; predicted $-\frac12$, $-\frac14$, $0$); shallower at higher LR ($-0.37$ at $\times2$,
+$\alpha = \frac12$). Output-feature change $\propto L^{-1}$ at $\alpha = \frac12$, flat at $\alpha = 1$. \\
+Linearization (B4) & End of training: displacement 0.9--10 times the initial RMS, per-block linearization error
+0.93--1.04, tangent kernel changed by a factor 2--190, at every depth (4--32), width and $\alpha$. \\
+Sub-networks (B9) & At initialization the error does not decrease with $L'$ (the embedding, std 0.02, is no larger than
+the early increments); after training it falls about as $L'^{-0.7}$ to $L'^{-0.9}$. \\
+Adam $\epsilon$ & $\sqrt{\hat v}$ is 1,100--9,900 times $\epsilon$; no coordinate below it. \\
+\multicolumn{2}{@{}l}{\emph{Protocol}} \\
+Training length & $5\times10^7$ tokens is 0.5--9 tokens per parameter: under-trained. \\
+\bottomrule
+\end{longtable}
+}
+
+\textbf{What this changes.} (i) Question A must be asked at compute-optimal horizons: at $5\times10^7$ tokens it cannot be
+answered (the optima are noise). (ii) The noise floor is the spread within a seed under a tiny perturbation of its
+initialization, not a duplicate on the same GPU. (iii) One GPU type per comparison. (iv) Target seeds disjoint from proxy
+seeds when estimating regret. (v) Pathwise (seed-conditioned) questions need an explicit coupling and a chaos test
+first. (vi) LR grids are centred per cell so that the optimum is bracketed. (vii) Depth comparisons at a single LR
+mix depth with LR mismatch, since the optimum moves as $L^{\gamma}$ with $\gamma \approx 0.5$: E2 needs a few LRs per
+depth (D11). (viii) B4 cannot be read from end points: snapshots must start early in training. (ix) The high-LR side of a
+landscape is the noisy one (a jump, then a plateau); per-seed fits use a local window around the minimum, and grids are
+denser just above the optimum.
+
+\section{The two questions and how they connect}\label{sec:link}
+
+\paragraph{A. Seed variance of hyperparameter transfer.} Fix a cell (width $W$, head dimension $d_\text{head}$, depth
+$L$, $\alpha$, horizon). Each seed $s$ has a loss-versus-LR curve $F_s(x)$, $x = \log_2\eta$. Transfer uses an
+\emph{estimator} computed on a proxy (a cheaper cell) and applied to a target cell. The question is the distribution of
+that estimator over seeds, its dependence on scale, and the regret it causes on a target run.
+
+\paragraph{B. Convergence to the NSF.} \paper\ (\code{weak\_error\_transformer.tex}, Theorem 1; proof in progress) $L$
+layers of $H$ full-state heads with increment $(LH)^{-1/2}\sum_h \xi_{\theta_{\ell,h}}$, stream normalized on the sphere,
+heads trained by clipped gradient descent for $K$ steps: for smooth bounded $g$ and every layer $j$ and step $k \le K$,
+$|\mathbb E\,g(O^{L,H}_j) - \mathbb E\,g(O_{t_j})| \le C(K)(1/L + 1/\sqrt{LH})$, where $O_t$ is a random flow driven
+by Brownian motions. The AdamW scaling ($\gamma_A, \epsilon_A \propto (LH)^{-1/2}$) is a candidate, unproved.
+
+\paragraph{How the theory bears on question A} \model
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{5.2cm}X@{}}
+\toprule
+Statement about the limit & Consequence for hyperparameter transfer \\
+\midrule
+Weak convergence (laws converge) & Seed-averaged landscapes converge: \emph{population} transfer across depth (A1, B8). \\
+The limit is random at $\alpha = \frac12$ & The seed variance of the landscape, and plausibly of its optimum, tends to a
+non-zero limit as $L \to \infty$; at $\alpha = 1$ the limit is deterministic and the variance should vanish (A4, B6). \\
+Strong (pathwise) convergence under a coupling --- \emph{not} in the theorem & A seed's landscape at small depth would
+predict the same seed's landscape at large depth when both follow the same Brownian path: \emph{seed-conditioned}
+transfer (A5, B7). \\
+Sensitivity of training to perturbations (chaos) & If tiny perturbations redraw the outcome, the per-seed landscape is
+not a property of the seed and seed-conditioned transfer is moot (A2). \\
+\bottomrule
+\end{tabularx}
+\end{center}
+In the language model the limit is out of reach (heads split the width, RMSNorm, AdamW, the limit is never computed),
+so the theory-level versions of A4, A5 and B are tested in E1, where it is reachable; E4 and E2 test the practical
+versions.
+
+\section{Questions gathered from the campaign}\label{sec:questions}
+
+\begin{center}\footnotesize
+\begin{longtable}{@{}p{3.1cm}p{9.2cm}p{3.6cm}@{}}
+\toprule
+Source & Question & Here \\
+\midrule
+\endhead
+Campaign H1 & Does population transfer hold (seed-averaged landscapes, regret of the proxy optimum)? & A1, B8; E3, E4, E2 \\
+Campaign H2 & Under a coupling, does a proxy seed's optimum have lower regret on its matched target than on others
+(regret matrix)? & A5; E1 (E4 if A2 allows) \\
+Campaign H3 & Does the matched-seed advantage persist at $\alpha = \frac12$ and vanish at $\alpha = 1$ (seed-effect scale
+$L^{1/2-\alpha}$)? & A4, A5; E1, E4 anchor \\
+Campaign H4 & Coupling quality: same-path $>$ partial $>$ same integer $>$ independent? & A5; E1 \\
+Campaign H5 & Do seeds keep their quality ranking across scale? & A5; E1 \\
+Campaign H6--H8 & Modulewise responses and LRs; separate attention/MLP exponents & deferred (after A and B) \\
+Campaign H9 & Batch and token-horizon transfer (Complete$^{(d)}$P) & E3; optional fixed-steps arm \\
+Campaign H10 & Seed variance of the depth-transfer error against width and head dimension & A3, A6; E4, E1 \\
+Literature H1 & Does the preferred LR concentrate with width? & A3; E4 width slice \\
+Literature H2 & Do proxy and target optima become correlated under a pairing? & A5; E1 \\
+Literature H3 & Does useful variability persist, i.e. regret on a \emph{new} target seed? & A6; E4, E1 \\
+Literature H4 & Is the optimum variance only flatness (large spread, no regret)? & A7; E4, E1 \\
+Literature H5 & Does the answer change with the training horizon or the implementation? & A9; E4 (vs Ceremade) \\
+Literature \S4 & Is the optimum spread explained by slope noise over curvature? & A10; E4, E1 \\
+Literature \S5 & Separate initialization and data-order randomness; repeat whole curves; bootstrap whole curves & A8,
+methodology \\
+13 Nov Q0 & Is the outcome a continuous function of the initialization (chaos)? & A2; E4 chaos block, E1 \\
+13 Nov Q1 & How does seed variability scale with heads, width, depth, $\alpha$? & A3, A4; E4, E1 \\
+13 Nov Q2 & Transfer rate of the population optimum over depths $8 \to 16 \to 32$ & A1; E3, E4 \\
+13 Nov Q3 & Seed-specific transfer under coupling, only if Q0 allows & A5; E1 \\
+13 Nov Q4 & How many proxy seeds, what regret, $R(k)$ & A6; E4, E1 \\
+13 Nov Q5 & Initialization vs data order vs numerics & A8; E4 blocks \\
+13 Nov, your critique & $5\times10^7$ tokens under-trains; train compute-optimally & \decided; E2--E4 at 20 tokens/param \\
+14 Nov & Convergence to the limit object; rates in $L$ and $H$ & B1, B2; E1 \\
+14 Nov & Is depth-$\mu$P true only in a first phase? & B3, B8, B9; E1, E2 \\
+14 Nov & Sub-networks of a deep network (same Brownian path) & B7, B9; E1, E2 \\
+14 Nov & Are the weights at the predicted magnitudes? Test all aspects of the theory & B4, B10, B11; E0, E1, E2 \\
+14 Nov & Each depth to its own 20 tokens per parameter; annealing branches dropped & \decided; E2 \\
+14 Nov & Apple's Complete$^{(d)}$P duration and batch rules & E3 centres; optional fixed-steps arm \\
+\bottomrule
+\end{longtable}
+\end{center}
+
+\section{Estimands}\label{sec:estimands}
+
+\proposal\ For a cell $c$ and seed $s$: $F_s(x)$ the final validation loss (language model, at 20 tokens per parameter) or
+the loss at step $k$ (E1), on a grid of $x = \log_2\eta$ with step $\frac12$ (LRs a factor $\sqrt2$ apart).
+
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{Per-seed optimum} $x^*_s$: minimiser of the least-squares parabola over the scanned interval (an end
+        counts as ``edge''); the grid argmin is reported too.
+  \item \textbf{Population optimum} $\bar x^* = \arg\min_x \bar F(x)$, $\bar F = \mathbb E_s F_s$; transfer bias
+        $b = \bar x^*(\text{target}) - \bar x^*(\text{proxy})$.
+  \item \textbf{$k$-seed estimator} $\hat x_k = \arg\min_x \frac1k\sum_{s\in S}F_s(x)$ on a random set $S$ of $k$ proxy
+        seeds. Its spread $\operatorname{Var}(\hat x_k)$ over draws of $S$, and its \textbf{regret on fresh target
+        seeds} $R(k) = \mathbb E_S[\bar F_T(\hat x_k)] - \min_x \bar F_T(x)$, with target seeds disjoint from $S$. $R(k)$
+        splits into a bias part ($R(\infty)$) and a seed part; tolerance $\tau_\text{tol}$ (D15).
+  \item \textbf{Per-seed transfer} (paired seeds): $e_s = x^*_s(\text{target}) - x^*_s(\text{proxy})$ and the regret
+        matrix $R[i,j] = F^T_j(x^*_i(\text{proxy})) - \min_x F^T_j(x)$; matched advantage
+        $D = \overline{R[i,i]} - \overline{R[i,j]}_{i\ne j}$; Spearman correlation of seed quality across scales.
+  \item \textbf{Chaos share} $\phi = \operatorname{Var}_\varepsilon / \operatorname{Var}_s$: the variance of the final
+        loss (or of $x^*$) over reruns of one seed with its initialization perturbed by $\varepsilon$ (relative), over
+        the variance across seeds. \textbf{Chaos-corrected} seed variance: $\operatorname{Var}_s(x^*) -
+        \operatorname{Var}_\varepsilon(x^*)$.
+  \item \textbf{Mechanism}: slope noise $\operatorname{Var}_s(\delta_s'(\bar x^*))$ and curvature $\bar F''(\bar x^*)$, with
+        $\delta_s = F_s - \bar F$; prediction $\operatorname{Var}(x^*_s) \approx \operatorname{Var}(\delta_s')/\bar F''^2$.
+  \item \textbf{Question B}: weak errors via Richardson ratios $R = (E_L - E_{2L})/(E_{2L} - E_{4L})$, $p = \log_2 R$; in
+        E1 the fit $E(L, H) = E_\infty + aL^{-p} + b(LH)^{-q}$ (predicted $p = 1$, $q = \frac12$); couplings
+        (Section~\ref{sec:e1}).
+\end{itemize}
+Intervals: bootstrap over whole seed-indexed curves (2,000 draws), keeping every pairing and shared baseline.
+
+\section{Hypotheses and decision rules}\label{sec:hyp}
+
+``The gaps shrink'' means $P(R \le 1) < 0.05$ in the bootstrap. All hypotheses are reported whatever the outcome; with
+21 hypotheses about one false acceptance at the 5\% level is expected, so a conclusion resting on a single hypothesis is
+labelled as such.
+
+\subsection{Question A: seed variance of hyperparameter transfer}
+
+\begin{center}\footnotesize
+\begin{longtable}{@{}p{0.6cm}p{3.9cm}p{5.1cm}p{4.5cm}p{0.9cm}@{}}
+\toprule
+& Hypothesis & Accept if & Refute if & Exp. \\
+\midrule
+\endhead
+A1 & At compute-optimal horizons the population optimum transfers across depth. & $|b| < 0.25$, with $\eta^* \propto L^{b}$,
+over $8 \to 16 \to 32$ (interval within $\pm0.5$). & $|b| \ge 0.5$ (as at $5\times10^7$ tokens). &
+E3, E4 \\
+A2 & Training is chaotic: a tiny perturbation redraws most of the seed spread. & $\phi \ge 0.5$ for $\varepsilon = 10^{-6}$
+(lower bound $> 0.3$). Then per-seed questions are moot in that model (gate for A5 in E4). & $\phi \le 0.2$ (upper
+bound $< 0.3$): the outcome is a property of the seed. & E4, E1 \\
+A3 & The chaos-corrected seed variance of the optimum shrinks with width (fixed $d_\text{head}$) and with the number of
+heads (fixed width). & Exponent of $\operatorname{Var}_s(x^*)$ against $W$ (or heads) with interval below 0. & Interval
+above 0, or a plateau ($V_\infty > 0$, exponent interval containing 0) --- then reported as a plateau. & E4, E1 \\
+A4 & Depth noise: the seed variance of the optimum tends to a non-zero limit with depth at $\alpha = \frac12$ and
+vanishes at $\alpha = 1$. & In $\operatorname{Var}_s(x^*) = V_\infty + cL^{-r}$: $V_\infty > 0$ at $\alpha = \frac12$
+and compatible with 0 at $\alpha = 1$. & The reverse, or both compatible with 0. & E1, E4 anchor \\
+A5 & Seed-conditioned transfer works under a same-path coupling, and is ordered by coupling quality. & In E1: matched
+advantage $D < 0$ (interval) and Spearman $> 0$ under the depth-regrouping coupling; $D$ ordered regrouping $<$ nested
+heads $<$ independent. & $D$ compatible with 0 under regrouping, or no ordering. & E1 (E4 if A2 allows) \\
+A6 & A few proxy seeds suffice. & $k_\text{tol} \le 4$ in every cell, where $k_\text{tol}$ is the smallest $k$ with
+$R(k) - R(\infty) < \tau_\text{tol}$; reported against scale. & $k_\text{tol} > 8$ in some cell of the core plan. & E4,
+E1 \\
+A7 & Large optimum spread without regret is flatness. & Cells with sd$(x^*_s) > \frac12$ (a factor $\sqrt2$ in $\eta^*$) have $R(1) - R(\infty) <
+\tau_\text{tol}$. & Such cells have $R(1) - R(\infty) > 2\tau_\text{tol}$. & E4, E1 \\
+A8 & The initialization dominates the run-to-run variance at compute-optimal horizons. & Initialization share $\ge 0.5$
+of the final-loss variance in the init $\times$ data-order design (interval). & Share $< 0.3$ (data order or numerics
+dominate). & E4 blocks \\
+A9 & At compute-optimal horizons per-seed optima become identifiable. & $\phi$ and the chaos-corrected
+$\operatorname{Var}_s(x^*)$ are both lower than at $5\times10^7$ tokens at the anchor shape (intervals). & No decrease. &
+E4 vs Ceremade \\
+A10 & Slope noise over curvature explains the optimum spread. & Across cells, $\log\operatorname{Var}(x^*)$ against
+$\log[\operatorname{Var}(\delta')/\bar F''^2]$: slope interval contains 1 and $R^2 > 0.5$. & Slope interval excludes 1 or
+$R^2 < 0.2$. & E4, E1 \\
+\bottomrule
+\end{longtable}
+\end{center}
+
+\subsection{Question B: convergence to the NSF}
+
+\begin{center}\footnotesize
+\begin{longtable}{@{}p{0.6cm}p{3.9cm}p{5.1cm}p{4.5cm}p{0.9cm}@{}}
+\toprule
+& Hypothesis & Accept if & Refute if & Exp. \\
+\midrule
+\endhead
+B1 & At initialization the weak error is $a/L + b/\sqrt{LH}$. & The intervals of $p$ and $q$ contain 1 and $\frac12$ for at
+least 4 of the 5 pre-registered observables, and $E_\infty$ moves by less than 2 standard errors when the coarsest level
+is dropped. & For a majority of observables $p$ lies outside $[0.75, 1.25]$ or $q$ outside $[0.375, 0.625]$. & E1 \\
+B2 & The same rates hold at every step up to the breakdown of B3, with a constant $C(k)$. & B1's rule at each
+pre-registered step before breakdown. & B1's refutation at some step before breakdown. & E1 \\
+B3 & First phase: depth convergence breaks at a step $k^*(L, H)$ that grows with $LH$. & $k^* < K$ for the smallest $LH$,
+and the slope of $\log k^*$ against $\log LH$ is positive (interval); the AdamW note's heuristic suggests about $\frac12$
+\model. & The gaps shrink up to $K$ everywhere, or the slope interval contains 0. & E1 \\
+B4 & The breakdown happens when units leave the neighbourhood of $\theta_0$. & At $k^*$ the median relative displacement
+agrees across $(L, H)$ within a factor 2, and the linearization error exceeds 0.5. & Displacement at $k^*$ varies by more
+than a factor 3, or the linearization error is below 0.2. & E1, E2 \\
+B5 & The AdamW version converges at the same rates; with $\epsilon_A$ not scaled, training freezes as $LH$ grows. &
+B1/B2's rule for the AdamW arm; loss improvement after $K$ steps decreasing with $LH$ when $\epsilon_A$ is fixed. & B1/B2's
+refutation rule for the AdamW arm. & E1 \\
+B6 & The limit is random at $\alpha = \frac12$, deterministic at $\alpha = 1$ (variance of the observables). & Seed
+variance of each observable: $V_\infty > 0$ at $\alpha = \frac12$; $V_\infty$ compatible with 0, decaying about as
+$1/L$, at $\alpha = 1$. & The reverse. & E1 \\
+B7 & Pathwise agreement of coupled networks survives training. & Fine--coarse distance $\propto L'^{-1/2}$ at
+initialization and at every $k \le K$ (slope interval contains $-\frac12$) in full-batch training. & The distance reaches
+the level of independent pairs before $K$; that step is reported. & E1 \\
+B8 & Practical model: depth gaps keep shrinking through compute-optimal training. & The gaps shrink on every depth triple
+at the same step (while comparable) and at the same fraction of training $\tau \in \{0.1, 0.25, 0.5, 1\}$, with $p \in
+[0.4, 1.2]$. & At $\tau = 1$ the gaps do not shrink on the deepest triple while they do at $\tau \le 0.25$. & E2 \\
+B9 & The trained deepest network stays a discretization of a flow. & Sub-network error falls as $L'^{-1/2}$
+(pathwise) at every snapshot. & The slope rises above $-0.25$ after some snapshot. & E2 \\
+B10 & Weight displacement scales as the parametrization predicts. & At fixed step and LR, the relative displacement of
+the hidden matrices scales as $L^{-1/2}$ at $\alpha = \frac12$ and $L^0$ at $\alpha = 1$; output features move by
+$O(1)$ at every depth. & Exponent intervals exclude these values. & E0, E2 \\
+B11 & Weight decay is absent from the leading NSF drift. & At fixed $K$ the loss difference with and without weight
+decay shrinks with $L$ (slope interval below 0). & It does not shrink. & E1 \\
+\bottomrule
+\end{longtable}
+\end{center}
+
+\subsection{What Ceremade already says (18 November)}\label{sec:status}
+
+\measured\ Indications at $5\times10^7$ tokens, outside the pre-registered setting (under-trained, LM only, end points);
+they orient the design and do not count as tests.
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{B10}: weight displacement as predicted at the lowest LR, only approximately at higher LRs; the
+        ``output features move by $O(1)$'' part fails at $\alpha = \frac12$ (change $\propto L^{-1}$).
+  \item \textbf{B4}: every network is past any breakdown at the end; the breakdown step, if any, lies inside training at
+        every depth. E2 snapshots start at $\tau = 0.05$.
+  \item \textbf{B8} (preview): at the end of an under-trained run and at a fixed LR the deepest triple $(6, 12, 24)$ does
+        not show shrinking gaps while $(4, 8, 16)$ does. This is the pattern of B8's refutation, but confounded by the
+        LR drift (vii) and by the parameter count growing with depth.
+  \item \textbf{B9}: the sub-network test at initialization is blocked by the small embedding, not by the theory; E2
+        reports it with and without the first block.
+  \item \textbf{A1}: at $5\times10^7$ tokens the population optimum moves by $0.45$ $[0.28, 0.65]$, $0.53$ $[0.45,
+        0.63]$ and $0.65$ $[0.58, 0.72]$ in the exponent of $\eta^* \propto L^{b}$ (depths 4--16, $\alpha = \frac12$, $0.75$, $1$): above
+        A1's refutation threshold at $\alpha = 0.75$ and $1$, between the thresholds at $\alpha = \frac12$
+        (changed on 18 November from ``between the thresholds'' for all three). The papers see no such drift at
+        $\alpha = 1$; candidate causes and an ablation are in
+        \url{results/seed_transfer/report_2026-11-18_lr_transfer_vs_completep.pdf}. At 20 tokens per parameter the
+        duration rule may cancel the drift (E3).
+        \textbf{Changed recommendation (18 November, night):} the local plateau probe points at base depth 8 (and the
+        small embedding) as the cause of the early collapse that sets the optimum; the H2 arm (base depth 2) and
+        \texttt{abl\_emb10} run first among the ablations, before any Jean-Zay stage fixes the base depth or the
+        embedding scale.
+        \textbf{19 November:} the depth-4 halves of the ablations agree (base depth 2 moves the depth-4 optimum to
+        $\times1.77$ and removes the cliff; no other arm does). The depth-16 halves must be rerun with the memory fix
+        before $\gamma$ can be judged; base depth 2 first.
+  \item \textbf{A6}: from depth 8 to 16, $k = 4$ proxy seeds bring the regret within $0.004$ nats of $k = 8$; what
+        remains ($0.015$--$0.050$) is the drift of the optimum, not seed noise. Consistent with A6's acceptance at this
+        horizon (with $\tau_\text{tol} = 0.005$, $k_\text{tol} = 4$).
+  \item \textbf{A2, A8}: no seed main effect across the 10 LRs of a cell (1 of 16 cells at $p < 0.05$), with one data
+        order: whatever the initialization contributes is redrawn by a change of LR by a factor $\sqrt2$. This is what chaos
+        (A2) would give, but it is not A2's test ($\varepsilon$-perturbation at fixed LR), and it does not split
+        initialization from data order (A8).
+\end{itemize}
+
+\section{Experiments}\label{sec:experiments}
+
+\subsection{E0: theory checks on the existing checkpoints (Ceremade, CPU)}
+
+\measured\ (done 15--16 November; results in Section~\ref{sec:stand} and
+\url{results/seed_transfer/report_2026-11-15_theory_checks.pdf}) Every finished Ceremade run kept its initialization
+and final checkpoint (Stage A 42 GB, \texttt{var} 251 GB, \texttt{scale} 58 GB). \code{cluster/theory\_checks.py} compares them on CPU and writes one small JSON per run
+(about 70 MB in all): weight displacement and spectral norms, Adam $\sqrt v$ against $\epsilon$, hidden-state
+statistics per block, per-block linearization error and kernel change, sub-networks. It answers B4 and B10 at
+$5\times10^7$ tokens and tests the measurement code used later at every snapshot. About 80 CPU-hours; peak
+memory 1.2 GB (Stage A), 1.9 GB (\texttt{var}), 2.8 GB (\texttt{scale}), measured; 4 CPUs per task.
+{\small
+\begin{verbatim}
+rsync -avR cluster/theory_checks.py cluster/sbatch/theory_checks.sbatch \
+  koubbi@cluster3.ceremade.dauphine.lan:Run_Ceremade/         # laptop: only these two files
+srun -p debug -c 4 --time=00:30:00 .venv/bin/python \
+  cluster/theory_checks.py --stage stage_a --limit 2 --threads 4   # cluster: timing test
+sbatch --array=0-9  cluster/sbatch/theory_checks.sbatch stage_a 10
+sbatch --array=0-19 cluster/sbatch/theory_checks.sbatch var 20
+sbatch --array=0-3  cluster/sbatch/theory_checks.sbatch scale 4
+\end{verbatim}}
+
+\subsection{E1: the bridge model --- questions A and B in the theory's setting}\label{sec:e1}
+
+\proposal\ The draft's architecture, small enough for thousands of seeds, with $L$ and $H$ varied independently.
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+Architecture & $n$ tokens on $(\mathbb S^{d-1})^n$, causal; full-state heads $(V, Q, K)$, entries $\mathcal N(0,
+\sigma^2/d)$, $V$ independent of $(Q, K)$; fixed inverse temperature; increment $(LH)^{-1/2}\sum_h\xi$; normalization after
+every layer; frozen random embedding and readout (only the heads train, as in the theorem). $d = n = 32$ (D5). \\
+Data & $B = 64$ fixed prompts of FineWeb validation; next-token cross-entropy; 128 held-out prompts. \\
+Training rules & \textbf{A}: full-batch gradient descent with a smooth bounded clipping of the adjoint (theorem-exact).
+\textbf{B}: AdamW with $\gamma_A, \epsilon_A \propto (LH)^{-1/2}$, full batch. \textbf{C}: the $\alpha = 1$ analogue,
+increment $(LH)^{-1}\sum_h$, rule B. \\
+Couplings & For a fine network $(L, H)$: \emph{depth regrouping} (groups of $k$ layers in parallel: $L/k$ layers of $kH$
+heads, same $LH$, the same Brownian path at a coarser step); \emph{nested heads} (the first $H/4$ heads of every layer,
+rescaled: a partial coupling, path correlation $\frac12$); \emph{independent}. At initialization each coupled network has
+exactly the law of its $(L', H')$ (checked by Monte-Carlo before any run). \\
+Observables & Training and held-out loss; token-pair cosine at $t \in \{\frac14, \frac12, 1\}$; second moment of a fixed
+random projection at $t = \frac12$; tangential adjoint norm at $t = \frac12$; at steps $\{0, 1, 3, 10, 30, 100, 300,
+10^3, 3\cdot10^3, 10^4\}$; per-unit displacement, linearization error, kernel-change proxy at the same steps. \\
+Precision & fp32, fp64 spot checks. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+Three blocks:
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{E1a, convergence grid} (B1--B6, B11): $L \in \{2, \dots, 256\}$ $\times$ $H \in \{1, 4, 16, 64\}$, one
+        learning rate (chosen by a pilot), rules A and B; $K = 3\cdot10^3$ on the whole grid, and $10^4$ for $H \le 4$
+        (first 1,024 seeds); seeds $\min(4096, \max(128, 2^{20}/LH))$. About 120 A100-hours per rule \model.
+  \item \textbf{E1b, learning-rate scan with couplings} (A2--A7, A10, B7): $L \in \{4, \dots, 64\}$ $\times$ $H \in \{1, 4,
+        16\}$, 5 learning rates a factor $\sqrt2$ apart, 1,024 seeds, $K = 3\cdot10^3$, each fine network trained
+        together with its regrouped and nested partners; plus an $\varepsilon$-perturbed rerun of 64 seeds (A2). Gives,
+        in the theory's own model, the per-seed optima, their variance against $L$ and $H$, $R(k)$, the regret matrix
+        under each coupling, and whether pathwise agreement survives training. Rule B; about 130 A100-hours \model.
+  \item \textbf{E1c, the $\alpha = 1$ control} (A4, B6): E1b and a reduced E1a with rule C. About 190 A100-hours.
+\end{itemize}
+New code: the model (batched over seeds), clipping, couplings, online observables, $(L, H)$ fits, tests (laws of the
+coupled networks, gradients against finite differences, fits on synthetic data with known rates).
+
+\subsection{E3: learning-rate centres at the compute-optimal horizon}
+
+\proposal\ Width 256 ($d_\text{head}$ 64) at depths 8 and 32, 5 learning rates, 4 and 2 seeds; widths 128 and 512 at
+depth 8, 2 seeds. Each run to its own 20 tokens per parameter, centred on Apple's duration rule (optimal LR about
+$\propto 1/\sqrt{\text{iterations}}$ at a fixed batch, Complete$^{(d)}$P Sec.~2.3). Gives the grid centres of E4 and the
+LR of E2, and a first look at A1. About 18 A100-hours \model. Report the optimum of $\eta_\text{base}$ and of the
+horizon-corrected $\eta_\text{base}\sqrt{T_L/T_8}$: at 20 tokens per parameter the duration rule alone predicts about
+$\eta^* \propto L^{-1/2}$, which would cancel the exponents $+0.45$--$0.65$ measured at fixed steps (18 November comparison
+report, H6), so an apparent transfer of $\eta_\text{base}$ would not by itself support A1.
+
+\subsection{E4: seed variance of LR transfer in the language model}\label{sec:e4}
+
+\proposal\ The campaign's question (H10, the literature hypotheses, the 13 November Q0--Q5) at compute-optimal horizons.
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+Anchor & Width 256, $d_\text{head}$ 64 (4 heads): the Stage A shape. \\
+Heads slice & Width 256, $d_\text{head} \in \{16, 32, 64, 128\}$: 16, 8, 4, 2 heads (more, smaller heads at fixed width;
+the axis closest to the theorem's $H$). \\
+Width slice & $d_\text{head}$ 64, width $\in \{128, 256, 512\}$: 2, 4, 8 heads (the $\mu$P axis). \\
+Depths & Proxy 8; targets 16 and 32 (width 512: 16 only, D7). \\
+Horizon & Every run to 20 tokens per parameter of its own model (Appendix): proxy and target differ in horizon too, as
+in practice. \decided \\
+$\alpha$ & $\frac12$ everywhere; $1$ at the anchor (A4 control). \\
+Learning rates & 5 points a factor $\sqrt2$ apart, centred per cell from E3; two more points if the optimum is at an edge. \\
+Seeds & 32 proxy seeds (0--31); 8 target seeds (0--7). Seeds 0--7 give the paired regret matrix; $R(k)$ draws proxy sets
+from seeds 8--31, disjoint from the targets (fresh targets). \\
+Chaos block (A2, A9) & Anchor, depths 8 and 16: 4 seeds $\times$ 5 LRs rerun with the initialization perturbed by
+$\varepsilon \in \{10^{-6}, 10^{-3}\}$ (relative). \\
+Data-order block (A8) & Anchor, depths 8 and 16: 4 initialization seeds $\times$ 4 data orders $\times$ 5 LRs. \\
+Precision block & Anchor, depths 8 and 16: 4 seeds $\times$ 5 LRs in fp32, to compare with the TF32 curves (D10). \\
+Schedule & Warmup, constant, linear decay over the last 20\% (D9). \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\model\ Cost at 40 TFLOP/s: heads slice 210 A100-hours, $\alpha = 1$ at the anchor 42, width 128 5, width 512 242, chaos
+12, data order 23, precision 6: about 540. The width-512 cell is the most expensive single item (D7).
+
+\subsection{E2: depth convergence of the language model}
+
+\proposal\ Width 256, $d_\text{head}$ 64, $\alpha = \frac12$, depths 4, 8, 16, 32, 64, 128, each to
+its own 20 tokens per parameter (0.11 to $2.1\times10^9$ tokens; the current corpus suffices). Three LRs per depth
+(a factor $\sqrt2$ apart, centred by E3 and Apple's duration rule; D11), seeds 8/8/8/4/4/2 per LR; depth gaps on the
+fitted minimum over LR and at each fixed LR. The E4 runs at depths 8, 16 and 32 are shared. Snapshots at common steps and
+at fractions $\tau \in \{0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 1\}$; at every snapshot \code{theory\_checks.py} (B4, B10) and the sub-network test of the deepest
+networks (B9); depth rates at the same step and at the same $\tau$ (B8). About 127 A100-hours \model\ (84 with one
+LR and seeds 16/16/16/8/8/4). Extension (D12):
+width 512 to depth 64, 295 A100-hours, which needs a re-tokenized corpus of about $4.2\times10^9$ tokens or more.
+
+\subsection{Deferred or optional}
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lXr@{}}
+\toprule
+Item & Purpose & A100-h \model \\
+\midrule
+E2 at width 512, depths 4--64 & The ambitious depth run (needs the larger corpus) & 295 \\
+E1b with rule A & Seed-conditioned transfer in the theorem-exact training & 130 \\
+E4 $\alpha = 1$ in the whole heads slice & A4 at every head count & 126 \\
+E4 width 512 depth 32 targets & A third depth at width 512 & 433 \\
+Fixed-steps arm (Apple's iso-horizon rule) & Same steps for every depth at 20 tokens per parameter (the batch grows with
+depth): separates steps from tokens & about 300 \\
+Campaign H6--H8 & Modulewise LRs, separate branch exponents & later \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\section{Methodology}\label{sec:method}
+
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{Randomness kept separate}: initialization seed, data order, numerical perturbation $\varepsilon$, GPU
+        type; one varied at a time except in the init $\times$ data block.
+  \item \textbf{Noise floor}: within-seed variance under an $\varepsilon$-perturbation of the initialization, from
+        whole-curve reruns; never a same-GPU duplicate.
+  \item \textbf{Statistics}: bootstrap of whole seed-indexed curves; pairings and shared baselines preserved; fitted and
+        grid optima side by side; the relative standard error of a variance is $\sqrt{2/(S-1)}$ (25\% at $S = 32$, 53\%
+        at $S = 8$), which sets the proxy and target seed counts.
+  \item \textbf{Time alignment}: E1 at the same step for every $(L, H)$. In the language model, depths are compared at
+        the same step while their LRs agree (warmup and constant phase) and at the same fraction $\tau$; question A is
+        evaluated at $\tau = 1$ (and at earlier $\tau$ as a secondary analysis).
+  \item \textbf{Numerics}: one GPU type (A100) for everything; precision fixed per experiment (D10) and never mixed inside
+        a comparison.
+  \item \textbf{Data}: one pass; data order fixed except in the data-order block; corpus identity (manifest hash) recorded
+        in every run.
+  \item \textbf{Pre-registration}: estimands, observables, steps and decision rules of Sections~\ref{sec:estimands}--\ref{sec:hyp}
+        are fixed before the runs; anything else is labelled exploratory.
+\end{itemize}
+
+\section{Jean-Zay execution and budget}\label{sec:jz}
+
+\paragraph{Prerequisites} (\code{Code/Jean\_zay/CLAUDE\_CODE\_JEAN\_ZAY.md}; none is assumed): the account, partition or
+constraint, QoS and wall time of the A100 allocation; the module stack and a locked environment; storage paths and quotas
+(\code{\$WORK}, \code{\$SCRATCH}, \code{\$STORE}); no internet on compute nodes (staged data and code, offline W\&B); a
+preflight job before any campaign; long runs resume from the rolling checkpoint.
+
+\paragraph{Code to build} \proposal\ Jean-Zay submission path and preflight; TF32 option, warmup--constant--decay
+schedule, snapshots at listed steps and fractions, initialization perturbation $\varepsilon$, fresh-seed handling in
+\code{depthlab}; the E1 model, couplings and fits; generators and analyses for E2--E4 (reusing
+\code{seed\_transfer\_stage\_s.py} and \code{theory\_checks.py}); all with CPU tests. About two weeks \model.
+
+\paragraph{Order} (1) E0 on Ceremade (done). (2) Jean-Zay preflight and a throughput pilot (TFLOP/s of the E1 and language-model
+shapes in each precision); all costs then recomputed. (3) E3 and the E1 pilot. (4) E4 chaos block first: its result
+(A2) decides whether the paired analyses of E4 are worth reporting. (5) E4, E1a--c, E2. (6) Report per hypothesis.
+
+\paragraph{Budget} \model\ E1 in fp32 at an assumed 12 TFLOP/s; language model at an assumed 40 TFLOP/s (TF32).
+
+\begin{center}\small
+\begin{tabular}{lrr}
+\toprule
+Item & A100-h & cumulative \\
+\midrule
+Preflight and throughput pilot & 20 & 20 \\
+E3 learning-rate centres & 18 & 38 \\
+E1a convergence grid, rules A and B & 240 & 278 \\
+E1b learning-rate scan with couplings (rule B) & 130 & 408 \\
+E1c $\alpha = 1$ control & 190 & 598 \\
+E4 seed variance of LR transfer & 540 & 1,138 \\
+E2 depth convergence, width 256, three LRs & 127 & 1,265 \\
+Reserve (failures, extra seeds, edge extensions) & 300 & 1,565 \\
+\midrule
+Options (E2 width 512; E1b rule A; E4 $\alpha = 1$ heads slice) & 551 & 2,116 \\
+\bottomrule
+\end{tabular}
+\end{center}
+The core plan is about 1,265 A100-hours plus the reserve. The options do not all fit: choosing them is D13. In pure fp32 the
+language-model part costs about 3.3 times more (D10).
+
+\section{Decisions}\label{sec:decisions}
+
+\begin{decision}{D1 --- Scope and order}
+(a) Both questions, order of Section~\ref{sec:jz}; (b) question A only (E3, E4, E1b--c); (c) question B only.
+\textbf{Recommended: (a).} \hfill \open
+\end{decision}
+
+\begin{decision}{D2 --- Training horizon of the language model}
+Every model to 20 tokens per parameter of its own size. \hfill \decided\ (14 November)
+\end{decision}
+
+\begin{decision}{D3 --- E1 architecture}
+(a) Theorem-exact (full-state heads, normalized stream, frozen embedding and readout); (b) also a practical-block arm
+(pre-RMSNorm, SwiGLU). \textbf{Recommended: (a)}; (b) after a first result. \hfill \open
+\end{decision}
+
+\begin{decision}{D4 --- E1 training rules and blocks}
+E1a with rules A and B; E1b with rule B (A optional); E1c with rule C. \textbf{Recommended as written.} \hfill \open
+\end{decision}
+
+\begin{decision}{D5 --- E1 size}
+$d = n = 32$ or $64$ (8$\times$ cost). \textbf{Recommended: 32}; 64 on a sub-grid if the rates depend on $d$. \hfill \open
+\end{decision}
+
+\begin{decision}{D6 --- E4 shapes}
+Heads slice at width 256 ($d_\text{head}$ 16--128) and width slice at $d_\text{head}$ 64 (widths 128, 256, 512).
+\textbf{Recommended as written.} Alternative: heads slice at width 512 (about 8 times the cost per cell). \hfill \open
+\end{decision}
+
+\begin{decision}{D7 --- E4 width-512 cell}
+(a) Depths 8 $\to$ 16 (242 A100-hours); (b) drop it (width slice 128--256 only); (c) add depth 32 (433 more).
+\textbf{Recommended: (a).} \hfill \open
+\end{decision}
+
+\begin{decision}{D8 --- E4 seeds}
+32 proxy seeds, 8 paired target seeds, fresh targets for $R(k)$. \textbf{Recommended as written}; 12 targets in the anchor
+if the budget allows. \hfill \open
+\end{decision}
+
+\begin{decision}{D9 --- Schedule}
+(a) Warmup, constant, linear decay over the last 20\%; (b) linear decay over each run. \textbf{Recommended: (a)} (keeps
+same-step depth comparisons in E2). \hfill \open
+\end{decision}
+
+\begin{decision}{D10 --- Precision}
+(a) fp32 (about 3.3 times the cost); (b) TF32 matrix products (small code option); (c) bf16 autocast with fp32 weights.
+\textbf{Recommended: (b) for the language model, fp32 for E1}, after the pilot and the E4 precision block. \hfill \open
+\end{decision}
+
+\begin{decision}{D11 --- Learning rate of E2}
+(a) One base LR for every depth, from E3 (all depths approximate the same limit); 84 A100-hours. (b) Three LRs per depth,
+a factor $\sqrt2$ apart and centred per depth, half the seeds; depth gaps on the minimum over LR and at each fixed LR; 127
+A100-hours. \textbf{Recommended: (b)} (changed on 16 November and confirmed on 18 November with 8 seeds: at $5\times10^7$
+tokens the optimum moves as $L^{\gamma}$ with $\gamma = 0.45$--$0.65$, and the fixed-LR gaps of the deeper chain mix depth with LR mismatch; with (a) a non-shrinking
+gap could not be attributed). \hfill \open
+\end{decision}
+
+\begin{decision}{D12 --- E2 width}
+Width 256 to depth 128 (84 A100-hours, corpus ready) in the core; width 512 to depth 64 as an option (295, needs the larger
+corpus). \textbf{Recommended as written.} \hfill \open
+\end{decision}
+
+\begin{decision}{D13 --- Options}
+Which of: E2 width 512; E1b rule A; E4 $\alpha = 1$ heads slice; fixed-steps arm. \textbf{Recommended: decide after the
+core results}, starting with E2 width 512 if depth convergence is the headline. \hfill \open
+\end{decision}
+
+\begin{decision}{D14 --- E0 on Ceremade}
+Submit \code{theory\_checks.py} on the existing checkpoints (CPU only). \hfill \decided\ (done 15--16 November; the
+depth-24 reruns and the last 6 \texttt{scale} runs remain)
+\end{decision}
+
+\begin{decision}{D15 --- Regret tolerance}
+$\tau_\text{tol}$ defining ``enough proxy seeds'' (A6, A7): \textbf{recommended $0.005$ nats}, about half the
+cross-GPU difference between identical runs; alternatively a fraction of the run-to-run sd measured at $\tau = 1$.
+\hfill \open
+\end{decision}
+
+\appendix
+\section{Model sizes and costs at 20 tokens per parameter}
+
+\model\ From \code{depthlab.compute} (training FLOPs); A100-hours at 40 TFLOP/s. The FLOP count does not depend on
+$d_\text{head}$ at fixed width.
+
+\begin{center}\small
+\begin{tabular}{lrrrrrr}
+\toprule
+shape & depth & parameters & tokens & steps & PFLOP & A100-h \\
+\midrule
+width 128, 2 heads & 8 & 2.7M & $0.05\times10^9$ & 1,630 & 1 & 0.01 \\
+ & 16 & 4.3M & $0.09\times10^9$ & 2,600 & 3 & 0.02 \\
+width 256 (any $d_\text{head}$) & 4 & 5.3M & $0.11\times10^9$ & 3,241 & 3 & 0.02 \\
+ & 8 & 8.5M & $0.17\times10^9$ & 5,203 & 10 & 0.07 \\
+ & 16 & 15.0M & $0.30\times10^9$ & 9,125 & 32 & 0.23 \\
+ & 32 & 27.8M & $0.56\times10^9$ & 16,970 & 117 & 0.81 \\
+ & 64 & 53.5M & $1.07\times10^9$ & 32,660 & 444 & 3.1 \\
+ & 128 & 104.9M & $2.10\times10^9$ & 64,040 & 1,730 & 12 \\
+width 512, 8 heads & 8 & 29.9M & $0.60\times10^9$ & 18,245 & 115 & 0.80 \\
+ & 16 & 55.6M & $1.11\times10^9$ & 33,930 & 413 & 2.9 \\
+ & 32 & 107.0M & $2.14\times10^9$ & 65,300 & 1,562 & 10.8 \\
+ & 64 & 209.8M & $4.20\times10^9$ & 128,040 & 6,071 & 42 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\end{document}

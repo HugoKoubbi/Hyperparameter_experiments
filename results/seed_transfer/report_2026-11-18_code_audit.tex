@@ -1,0 +1,374 @@
+% Code audit of depthlab against the CompleteP reference code (EleutherAI/nanoGPT-mup, branch completep, 88458c3)
+% and the papers; answers to: are the rules right, too deep / not wide enough, vocabulary, weight decay.
+% Numbers: cluster/coord_check.py (lr_drift/coord_check.json, figE2), the run configs and metrics, the data files.
+% Build from this directory:
+%   latexmk -pdf -interaction=nonstopmode -halt-on-error report_2026-11-18_code_audit.tex && latexmk -c
+
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[english]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[a4paper,margin=1.9cm,headheight=15pt,footskip=28pt]{geometry}
+\usepackage[dvipsnames,table]{xcolor}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage[most]{tcolorbox}
+\usepackage{fancyhdr}
+\usepackage{lastpage}
+\usepackage{titlesec}
+\usepackage{parskip}
+\usepackage{caption}
+\usepackage{float}
+\usepackage{graphicx}
+\usepackage{xurl}
+\usepackage{hyperref}
+
+\definecolor{DepthNavy}{HTML}{17324D}
+\definecolor{DepthBlue}{HTML}{276A9C}
+\definecolor{DepthCyan}{HTML}{DDEFF7}
+\definecolor{DepthGreen}{HTML}{317A5B}
+\definecolor{DepthGreenLight}{HTML}{E8F5EE}
+\definecolor{DepthOrange}{HTML}{A95920}
+\definecolor{DepthOrangeLight}{HTML}{FFF0E4}
+\definecolor{DepthGray}{HTML}{52514E}
+\definecolor{DepthGrayLight}{HTML}{EFEEEB}
+\definecolor{DepthPurple}{HTML}{5B3F8C}
+\definecolor{DepthPurpleLight}{HTML}{EFEAF7}
+
+\hypersetup{colorlinks=true, linkcolor=DepthBlue, urlcolor=DepthBlue, citecolor=DepthBlue}
+\titleformat{\section}{\large\bfseries\color{DepthNavy}}{\thesection}{0.6em}{}
+\captionsetup{font=small, labelfont={bf,color=DepthNavy}}
+\setlist{itemsep=2pt, topsep=3pt}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\small\color{DepthGray}Seed-transfer campaign --- code audit against the CompleteP reference}
+\rhead{\small\color{DepthGray}18 November 2026, updated in the evening}
+\cfoot{\small\color{DepthGray}\thepage\ / \pageref*{LastPage}}
+\renewcommand{\headrulewidth}{0.3pt}
+
+\graphicspath{{lr_drift/}{results/seed_transfer/lr_drift/}}
+\newcommand{\lab}[3]{{\setlength{\fboxsep}{1.5pt}\colorbox{#2}{\textcolor{#1}{\footnotesize\textbf{#3}}}}}
+\newcommand{\measured}{\lab{DepthGreen}{DepthGreenLight}{MEASURED}}
+\newcommand{\model}{\lab{DepthOrange}{DepthOrangeLight}{MODEL}}
+\newcommand{\proposal}{\lab{DepthGray}{DepthGrayLight}{PROPOSAL}}
+\newcommand{\paper}{\lab{DepthPurple}{DepthPurpleLight}{PAPER}}
+\newcommand{\ok}{\textcolor{DepthGreen}{\textbf{ok}}}
+\newtcolorbox{infobox}[1]{colback=DepthCyan, colframe=DepthBlue, boxrule=0.5pt, arc=2pt, left=6pt, right=6pt,
+  title={\bfseries #1}, coltitle=white, colbacktitle=DepthBlue}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\CP}{CompleteP}
+\newcommand{\CdP}{Complete$^{(d)}$P}
+
+\begin{document}
+
+\begin{center}
+  {\LARGE\bfseries\color{DepthNavy} Code audit and scaling check}\\[4pt]
+  {\large depthlab against the CompleteP reference code and the papers}\\[4pt]
+  {\small\color{DepthGray} 18 November 2026 \quad$\cdot$\quad follows
+  \url{report_2026-11-18_lr_transfer_vs_completep.pdf} \quad$\cdot$\quad \code{cluster/coord\_check.py}}
+\end{center}
+
+\begin{infobox}{Summary}
+\begin{enumerate}[leftmargin=14pt]
+  \item \textbf{No bug found.} Every scaling rule, the forward pass, the initialization, the optimizer groups, the
+        schedule, the loss averaging and the data stream do what Table 1 and the configs say (Section~\ref{sec:audit});
+        the 84 unit tests pass; the saved \code{param\_report.json} of the runs carry the expected multipliers.
+  \item \measured\ \textbf{Our code passes \CP's depth coordinate check} (their Fig.~7 recipe, depths 2--64): after 10
+        steps the change of the logits is the same at every depth (1.8--1.9), and each block's change falls as $1/L$.
+        But with our base depth 8 the $1/L$ regime starts late: at $\alpha = 1$ the per-block change $\times L$ is
+        still 17\% above its depth-64 value at depth 16 (5\% with base depth 2). Our depths 4--24 are in the
+        pre-asymptotic range (Section~\ref{sec:coord}).
+  \item \textbf{Too deep, not wide enough?} No, relative to \CP: our width-to-depth ratio is 64 to 11 (Stage A); their
+        depth sweep goes from 128 down to 2 at the same width 256. Our models are small (5--21M parameters).
+  \item \textbf{Vocabulary too big?} No: 4,096 tokens, 12 times fewer than GPT-2's. It sets the initial plateau, at the
+        unigram entropy (6.99 nats), where every run spends its first 60--80 steps.
+  \item \textbf{Weight decay scaled strangely?} It follows Table 1 and the reference code for hidden matrices
+        ($\lambda m_N$, coupled to the group LR, no depth factor). It differs from their \emph{experiments}: \CP's LR
+        sweeps use $\lambda = 0$; the reference code also decays the embedding, we do not; and coupling to the LR makes
+        the effective decay fall as $m_L^{-1/2}$ at $\alpha = \frac12$ (constant at $\alpha = 1$).
+  \item \proposal\ Four ablation stages for the Ceremade cluster (base depth 2, batch $\times4$, attention $1/N$, no
+        weight decay; 280 runs, 290 GPU-hours), implemented in \code{cluster/seed\_transfer.py}, and further ideas
+        (Section~\ref{sec:next}).
+\end{enumerate}
+\end{infobox}
+
+\section{What was checked}\label{sec:audit}
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.6cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{1.0cm}@{}}
+\toprule
+Check & Where and how & Verdict \\
+\midrule
+Table 1 multipliers per role & \code{parameterization.py:72} \code{scaling\_for}; test \code{test\_multipliers\_match\_table1}; saved \code{param\_report.json} at depths 4 and 24 (e.g.\ $\alpha = \frac12$, depth 24: hidden LR $\times0.577$, branch $\times0.577$) & \ok \\
+Residual branch multiplier & \code{model.py:190}: applied to the attention \emph{and} the MLP output of every block, after the branch, before the addition & \ok \\
+Readout, attention scale & \code{model.py:243}: logits $\times m_N^{-1}$ in every forward; SDPA with an explicit scale ($1/d_\text{head}$) & \ok \\
+Normalization, RoPE, SwiGLU & RMSNorm in fp32 with gain; interleaved RoPE on $q, k$ only; SwiGLU $\text{silu}(g)\odot u$ & \ok \\
+Initialization & \code{parameterization.py:111}: one seeded normal draw per tensor; hidden std $0.02/\sqrt{m_N}$, embedding and readout $0.02$, norm gains 1; no GPT-2 $1/\sqrt{2L}$ rescaling (as in the reference $\mu$P path) & \ok \\
+Optimizer groups & \code{optim.py:16}: one group per role with its own LR multiplier, $\epsilon$ and decay; PyTorch AdamW, so decay is $\eta_\text{group}\lambda$ per step, as in the reference code & \ok \\
+Schedule & \code{optim.py:150}: linear warmup over 152 steps, linear decay to $0.1\times$; same scalar for every group & \ok \\
+Loss and accumulation & \code{train.py:206}: loss divided by the accumulation steps; no clipping & \ok \\
+Data & \code{data.py:226}: windows of 513 tokens shifted by one, permuted per pass by the data seed; validation on a separate split (documents with id $\equiv 0 \bmod 50$), fixed windows & \ok \\
+Dynamics & E0: hidden-weight displacement $\propto L^{-0.49}$ ($\alpha = \frac12$) and $L^{-0.02}$ ($\alpha = 1$), as $m_L^{\alpha-1}$ predicts; coordinate check (Section~\ref{sec:coord}) & \ok \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\section{Reference code, paper and ours}\label{sec:ref}
+
+\paper\ The reference implementation (\code{EleutherAI/nanoGPT-mup}, branch \code{completep}, commit 88458c3) is
+nanoGPT with the CompleteP groups; the paper's experiments ran on other code (Cerebras). Differences that matter:
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{2.8cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\toprule
+& \CP\ paper (Sec.~3, Table 4) & Reference code & Ours \\
+\midrule
+Embeddings & untied & \textbf{tied} (\code{wte} $=$ \code{lm\_head}) & untied \\
+Positions & ALiBi & learned (\code{wpe}, std 0.02) & RoPE \\
+MLP & ReLU$^2$, $4N$ & GELU, $4N$ & SwiGLU, $2.75N$ \\
+Norm & LayerNorm & LayerNorm, bias on by default & RMSNorm, no bias \\
+Attention logits & ``$Q^\top K/N$'' & $1/d_\text{head}$ & $1/d_\text{head}$ \\
+Weight decay & 0 (LR sweeps); $\tau_\text{EMA}$ rule at 20 TPP & $\lambda m_N$ hidden; \textbf{$\lambda$ on the embedding}; 0 on norms and biases & $\lambda m_N$ hidden; 0 on embedding, readout, norms \\
+Adam $\epsilon_\text{base}$ & $10^{-16}$ & $10^{-12}$ (default) & $10^{-8}$ \\
+Clipping & not stated & 1.0 (default) & none \\
+Schedule & linear to 0 & cosine to \code{min\_lr} & linear to $0.1\times$ \\
+Base depth & 2 & 2 (examples) & 8 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{Same group rules.} The reference \code{configure\_optimizers} gives hidden matrices LR
+        $m_N^{-1}m_L^{\alpha-1}$, decay $\lambda m_N$, $\epsilon\,m_N^{-1}m_L^{-\alpha}$; hidden norms and biases LR
+        $m_L^{\alpha-1}$, no decay; embedding and final norm LR 1. Identical to ours.
+  \item \textbf{Clipping: ruled out.} \measured\ In our 1,160 runs the gradient norm exceeds 1 on 0.7--1.4\% of the
+        logged steps (median maximum 1.13); clipping at 1 would almost never act.
+  \item \textbf{Adam $\epsilon$: ruled out} ($\sqrt{\hat v}$ is 1,100--9,900 times $\epsilon$, theory-checks report).
+\end{itemize}
+
+\section{Your questions}\label{sec:questions}
+
+\paragraph{Too deep and not wide enough?}
+\begin{center}\small
+\begin{tabular}{lcccc}
+\toprule
+& width & depths & $N/L$ & parameters \\
+\midrule
+Ours, Stage A & 256 & 4--24 & 64 $\to$ 11 & 5--21M \\
+Ours, \texttt{var} / \texttt{scale} & 128--512 & 8--32 & 64 $\to$ 8 & 3--107M \\
+\CP\ depth sweep (Fig.~2--3) & 256 & 2--128 & 128 $\to$ 2 & $\approx$27--126M (GPT-2 vocabulary) \\
+\CP\ compute-optimal (Table 5) & 512--1984 & 16--32 & 32 $\to$ 62 & 50M--1.5B \\
+\bottomrule
+\end{tabular}
+\end{center}
+Not too deep: \CP's depth sweep, which transfers at $\alpha = 1$, is much deeper for its width than ours, at the same
+width. Two things are small in ours: the parameter count (\CdP\ notes that transfer degrades below about 100M, p.\,15) and
+the number of heads (4). Width alone does not explain the disagreement with \CP, whose sweep has the same width; the
+\texttt{var} data show no reduction of the depth drift from width 128 to 512.
+
+\paragraph{Is the vocabulary too big?} No: 4,096 BPE tokens against GPT-2's 50,257. The embedding and readout are 40\%
+of the parameters at depth 4 and 10\% at depth 24 (\CP\ at width 256: about 94\% at depth 2, 20\% at 128). \measured\
+The unigram entropy of the data is 6.99 nats, and every run sits on a plateau at that loss for its first 60--80 steps;
+the bigram conditional entropy is 4.79. Leaving the plateau means learning to use the context, and the speed of that
+escape is what decides the final loss (escape threshold, previous report). A larger vocabulary would change the plateau,
+not obviously the depth dependence; it is a lower-priority test (needs a new tokenized corpus).
+
+\paragraph{Is the weight decay scaled strangely?} The rule is Table 1's, and the reference code's for hidden matrices.
+What is ours:
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{$\lambda = 0.1$ in every run}, while \CP's LR sweeps (Fig.~2) use $\lambda = 0$.
+  \item \textbf{No decay on the embedding and readout}; the reference code decays the (tied) embedding with $\lambda$,
+        and \CdP's table decays the unembedding with $\lambda m_N$.
+  \item \textbf{Weak overall}: $\tau_\text{EMA} = 1/(\eta\lambda T) \approx 1.6$ at $\times1$, against the 0.14 \CP\
+        tunes at 20 TPP; the integrated decay $\eta\lambda\sum_t s_t$ is 0.33 at depth 8.
+  \item \model\ \textbf{Coupled to the depth-scaled LR}: at $\alpha = \frac12$ the hidden LR is $m_L^{-1/2}$, so the
+        effective decay falls from 0.47 (depth 4) to 0.19 (depth 24); at $\alpha = 1$ it is the same at every depth. \CP\
+        derives this as intended (App.~D.4), but it means that at $\alpha = \frac12$ a depth sweep is also a decay sweep.
+        It cannot cause the $\alpha = 1$ drift.
+\end{itemize}
+
+\paragraph{Do we scale the network in a bad way?} The rules are right. What is a choice, not a rule: \textbf{the base
+depth} (8, against 2 in \CP) and \textbf{the init scale} $\sigma = 0.02$, which we never tuned. Both set $O(1)$
+constants: at depth $L$ each block is multiplied by $(8/L)^\alpha$ in ours, $(2/L)^\alpha$ in \CP, so our blocks are 4
+times larger at $\alpha = 1$; and \CP\ tuned $\sigma$ and $\eta$ together at their base (Fig.~2 bottom). The next section
+shows that this constant decides where the large-depth regime starts.
+
+\section{Depth coordinate check}\label{sec:coord}
+
+\measured\ \code{cluster/coord\_check.py}: \CP's Fig.~7 recipe ($\sigma = 0.06$, $\eta = 2\times10^{-3}$, batch 4
+sequences of 256 tokens, 10 steps, no decay, constant LR) on our model and the local FineWeb sample (same 4,096-token
+tokenizer type), depths 2--64, $\alpha \in \{\frac12, 1\}$, base depth 2 and 8, 2 seeds.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.85\linewidth]{figE2_coord_check}
+  \caption{\textbf{Left}: mean change of each block's increment after 10 steps, times $L$, divided by its depth-64
+  value (dashed: base depth 2, solid: base depth 8). Desideratum 2 of \CP\ wants it constant. \textbf{Right}: mean change
+  of the logits.}
+\end{figure}
+
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{The function changes by the same amount at every depth}: mean $|\Delta\text{logits}|$ 1.80--1.92 for all
+        depths, $\alpha$ and base depths. The implementation has no depth-scaling error.
+  \item \textbf{Each block's change falls as $1/L$ once the network is deep enough.} At $\alpha = 1$, base depth 2: $L
+        \times$ per-block change is 2.3, 1.8, 1.36, 1.05, 1.01, 1.00 (depths 2--64, relative to depth 64): settled from
+        depth 16. Base depth 8: 2.1, 1.7, 1.49, 1.17, 1.11, 1.00: still falling at depth 64. The pre-asymptotic range is
+        longer with our base depth, and our Stage A depths (4--24) sit inside it.
+  \item At $\alpha = \frac12$ the per-block change $\times L$ first falls, then rises again beyond depth 16 (both bases):
+        the sum over blocks grows with depth, as expected when each block's change is not yet $O(1/L)$ in the
+        non-linear sense (\CP's laziness argument).
+\end{itemize}
+
+\model\ This supports H2 of the previous report: a finite-depth correction whose size is set by the branch constant.
+It predicts that with base depth 2 the depth-4-to-16 drift of the optimum at $\alpha = 1$ shrinks. The coordinate check
+alone cannot say whether the LR optimum follows; the ablation does.
+
+\section{What to run, and other ideas}\label{sec:next}
+
+\paragraph{Submitted design (Ceremade).} \proposal\ Four stages in \code{cluster/seed\_transfer.py}, each the Stage A
+configuration with one change, $\alpha = 1$, depths 4 and 16, LR $4\times10^{-3} \times \{0.35, 0.5, 0.75, 1, 1.5, 2,
+2.83\}$, seeds 0--3. The baseline is the existing Stage A and \texttt{stage\_a\_lr} runs at the same points (seeds 0--7).
+
+\begin{center}\small
+\begin{tabular}{llrrr}
+\toprule
+Stage & Change & Runs & FLOP & GPU-h\textsuperscript{a} \\
+\midrule
+\texttt{abl\_base\_depth2} & base depth 2: branches $\times\frac14$ at $\alpha = 1$ & 56 & $1.96\times10^{17}$ & 36 \\
+\texttt{abl\_batch4} & 4$\times$ sequences per step, same steps & 56 & $7.86\times10^{17}$ & 145 \\
+\texttt{abl\_attn} & attention logits $\times 1/N$ instead of $1/d_\text{head}$ & 56 & $1.96\times10^{17}$ & 36 \\
+\texttt{abl\_wd0} & $\lambda = 0$, at $\alpha = \frac12$ and $1$ & 112 & $3.93\times10^{17}$ & 73 \\
+\midrule
+Total & & 280 & $1.57\times10^{18}$ & 290 \\
+\bottomrule
+\end{tabular}
+\end{center}
+{\small \textsuperscript{a} at 1.5 TFLOP/s, the generator's estimate.}
+
+Decision rule: an arm explains the drift if its depth-4-to-16 exponent $\gamma$ ($\eta^* \propto L^{\gamma}$) falls below
+$0.25$ (baseline: $0.80$ $[0.70, 0.83]$ at $\alpha = 1$ on the same depths, LRs and seeds 0--3; the arm's interval must exclude it). For every arm the escape threshold $\eta_c$ is reported too.
+
+\paragraph{Other ideas, in order of cost.}
+\begin{enumerate}[leftmargin=14pt]
+  \item \textbf{Use the escape threshold as a cheap proxy.} $\eta_c$ is readable after 400 steps (a quarter of a run)
+        and tracks the optimum (ratio 1.2--2.0 over 29 shape, depth and $\alpha$ cells; correlation 0.96). A 400-step sweep can map $\eta_c(L)$ for depths 2--64 and both bases at
+        a quarter of the cost (\code{cluster/escape\_probe.py} does this locally; it would need a stage).
+  \item \textbf{Instrumented early training.} Snapshots every 25 steps over the first 400 steps at depths 4 and 16,
+        $\alpha = 1$, below and above $\eta_c$; per layer: attention entropy and maximum logit, $|q|$, $|k|$, the update
+        RMS per parameter group, the block increments relative to the stream, the embedding norm. This says
+        \emph{what} fails above the threshold (attention saturation, MLP, embedding), which no end-point measurement can.
+  \item \textbf{Warmup length} ($\times\frac12$, $\times2$): the escape happens at steps 60--150, inside the 152-step
+        warmup. If $\eta_c$ moves with the warmup, the threshold is a warmup-phase effect, and depth-dependent warmup is a
+        candidate fix.
+  \item \textbf{Init-scale sweep} ($\sigma \in \{0.01, 0.02, 0.04\}$ at depths 4 and 16): \CP\ tuned $\sigma$ with
+        $\eta$ at its base; ours is untuned, and the init composition (embedding against block outputs) changes with
+        depth.
+  \item \textbf{Separate embedding/readout LR} (small code change): scan it at a fixed hidden LR at depths 4 and 16
+        (H7).
+  \item \textbf{A bridge to \CP's reference setup}: from ours to theirs one step at a time (base depth 2, $\lambda =
+        0$, batch $\times8$, LayerNorm with bias, GELU $4N$, tied embeddings, longer context, GPT-2 vocabulary), and stop
+        at the first step that removes the drift. Needs code for the architecture steps.
+  \item \textbf{Horizon} (Jean-Zay E3): at 20 tokens per parameter, with the horizon-corrected LR (H6 of the previous
+        report).
+\end{enumerate}
+
+\section{Complete$^{(d)}$P options and decisions (18 November, evening)}\label{sec:cdp}
+
+\textbf{Implemented} (all off by default; 134 tests pass; 60 existing runs keep their config hash and parameter report,
+so running and finished runs are unaffected). Details in \url{docs/parameterization_spec.md}.
+\begin{itemize}[leftmargin=12pt]
+  \item \code{model.norm = layernorm}: LayerNorm with gain and bias; biases start at 0 and follow the hidden-norm rule
+        (LR $m_L^{\alpha-1}$, $\epsilon$ $m_N^{-1}m_L^{-\alpha}$, no decay). RMSNorm stays the default.
+  \item \code{model.qk\_norm}: per-head norm of $q$ and $k$ before RoPE, one gain shared by the heads (gain only); LR
+        $m_L^{\alpha-1}$, $\epsilon\, m_L^{-\alpha}$ without width factor.
+  \item \code{param.preset = complete\_d\_p}: \CdP's unembedding (no forward factor, init $m_N^{-2}$, LR $m_N^{-1}$) and
+        unscaled output $\epsilon$; \code{optim.z\_loss} (training objective only).
+  \item \textbf{$\epsilon$}: ours was already scaled as Table 1 ($\epsilon_\text{base}\,m_N^{-1}m_L^{-\alpha}$ in the
+        blocks, $\epsilon_\text{base}\,m_N^{-1}$ at the embedding). Added: \CdP's batch/horizon factor
+        $\sqrt{m_D/m_B}$ and the output and QK-norm rules. On the base value: \CP\ uses $10^{-16}$, its reference code
+        $10^{-12}$; \CdP\ searched $10^{-14}$--$10^{-7}$, found the loss flat, with its best point near $3\times10^{-8}$
+        (read off its Fig.~18). Our $10^{-8}$ is in that range and 1,100--9,900 times below $\sqrt{\hat v}$, so it acts on
+        almost no coordinate. Decision: keep $10^{-8}$ or take $10^{-12}$; either is harmless.
+  \item \textbf{Batch and horizon} (\code{param.base\_batch\_tokens}, \code{base\_train\_tokens}): every LR and decay
+        $\times\sqrt{m_B/m_D}$, $\epsilon \times\sqrt{m_D/m_B}$, $(1-\beta)\times m_B/m_D$.
+  \item \textbf{Schedules} \code{cosine} and \code{wsd}; \textbf{gradient-noise logging} (\code{train.log\_grad\_noise}).
+\end{itemize}
+
+\paragraph{Why the base depth matters, though it does not change the exponents.} \model\ The rules fix how every
+quantity scales with $L$; the base depth fixes the constant in front. At $\alpha = 1$ the block update is
+$h_{\ell+1} = h_\ell + (L_\text{base}/L)\,F_\ell(h_\ell)$: $L$ Euler steps of size $L_\text{base}/L$ of a flow that runs
+for a total ``time'' $L_\text{base}$. With base depth 8 the flow is 4 times longer than with base depth 2, and at the same
+$L$ each step is 4 times larger: our depth-16 network takes the same step size as \CP's depth-4 network. So (i) the
+large-depth limit itself is a different network, and (ii) the finite-depth corrections, which shrink as $L$ grows, have a
+larger prefactor at a given $L$. The exponent of $L$ in the corrections is the same; the depth at which they become
+negligible is not. At $\alpha = \frac12$ the same holds with steps $\sqrt{L_\text{base}/L}$. Equivalently, base depth 8 is
+base depth 2 with a residual multiplier $4^\alpha$, a hyperparameter that \CdP\ tunes per block. The coordinate check
+(Section~\ref{sec:coord}) measured it: at depth 16 the per-block change is 5\% from its limit with base 2, 17\% with
+base 8.
+
+\paragraph{Schedule: the legitimate choices} (decision pending).
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.4cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\toprule
+Schedule & Used by & For / against \\
+\midrule
+Linear warmup 10\%, linear decay to $0.1\times$ & ours (all runs so far) & continuity with 1,160 runs; the floor $0.1\times$ is arbitrary \\
+Warmup $\min(10\%,$ 375M tokens$)$, linear decay to 0 & \CP & matches the paper we disagree with; decay to 0 is the better end point at long horizons \\
+Cosine (warmup not stated) & \CdP & its horizon rule ($\eta \propto 1/\sqrt{\text{steps}}$) was validated only with cosine; matches the paper whose parametrization we adopt \\
+Warmup--stable--decay (e.g.\ last 20\% to 0) & protocol E2 & same LR at the same step whatever the run length: depth and horizon comparisons from one run (branch the decay); decay length is one more choice \\
+Constant after warmup & theory, SDE & cleanest for comparing with the theory; worse final loss \\
+\bottomrule
+\end{tabularx}
+\end{center}
+A second choice is the \textbf{warmup}: a fixed fraction (ours, \CP) changes its length in steps when the horizon changes;
+a fixed number of steps does not. Our optimum is set at steps 60--150, inside the 152-step warmup, so the warmup length
+probably moves the escape threshold; this deserves its own test whichever schedule is chosen.
+
+\paragraph{Weight decay: the options.}
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{$\lambda = 0$} (\CP's LR sweeps): removes a confound; already in \texttt{abl\_wd0}.
+  \item \textbf{Table 1, coupled to the LR} (ours, $\lambda = 0.1$): per-step decay $\eta_\text{group}\lambda$; at
+        $\alpha = \frac12$ it falls with depth as $m_L^{-1/2}$.
+  \item \textbf{\CdP}: same, plus the unembedding ($\lambda m_N$), and $\lambda \times\sqrt{m_B/m_D}$, which keeps
+        $\tau_\text{EMA} = 1/(\eta\lambda T)$ constant across batch and horizon (their App.~E).
+  \item \textbf{A fixed $\tau_\text{EMA}$} (Wang \& Aitchison; \CP\ at 20 TPP, $\tau = 0.14$): at our LR and 1,525 steps
+        $\tau = 0.14$ needs $\lambda \approx 1.2$, a 12 times stronger decay than now ($\tau \approx 1.6$).
+  \item \textbf{Depth-corrected at $\alpha = \frac12$}: $\lambda \propto m_L^{1-\alpha}$ keeps $\eta_\text{hidden}\lambda$
+        the same at every depth (not in either paper).
+\end{itemize}
+\model\ Over the first 300 steps, where the optimum is decided, the decay at $\times1$ shrinks the weights by at most
+about 9\%, so decay is unlikely to cause the drift at $\alpha = 1$; it does change the final loss and, at $\alpha =
+\frac12$, the depth comparison. Suggested order: \texttt{abl\_wd0}; then, if it matters, $\lambda \in \{0.1, 0.3, 1\}$
+with the \CdP\ rule at depths 4 and 16.
+
+\paragraph{The batch difference with \CP: what to run.} \CP\ trains 6 times more tokens than we do at the same
+non-embedding size and a similar number of steps, through an 8 times larger batch.
+\begin{enumerate}[leftmargin=14pt]
+  \item \textbf{Same steps, 4 times the batch} (\texttt{abl\_batch4}, ready): \CdP's rules predict the same optimum
+        ($m_B = m_D = 4$, all factors 1); H3 predicts a smaller drift.
+  \item \textbf{Measure the gradient noise} (\code{train.log\_grad\_noise}, free): the noise scale $B_\text{noise} =
+        \operatorname{tr}\Sigma/|G|^2$ per depth and per phase. If it is far above our 32,768 tokens during the escape and
+        grows with depth, H3 has its mechanism.
+  \item \textbf{An SDE-equivalence check}: 4 times the batch at our 50M tokens (381 steps), with \CdP's factors (LR and
+        decay $\times2$, $\epsilon/2$, $(1-\beta)\times4$). If our landscape and drift are unchanged, the phenomenon lives
+        in the SDE regime; if not, discretization (large steps) matters.
+  \item \textbf{\CP's exact point}: 512 sequences of 512 tokens (262,144 per step, as \CP), 1,525 steps; about 8 times
+        the cost of a Stage A run; only if 1--3 point at the batch.
+\end{enumerate}
+
+\section{Reproducing}
+
+{\small
+\begin{verbatim}
+.venv/bin/python cluster/coord_check.py --depths 2 4 8 16 32 64 --seeds 0 1   # ~3 min on CPU
+.venv/bin/python -m pytest -q tests/test_parameterization.py tests/test_model.py
+\end{verbatim}}
+
+\end{document}

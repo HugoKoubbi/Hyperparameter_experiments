@@ -1,0 +1,354 @@
+% Build from the repository root:
+%   latexmk -pdf -interaction=nonstopmode -halt-on-error -outdir=docs docs/cluster_operations_note.tex
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[english]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[a4paper,margin=2cm]{geometry}
+\usepackage[dvipsnames,table]{xcolor}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{listings}
+\usepackage[most]{tcolorbox}
+\usepackage{parskip}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{basicstyle=\ttfamily\small, columns=fullflexible, keepspaces=true, breaklines=true,
+        backgroundcolor=\color{gray!8}, frame=single, rulecolor=\color{gray!30}, xleftmargin=2pt,
+        commentstyle=\color{gray}, showstringspaces=false, upquote=true,
+        literate={~}{{\textasciitilde}}1}
+\newcommand{\cmd}[1]{\texttt{#1}}
+\newtcolorbox{keypoint}{colback=Goldenrod!8, colframe=Goldenrod!60!black, boxrule=0.5pt, left=4pt, right=4pt,
+                    top=2pt, bottom=2pt}
+\setlist{nosep, leftmargin=1.2em}
+
+\title{Running the seed-transfer campaign on the Ceremade cluster\\\large A practical note}
+\author{Seed-transfer campaign}
+\date{19 November 2026}
+
+\begin{document}
+\maketitle
+\tableofcontents
+
+% ------------------------------------------------------------------------------------------------
+\section{Connecting}
+
+The \cmd{ceremade} entry in \cmd{\textasciitilde/.ssh/config} points at the login node \cmd{cluster3}. The
+project copy on the cluster is not a git repository.
+\begin{lstlisting}
+ssh ceremade
+cd /mnt/nfs/nrdata02-users-data/koubbi/Run_Ceremade
+\end{lstlisting}
+You can't \cmd{ssh} to the compute nodes. To look inside one of your running jobs, attach to it with \cmd{srun}
+(see Section~\ref{sec:inside}).
+
+% ------------------------------------------------------------------------------------------------
+\section{The machines}
+
+\begin{center}\small
+\begin{tabular}{llllll}
+\toprule
+Nodes & GPU & Memory & Capability & Depth 4 run & Depth 16 run \\
+\midrule
+clust1, clust2   & Tesla T4          & 16 GB & 7.5 & 47 min & 161 min$^\ast$ \\
+clust3--clust8   & Tesla P4          & 8 GB  & 6.1 & 16 min & 57 min \\
+clust11          & Quadro RTX 4000   & 8 GB  & 7.5 & -- & -- \\
+clust12          & RTX A6000         & 48 GB & 8.6 & 3 min & 10 min \\
+clust9, clust10  & none (CPU only)   &       &     &        &        \\
+\bottomrule
+\end{tabular}
+\end{center}
+{\footnotesize Times: one Stage A run (width 256, 1{,}525 steps, 50M tokens) in fp32, the campaign's setting,
+from \cmd{cluster/throughput\_bench.py}. $^\ast$The T4 seemed to throttle; a second measurement is queued (job 62005).}
+
+\begin{itemize}
+\item Each GPU node has \textbf{one} GPU. Slurm gives the whole GPU to one job.
+\item The \cmd{gpu} partition allows at most 4 CPUs per job. Our jobs ask for 4.
+\item What the capability allows: TF32, bf16 and \cmd{torch.compile} with bf16 need 8.0 or more (only clust12).
+  fp16 tensor cores and \cmd{torch.compile} need 7.0 or more (T4, RTX 4000, A6000). The P4s only do fp32 well.
+\item With one run, the A6000 already shows 100\% GPU utilization (\cmd{nvidia-smi}). Packing several runs into
+  one A6000 job would probably not help much.
+\end{itemize}
+
+% ------------------------------------------------------------------------------------------------
+\section{Seeing what is free}
+
+\subsection{A \texttt{gpus} command}
+Paste this into \cmd{\textasciitilde/.bashrc} on the cluster, then run \cmd{source \textasciitilde/.bashrc}. After
+that, type \cmd{gpus}:
+\begin{lstlisting}
+gpus() {
+  for n in clust1 clust2 clust3 clust4 clust5 clust6 clust7 clust8 clust11 clust12; do
+    who=$(squeue -h -t R -w $n -o "%u:%j %b" | grep gpu | cut -d" " -f1 | paste -sd, -)
+    idle=$(sinfo -h -n $n -o "%C" | head -1 | cut -d/ -f2)
+    printf "%-8s idle CPUs %3s   GPU %s\n" $n "$idle" "${who:-FREE}"
+  done
+}
+\end{lstlisting}
+Example output:
+\begin{lstlisting}
+clust1   idle CPUs   4   GPU meli:p2_arch
+clust4   idle CPUs  36   GPU koubbi:seedtr_abl_base_depth2
+clust11  idle CPUs   0   GPU FREE
+clust12  idle CPUs  14   GPU koubbi:seedtr_abl_base_depth2
+\end{lstlisting}
+
+\begin{keypoint}
+\textbf{A GPU job can start on a node only if its GPU is free \emph{and} the node has at least 4 idle CPUs.}
+Above, the clust11 GPU is free, but a CPU-only job from another user takes all 80 CPUs. Slurm can't place a GPU job
+there. Only that user or the admins can change this.
+\end{keypoint}
+
+\subsection{Raw commands}
+\begin{lstlisting}
+squeue -t R -o "%N %u %j %b %C" | sort      # running jobs: node, user, name, GPU (gres/gpu:1) or N/A, CPUs
+sinfo -N -o "%N %G %T %C"                   # per node: GRES, state, CPUs allocated/idle/other/total
+scontrol show node clust12                  # everything about one node
+\end{lstlisting}
+
+\subsection{Looking inside one of your running jobs}\label{sec:inside}
+Use the job's \emph{unique} ID: the \cmd{\%A} column of \cmd{squeue -o "\%i \%A"}, e.g.\ 62030. The array form
+\cmd{61892\_35} doesn't work here.
+\begin{lstlisting}
+squeue -u $USER -t R -o "%.12i %.8A %N"     # %i = array_task form, %A = unique ID
+srun --jobid=62030 --overlap nvidia-smi      # GPU utilization and memory of that job
+srun --jobid=62030 --overlap top -b -n1 | head -20
+\end{lstlisting}
+
+% ------------------------------------------------------------------------------------------------
+\section{Reading the queue}
+
+\begin{lstlisting}
+squeue -u $USER -o "%.14i %.8A %.26j %.8T %.10M %.10l %.12R"
+\end{lstlisting}
+\begin{itemize}
+\item \cmd{61892\_[34-55\%8]}: array 61892, tasks 34 to 55 still pending, at most 8 running at once (the
+  \emph{throttle}). Running tasks appear on their own lines, e.g.\ \cmd{61892\_35}.
+\item \textbf{How Slurm orders jobs here.} Every job has priority 1, so jobs go first in, first out, by job ID. A
+  lower ID starts first. A later job can still run earlier through \emph{backfill}, if it fits in a gap without
+  delaying an earlier one.
+\item The \textbf{REASON} column says why a job is waiting:
+\end{itemize}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{lX}
+\toprule
+Reason & Meaning and what to do \\
+\midrule
+\cmd{Priority} & An earlier job goes first. Normal. \\
+\cmd{Resources} & This job is next, but no node it is allowed on has a free GPU and 4 idle CPUs. \\
+\cmd{Dependency} & It waits for another job (Section~\ref{sec:dep}). \\
+\cmd{JobArrayTaskLimit} & The throttle (\cmd{\%8}) is reached. Raise it (Section~\ref{sec:more}). \\
+\cmd{ReqNodeNotAvail} & A node in its \cmd{--nodelist} is down or drained. \\
+\cmd{DependencyNeverSatisfied} & The job it waits for failed. Remove or change the dependency. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+% ------------------------------------------------------------------------------------------------
+\section{Launching a stage}
+
+Stages are defined in \cmd{STAGES} in \cmd{cluster/seed\_transfer.py}. Every command runs \textbf{on the cluster},
+from the project folder.
+\begin{lstlisting}
+.venv/bin/python cluster/seed_transfer.py abl_emb10              # dry run: writes the configs, prints the GPU-hours
+.venv/bin/python cluster/seed_transfer.py abl_emb10 --submit     # submits one Slurm array
+\end{lstlisting}
+\begin{itemize}
+\item The dry run writes \cmd{configs/seed\_transfer/<stage>/*.json} and \cmd{runs.tsv}. Line $k+1$ of
+  \cmd{runs.tsv} is array task $k$: \emph{config} $\to$ \emph{run directory}.
+\item Useful options:
+  \begin{itemize}
+  \item \cmd{--max-parallel 8}: the throttle;
+  \item \cmd{--time 0-08:00:00}: time limit per run;
+  \item \cmd{--resubmit}: re-queue a stage whose runs already exist. Completed runs exit at once, runs with a
+    checkpoint resume, missing runs start.
+  \end{itemize}
+\item Choosing nodes at submit time, with environment variables:
+\begin{lstlisting}
+CLUSTER_EXCLUDE=clust1 .venv/bin/python cluster/seed_transfer.py abl_emb10 --submit
+CLUSTER_NODELIST=clust12 .venv/bin/python cluster/seed_transfer.py abl_emb10 --submit
+\end{lstlisting}
+\item The GPU-hour estimate assumes 1.5 TFLOP/s (\cmd{--tflops}). For the real time, use the table in Section 2.
+\end{itemize}
+
+\begin{keypoint}
+\textbf{Before submitting:} check the GPU-hours in the dry run, and check that a series compared pathwise (same
+seed across depths or learning rates) uses one execution setting. All series currently use fp32. A run moved to
+another GPU type is not bitwise identical, but it is statistically equivalent.
+\end{keypoint}
+
+A single job, outside the campaign (example: the benchmark on one GPU type):
+\begin{lstlisting}
+sbatch --nodelist=clust12 cluster/sbatch/throughput_bench.sbatch
+TAG=_r3 sbatch --nodelist=clust2 cluster/sbatch/throughput_bench.sbatch --variants fp32_ref fp16 fp32_ref
+\end{lstlisting}
+
+% ------------------------------------------------------------------------------------------------
+\section{Getting more jobs running}\label{sec:more}
+
+This is the checklist used on 19 November to put a job on the idle A6000.
+\begin{enumerate}[leftmargin=1.5em]
+\item \textbf{Is a GPU usable?} Run \cmd{gpus}: you need a free GPU and at least 4 idle CPUs on the same node. If
+  none is usable, nothing else will help.
+\item \textbf{Is my job allowed on that node?}
+\begin{lstlisting}
+scontrol show job 61893 | grep -oE "(ExcNodeList|ReqNodeList|Dependency|ArrayTaskThrottle)=[^ ]*"
+\end{lstlisting}
+\item \textbf{Change what blocks it.} This applies to the pending tasks of the job:
+\begin{lstlisting}
+scontrol update jobid=61893 excnodelist=clust1            # nodes it must avoid (comma-separated list)
+scontrol update jobid=61893 ArrayTaskThrottle=12          # more tasks at once
+scontrol update jobid=61893 dependency=""                 # drop a dependency
+scontrol update jobid=61893 dependency=afterany:61892     # or set a new one
+scontrol update jobid=61893 NumCPUs=2                     # ask for fewer CPUs (fits nodes with 2 idle)
+\end{lstlisting}
+  Messages such as \cmd{Job is no longer pending execution} or \cmd{Job has already finished} refer to tasks that
+  are already running or done. They are harmless. Check the result with \cmd{scontrol show job}.
+\item \textbf{Change the order between my own jobs.} Priorities are all equal, so hold the jobs that should wait
+  and release them later:
+\begin{lstlisting}
+scontrol hold 61894        # all pending tasks of the array stay pending
+scontrol release 61894
+\end{lstlisting}
+\end{enumerate}
+
+\begin{keypoint}
+\textbf{Two traps.}
+\begin{itemize}
+\item Excluding a node that no other job can use leaves it idle. On 19 November the A6000 sat idle for about an
+  hour because it was still excluded after its benchmark.
+\item A dependency on a job pinned to a busy node can block a whole array (Section~\ref{sec:dep}).
+\end{itemize}
+\end{keypoint}
+
+% ------------------------------------------------------------------------------------------------
+\section{Dependencies}\label{sec:dep}
+
+\begin{center}\small
+\begin{tabular}{ll}
+\toprule
+\cmd{after:X} & starts once job X has \emph{started} (not finished) \\
+\cmd{afterok:X} & once X has finished successfully \\
+\cmd{afterany:X} & once X has finished, in any state \\
+\cmd{after:X\_*} & once \emph{every} task of array X has started \\
+\cmd{afterok:X:Y} & once both X and Y have finished successfully \\
+\bottomrule
+\end{tabular}
+\end{center}
+Use \cmd{after} for ``queue it after that one'', and \cmd{afterok} when one job needs the other's output. Set a
+dependency at submit time with \cmd{sbatch --dependency=after:61892\_* ...}, or later with
+\cmd{scontrol update}.
+
+The chain as of 19 November:
+\begin{lstlisting}
+61892 abl_base_depth2 --after_*--> 61401 abl_emb10, 61402 abl_modlr
+61893 abl_batch4, then 61894 abl_cdp --after_*--> 61346-61349 cdpm
+62005 T4 benchmark (pinned to clust2) --after--> 61209 stage_a_lr24 (remaining tasks)
+\end{lstlisting}
+
+% ------------------------------------------------------------------------------------------------
+\section{Logs and run status}
+
+\subsection{Slurm logs}
+They are in \cmd{logs/cluster/}:
+\begin{itemize}
+\item an array task writes \cmd{<job name>.<array ID>\_<task>.out}, e.g.\ \cmd{seedtr\_abl\_base\_depth2.61892\_35.out};
+\item a single job writes \cmd{<job name>.<job ID>.out}, e.g.\ \cmd{tput2\_A6000.62006.out}.
+\end{itemize}
+A training log looks like this:
+\begin{lstlisting}
+task 19: configs/.../a1_L16_s1_x0.75.json -> runs/.../a1_L16_s1_x0.75    <- which run
+node clust8 gpu Tesla P4                                                  <- where it runs
+step 250/1525  tokens 8,192,000  val_loss 4.6779  attn_sink 0.010        <- one eval every 250 steps
+\end{lstlisting}
+Lines starting with \cmd{wandb:} contain the run's W\&B link (project \cmd{depthlab-seed-transfer}). After a crash,
+a \cmd{Traceback} appears at the end.
+\begin{lstlisting}
+ls -lt logs/cluster | head                                     # newest first
+tail -f logs/cluster/seedtr_abl_base_depth2.61892_35.out        # follow live (Ctrl-C)
+grep -v "^wandb:" logs/cluster/<file>                           # hide W&B lines
+grep -l -E "Traceback|out of memory" logs/cluster/seedtr_abl_*.out   # which tasks crashed
+sacct -j 61892 --format=JobID,State,Elapsed,NodeList,ExitCode   # how each task ended
+\end{lstlisting}
+
+\subsection{Per-run files}
+Each run has its own folder, \cmd{runs/seed\_transfer/<stage>/<run>/}:
+\begin{itemize}
+\item \cmd{status.json}: \cmd{running}, \cmd{completed}, \cmd{diverged} or \cmd{failed}, with the error message;
+\item \cmd{metrics.jsonl}: train loss, learning rate and gradient norm every 10 steps, plus the evaluations;
+\item \cmd{config.json} and \cmd{latest.json};
+\item the checkpoints in \cmd{checkpoints/}, and the initial weights in \cmd{snapshots/init}.
+\end{itemize}
+\begin{lstlisting}
+grep -h -o '"status": "[a-z]*"' runs/seed_transfer/abl_base_depth2/*/status.json | sort | uniq -c
+.venv/bin/python cluster/seed_transfer.py summary abl_base_depth2      # table of the stage
+\end{lstlisting}
+
+% ------------------------------------------------------------------------------------------------
+\section{Cancelling and restarting}
+
+\begin{lstlisting}
+scancel 61892_35                       # one task
+scancel 61892                          # the whole array (running and pending)
+scancel --state=PENDING 61892          # only its pending tasks
+\end{lstlisting}
+\begin{itemize}
+\item A task that hits its time limit gets \cmd{SIGUSR1} 5 minutes before the end and saves a checkpoint.
+  \cmd{--resubmit} resumes it.
+\item A run that failed \emph{before its first checkpoint} leaves a folder without \cmd{latest.json}. The array
+  refuses to overwrite it (``exists without a checkpoint''). Move it aside, then resubmit:
+\begin{lstlisting}
+mkdir -p runs/seed_transfer/_failed && mv runs/seed_transfer/abl_cdp/a1_L16_s0_x1 runs/seed_transfer/_failed/
+.venv/bin/python cluster/seed_transfer.py abl_cdp --submit --resubmit
+\end{lstlisting}
+\item A run whose Adam state was removed (next section) can't be resumed. Training stops with an explicit error.
+\end{itemize}
+
+% ------------------------------------------------------------------------------------------------
+\section{Disk space}
+
+\begin{lstlisting}
+du -sh /mnt/nfs/nrdata02-users-data/koubbi/Run_Ceremade    # slow on NFS: several minutes
+du -sh runs/seed_transfer/* | sort -h | tail                # per stage
+\end{lstlisting}
+\cmd{cluster/strip\_optimizer\_state.py} removes the Adam moments (two thirds of a final checkpoint) from
+\emph{completed} runs. The weights, the RNG state, the configuration and \cmd{snapshots/init} stay, so seed tests
+stay exact. Only an exact resume is lost. By default it skips runs whose theory checks haven't run yet.
+\begin{lstlisting}
+.venv/bin/python cluster/strip_optimizer_state.py --stage abl_cdp --dry-run      # what it would do
+.venv/bin/python cluster/strip_optimizer_state.py --stage abl_cdp                # do it
+.venv/bin/python cluster/strip_optimizer_state.py --stage abl_cdp --no-require-theory-checks
+\end{lstlisting}
+It writes its log to \cmd{logs/strip\_optimizer\_state.jsonl}. Don't delete \cmd{snapshots/init}: regenerating the
+initial weights is not bitwise exact.
+
+% ------------------------------------------------------------------------------------------------
+\section{Quick reference}
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{lX}
+\toprule
+I want to\ldots & Command \\
+\midrule
+see free GPUs & \cmd{gpus} \\
+see my jobs & \cmd{squeue -u \$USER} \\
+know why a job waits & REASON column; \cmd{scontrol show job ID} \\
+launch a stage & \cmd{seed\_transfer.py STAGE}, then \cmd{--submit} \\
+let a job use a node & \cmd{scontrol update jobid=ID excnodelist=...} \\
+run more tasks at once & \cmd{scontrol update jobid=ID ArrayTaskThrottle=N} \\
+drop a dependency & \cmd{scontrol update jobid=ID dependency=""} \\
+make my job wait & \cmd{scontrol hold ID} / \cmd{scontrol release ID} \\
+read a run's log & \cmd{tail -f logs/cluster/NAME.ARRAY\_TASK.out} \\
+see how tasks ended & \cmd{sacct -j ID --format=JobID,State,Elapsed,NodeList} \\
+see a job's GPU & \cmd{srun --jobid=UNIQUE\_ID --overlap nvidia-smi} \\
+stop jobs & \cmd{scancel ID} or \cmd{scancel ID\_TASK} \\
+free disk & \cmd{strip\_optimizer\_state.py --stage STAGE} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\end{document}

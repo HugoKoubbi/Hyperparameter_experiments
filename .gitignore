@@ -17,3 +17,6 @@ nohup.out
 *.synctex.gz
 *.toc
 output/
+
+# Raw per-run outputs of the theory checks (aggregates runs_summary.csv / analysis.json are tracked)
+results/seed_transfer/theory_checks/*/

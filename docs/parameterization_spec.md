@@ -69,3 +69,21 @@ The LR schedule is one scalar `s(tokens)` (warmup, then linear decay as in S1 Se
 - Input/output tunable multipliers (S3 `mup_input_alpha`, `mup_output_alpha`): not implemented; both are 1.
 - Conventional GPT-2 baseline with `std/sqrt(2·n_layer)` residual-projection init (S3 non-μP path): not implemented. It would be a separate preset, not `sp_paper`.
 - S2 audit (optimizer-dependent depth rules, block-depth limits): pending.
+
+## Complete^(d)P options (added 2026-11-18; all off by default, old configs keep their hash and report)
+
+Source S5: Mlodozeniec et al., *Completed Hyperparameter Transfer across Modules, Width, Depth, Batch & Duration*,
+arXiv:2512.22382v1, Table 1 (p. 5), App. B.1-B.3, Sec. 2.2-2.3.
+
+| Option | Effect | S5 location |
+|---|---|---|
+| `param.preset = complete_d_p` (needs `param.alpha`) | as `alpha_family`, except unembedding: no forward factor, init std `sigma/m_w` (variance m_N^-2), LR `1/m_w`, WD `readout_weight_decay * m_w`, AdamW eps unscaled; final-norm eps unscaled | Table 1 "Unemb.", "Output weights/biases/norms"; B.3 |
+| `model.norm = layernorm` | LayerNorm with gain and bias (fp32) for block, final and QK norms (QK: gain only); biases init 0, same role (LR, eps, no WD) as their gain | Table 1 "Hidden biases/norms" |
+| `model.qk_norm = true` | per-head norm of q and k before RoPE, gain of size head_dim shared by the heads; role `qk_norm`: LR `m_L^(alpha-1)`, eps `eps * m_L^-alpha` (no width factor), no WD | Table 1 "QK norms"; B.1 |
+| `optim.z_loss = c` | training objective `CE + c * mean(logsumexp(logits)^2)`; logged and validation loss stay CE | Sec. 2 (coefficient not stated; we use 1e-4) |
+| `param.base_batch_tokens`, `param.base_train_tokens` | `m_B`, `m_D`; every LR and WD x sqrt(m_B/m_D), every eps x sqrt(m_D/m_B), (1 - beta) x m_B/m_D | Table 1 right column; Sec. 2.2-2.3 |
+| `optim.decay = cosine \| wsd`, `optim.decay_fraction` | half-cosine to `min_lr_ratio`; warmup-stable-decay with a linear decay over the last `decay_fraction` | S5 uses cosine; WSD for horizon studies |
+| `train.log_grad_noise = true` | logs mean squared gradient norm of the first microbatch and of the full batch since the last log (gradient noise scale) | McCandlish et al. 2018 |
+
+Not taken from S5: the attention scale (S5 does not state it; we keep `inv_head_dim`), per-module HP multipliers,
+weight decay on norms ("Rest x1" in S5's table; we keep 0 on norms).

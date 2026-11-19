@@ -1,0 +1,81 @@
+{
+ "device": "cuda",
+ "name": "Tesla P4",
+ "capability": "6.1",
+ "memory_gb": 7.42,
+ "torch": "2.5.1+cu121",
+ "config": "configs/seed_transfer/stage_a/a1_L16_s0_x1.json",
+ "overrides": [
+  "model.depth=4"
+ ],
+ "global_sequences": 64,
+ "context": 512,
+ "shape": {
+  "width": 256,
+  "depth": 4,
+  "head_dim": 64
+ },
+ "original_microbatch": 32,
+ "results": [
+  {
+   "microbatch": 4,
+   "accumulation": 16,
+   "variant": "fp32",
+   "status": "ok",
+   "s_per_step": 0.737104850448668,
+   "tokens_per_s": 44455.005254753734,
+   "data_s_per_step": 0.003191719576716423,
+   "warmup_s": 2.694539036601782,
+   "run_hours_1525": 0.31224580470394964,
+   "peak_gb": 0.38257884979248047
+  },
+  {
+   "microbatch": 8,
+   "accumulation": 8,
+   "variant": "fp32",
+   "status": "ok",
+   "s_per_step": 0.6512033611536026,
+   "tokens_per_s": 50319.150598288834,
+   "data_s_per_step": 0.0019953371956944466,
+   "warmup_s": 2.0992418341338634,
+   "run_hours_1525": 0.27585697937756776,
+   "peak_gb": 0.6646451950073242
+  },
+  {
+   "microbatch": 16,
+   "accumulation": 4,
+   "variant": "fp32",
+   "status": "ok",
+   "s_per_step": 0.6468220112845302,
+   "tokens_per_s": 50659.995220208584,
+   "data_s_per_step": 0.0014209452085196972,
+   "warmup_s": 2.0502562262117863,
+   "run_hours_1525": 0.2740009908913635,
+   "peak_gb": 1.2155942916870117
+  },
+  {
+   "microbatch": 32,
+   "accumulation": 2,
+   "variant": "fp32",
+   "status": "ok",
+   "s_per_step": 0.6406909296289086,
+   "tokens_per_s": 51144.7852383042,
+   "data_s_per_step": 0.0010968143120408057,
+   "warmup_s": 2.0525953909382224,
+   "run_hours_1525": 0.27140379657891267,
+   "peak_gb": 2.3336057662963867
+  },
+  {
+   "microbatch": 64,
+   "accumulation": 1,
+   "variant": "fp32",
+   "status": "ok",
+   "s_per_step": 0.644382581859827,
+   "tokens_per_s": 50851.778000306105,
+   "data_s_per_step": 0.0009465414099395275,
+   "warmup_s": 2.047048927284777,
+   "run_hours_1525": 0.27296762148228787,
+   "peak_gb": 4.549234390258789
+  }
+ ]
+}

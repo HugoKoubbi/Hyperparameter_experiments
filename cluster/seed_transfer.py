@@ -50,6 +50,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import dataclasses
 import csv
 import json
 import math
@@ -64,14 +65,39 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from depthlab.compute import flops_per_token, parameter_counts  # noqa: E402
-from depthlab.config import config_hash, from_dict, validate  # noqa: E402
+from depthlab.config import RunConfig, config_hash, from_dict, validate  # noqa: E402
 from depthlab.mc import loglog_slope, mean_ci, paired_difference  # noqa: E402
 from depthlab.parameterization import scaling_for  # noqa: E402
 
 L0 = 8
 PILOT_LRS = tuple(1.25e-4 * 2**k for k in range(8))  # 1.25e-4 ... 1.6e-2
 LR_MULTS = (0.5, 0.75, 1.0, 1.5, 2.0)
+ABL_MULTS = (2 ** -1.5, 0.5, 0.75, 1.0, 1.5, 2.0, 2 ** 1.5)  # the Stage A + stage_a_lr points from x0.35 to x2.83
 DEFAULT_TOKENS = 50_000_000
+# Complete^(d)P match at a fixed token budget (cdpm_* stages): 1,520 steps of 32,768 tokens = 190 steps of 262,144.
+CDPM_TOKENS = 49_807_360
+CDPM_BASE_BATCH = 262_144  # CompleteP's Fig. 2 batch; Complete^(d)P's Fig. 3 transfers from the base batch downwards
+CDPM_MULTS = tuple(2 ** (k / 2) for k in range(-4, 5))  # x0.25 ... x4, consecutive points a factor sqrt 2 apart
+CDPM_RECIPE = {
+    "model.norm": "layernorm", "model.qk_norm": True,  # pre-norm with gains and biases; QK-norm (S5 Sec. 2)
+    "param.preset": "complete_d_p",  # S5 Table 1: no unembedding forward factor, QK-norm and eps rules
+    "param.base_batch_tokens": CDPM_BASE_BATCH, "param.base_train_tokens": CDPM_TOKENS,  # SDE rules, m_D = 1
+    "optim.decay": "cosine", "optim.eps": 1e-12, "optim.z_loss": 1e-4,
+    "optim.embedding_weight_decay": 0.1, "optim.readout_weight_decay": 0.1,  # S5 Table 1: decay on both embeddings
+    "train.log_grad_noise": True,
+}
+
+
+def cdpm_stage(base_depth: int, batch_sequences: int) -> dict:
+    """Complete^(d)P recipe at CDPM_TOKENS, base depth and batch (sequences of 512) as given, microbatch 16.
+    Logs every 262,144 tokens and evaluates about 8 times, whatever the batch."""
+    per_log = CDPM_BASE_BATCH // (batch_sequences * 512)
+    every = CDPM_TOKENS // (batch_sequences * 512) // 8
+    return {"family": "base", "kind": "grid", "alphas": (1.0,), "depths": (4, 8, 16), "seeds": 2, "mults": CDPM_MULTS,
+            "tokens": CDPM_TOKENS, "time": "0-08:00:00", "after": "pilot",
+            "overrides": {**CDPM_RECIPE, "param.base_depth": base_depth, "data.microbatch_sequences": 16,
+                          "data.accumulation_steps": batch_sequences // 16, "train.log_interval_steps": per_log,
+                          "train.eval_interval_steps": every, "train.checkpoint_interval_steps": every}}
 # Measured: runs/fineweb_2b_completep (512 x 16, fp32, cluster GPU) did 7.425e17 FLOPs in 317,491 s = 2.34e12 FLOP/s.
 # A 256-wide model uses the GPU less well; the pilot summary prints the measured value.
 DEFAULT_TFLOPS = 1.5
@@ -86,6 +112,63 @@ STAGES = {
     "pilot": {"family": "base", "kind": "pilot", "time": "0-08:00:00"},
     "stage_a": {"family": "base", "kind": "grid", "alphas": (0.5, 0.75, 1.0), "depths": (4, 8, 16), "seeds": 8,
                 "mults": LR_MULTS, "time": "0-08:00:00", "after": "pilot"},
+    # Extra depths for Stage A (same shape, alphas, seeds, LR grid, tokens and data order): with Stage A's 4, 8, 16
+    # this gives depths 4, 6, 8, 12, 16, 24, i.e. two doubling chains (4, 8, 16) and (6, 12, 24). Run with Stage A's
+    # centre: --center-lr 4e-3.
+    "stage_a_ext": {"family": "base", "kind": "grid", "alphas": (0.5, 0.75, 1.0), "depths": (6, 12, 24), "seeds": 8,
+                    "mults": LR_MULTS, "time": "0-08:00:00", "after": "pilot"},
+    # More learning rates at the Stage A shape (same seeds, tokens, data order), to bracket the optimum at every depth
+    # and to map the divergence edge: steps of a factor sqrt 2 below x0.5 and above x2 of the Stage A centre (4e-3). Depth 24
+    # is a separate stage because, with the base family's microbatch of 32 sequences, it needs a GPU with more than
+    # 8 GB (A6000 or T4); depths 4-16 fit everywhere.
+    "stage_a_lr": {"family": "base", "kind": "grid", "alphas": (0.5, 0.75, 1.0), "depths": (4, 6, 8, 12, 16), "seeds": 8,
+                   "mults": (2 ** -2, 2 ** -1.5, 2 ** 1.5, 2 ** 2, 2 ** 2.5), "time": "0-08:00:00", "after": "pilot"},
+    "stage_a_lr24": {"family": "base", "kind": "grid", "alphas": (0.5, 0.75, 1.0), "depths": (24,), "seeds": 8,
+                     "mults": (2 ** -2, 2 ** -1.5, 2 ** 1.5, 2 ** 2, 2 ** 2.5), "time": "0-12:00:00", "after": "pilot"},
+    # Ablation of the LR drift with depth (report_2026-11-18_lr_transfer_vs_completep, Section 7): the Stage A shape at
+    # depths 4 and 16, seeds 0-3, the 7 LRs x0.35-x2.83 that Stage A + stage_a_lr already have (the baseline), each arm
+    # changing one setting towards CompleteP's experiments. Run with --center-lr 4e-3.
+    #   abl_base_depth2: base depth 2 (residual branches (2/L)^alpha instead of (8/L)^alpha; hidden LR unchanged at
+    #                    alpha = 1); abl_batch4: 4x the sequences per step at the same 1,525 steps (4x the tokens, same
+    #                    warmup in steps); abl_attn: attention logits x 1/width (CompleteP's text) instead of
+    #                    1/head_dim; abl_wd0: no weight decay (CompleteP's LR sweeps), at alpha 1/2 and 1.
+    "abl_base_depth2": {"family": "base", "kind": "grid", "alphas": (1.0,), "depths": (4, 16), "seeds": 4,
+                        "mults": ABL_MULTS, "overrides": {"param.base_depth": 2}, "time": "0-08:00:00",
+                        "after": "pilot"},
+    "abl_batch4": {"family": "base", "kind": "grid", "alphas": (1.0,), "depths": (4, 16), "seeds": 4,
+                   "mults": ABL_MULTS, "overrides": {"data.accumulation_steps": 8}, "tokens_factor": 4,
+                   "time": "0-20:00:00", "after": "pilot"},
+    "abl_attn": {"family": "base", "kind": "grid", "alphas": (1.0,), "depths": (4, 16), "seeds": 4,
+                 "mults": ABL_MULTS, "overrides": {"model.attn_scale": "inv_width"}, "time": "0-08:00:00",
+                 "after": "pilot"},
+    "abl_wd0": {"family": "base", "kind": "grid", "alphas": (0.5, 1.0), "depths": (4, 16), "seeds": 4,
+                "mults": ABL_MULTS, "overrides": {"optim.weight_decay": 0.0}, "time": "0-08:00:00", "after": "pilot"},
+    # Complete^(d)P (Mlodozeniec et al. 2512.22382, Table 1) instead of CompleteP: QK-norm (gains shared by heads,
+    # LR m_L^(alpha-1), eps m_L^-alpha), z-loss 1e-4 (their coefficient is not stated), unembedding without forward
+    # factor (a no-op at width 256 = base width). Same grid as the other ablations, alpha 1/2 and 1.
+    "abl_cdp": {"family": "base", "kind": "grid", "alphas": (0.5, 1.0), "depths": (4, 16), "seeds": 4,
+                "mults": ABL_MULTS, "overrides": {"param.preset": "complete_d_p", "model.qk_norm": True,
+                                                  "optim.z_loss": 1e-4},
+                "time": "0-08:00:00", "after": "pilot"},
+    # Complete^(d)P match at a fixed token budget (49.8M tokens), base depth {8, 2} x batch {32,768, 262,144} tokens,
+    # alpha 1, depths 4, 8, 16, 2 seeds, eta_base x0.25-x4 in steps of a factor sqrt 2. Recipe CDPM_RECIPE: LayerNorm with bias,
+    # QK-norm, z-loss 1e-4, cosine to 0.1x, eps 1e-12, decay 0.1 on hidden matrices and both embeddings, and the SDE
+    # batch rules with base batch 262,144: at 32,768 (m_B = 1/8) every LR and decay x 1/sqrt(8), eps x sqrt(8),
+    # (1 - beta) x 1/8, i.e. betas (0.9875, 0.99375). eta_base is the LR at the base batch. Run with --center-lr 1e-2.
+    "cdpm_b8_bs32k": cdpm_stage(8, 64),
+    "cdpm_b2_bs32k": cdpm_stage(2, 64),
+    "cdpm_b8_bs262k": cdpm_stage(8, 512),
+    "cdpm_b2_bs262k": cdpm_stage(2, 512),
+    # Scale ablations (scale audit, 19 Nov.). abl_emb10: embedding output x 10 in the forward pass (the trained stream is
+    # 100-1000 times the embedding; muP codes often use 10). abl_modlr: at the Stage A centre (x1) and alpha 1, one
+    # module's LR x {1/4, 1/2, 2, 4} (embedding, attention matrices, MLP matrices, norms, readout); module x1 is
+    # Stage A itself (seeds 0-1). A module whose best multiplier differs between depths 4 and 16 carries the drift.
+    "abl_emb10": {"family": "base", "kind": "grid", "alphas": (1.0,), "depths": (4, 16), "seeds": 4,
+                  "mults": ABL_MULTS, "overrides": {"model.embedding_multiplier": 10.0}, "time": "0-08:00:00",
+                  "after": "pilot"},
+    "abl_modlr": {"family": "base", "kind": "grid", "alphas": (1.0,), "depths": (4, 16), "seeds": 2,
+                  "modules": ("embedding", "attn", "mlp", "norms", "readout"), "module_mults": (0.25, 0.5, 2.0, 4.0),
+                  "time": "0-08:00:00", "after": "pilot"},
     "deep_pilot": {"family": "deep", "kind": "pilot", "time": "1-00:00:00"},
     "deep": {"family": "deep", "kind": "grid", "alphas": (0.5, 1.0), "depths": (8, 16, 32, 64), "seeds": 8,
              "mults": (1.0,), "time": "2-00:00:00", "after": "deep_pilot"},
@@ -189,9 +272,10 @@ def whole_step_tokens(tokens: int, family: str = "base") -> int:
 
 
 def make_config(stage: str, name: str, alpha: float, depth: int, seed: int, lr: float, tokens: int,
-                family: str = "base", width: int | None = None, head_dim: int | None = None) -> dict:
+                family: str = "base", width: int | None = None, head_dim: int | None = None,
+                overrides: dict | None = None) -> dict:
     """A run config. With width and head_dim, the shape and microbatch come from shape() and microbatch_for()
-    instead of the family (the global batch is unchanged)."""
+    instead of the family (the global batch is unchanged). `overrides` sets dotted fields last (ablation stages)."""
     raw = family_base(family)
     if width is not None:
         raw["model"].update(shape(width, head_dim))
@@ -204,6 +288,11 @@ def make_config(stage: str, name: str, alpha: float, depth: int, seed: int, lr: 
     raw["train"]["seed"] = seed
     raw["train"]["train_tokens"] = tokens
     raw["logging"]["name"] = f"seedtr-{stage}-{name}"
+    for key, value in (overrides or {}).items():
+        section, field = key.split(".")
+        if field not in dataclasses.asdict(RunConfig())[section]:
+            raise SystemExit(f"override {key}: no such config field")
+        raw[section][field] = value
     validate(from_dict(copy.deepcopy(raw)))  # fail here, not in the queued job
     return raw
 
@@ -219,6 +308,10 @@ def check_shared_reference(family: str = "base", width: int | None = None, head_
         resolved.append((s.m_L, s.residual_multiplier, s.readout_multiplier, s.rules))
     if any(r != resolved[0] for r in resolved[1:]):
         raise SystemExit(f"alphas {ALPHAS} differ at L0 = {L0}; the reference runs cannot be shared")
+
+
+def stage_base_depth(spec: dict) -> int:
+    return (spec.get("overrides") or {}).get("param.base_depth", L0)
 
 
 def design(stage: str, tokens: int, center_lr: float | None, seeds: int | None = None,
@@ -242,16 +335,33 @@ def design(stage: str, tokens: int, center_lr: float | None, seeds: int | None =
     if center_lr is None:
         raise SystemExit(f"{stage} needs --center-lr (the best {spec['after']} LR: `summary {spec['after']}` prints it)")
     alphas = tuple(alphas or spec["alphas"])
+    tokens *= spec.get("tokens_factor", 1)  # with a matching accumulation override: same steps, larger batch
+    tokens = spec.get("tokens", tokens)  # a stage with a fixed budget ignores --tokens
+    ref = stage_base_depth(spec)  # runs at the base depth are shared by the alphas
+    if "module_mults" in spec:  # one module's LR x k at the global LR centre (x1); the rest of the network unchanged
+        for seed in range(seeds or spec["seeds"]):
+            for module in spec["modules"]:
+                for k in spec["module_mults"]:
+                    for depth in depths or spec["depths"]:
+                        for a in alphas:
+                            name = f"a{a:g}_L{depth}_s{seed}_{module}{k:g}"
+                            over = {**spec.get("overrides", {}), "optim.module_lr_mults": {module: k}}
+                            runs.append({"name": name, "alphas": [a], "depth": depth, "seed": seed, "lr": center_lr,
+                                         "lr_mult": 1.0, "module": module, "module_mult": k,
+                                         "raw": make_config(stage, name, a, depth, seed, center_lr, tokens, family,
+                                                            overrides=over)})
+        return runs
     for seed in range(seeds or spec["seeds"]):
         for mult in spec["mults"]:
             lr = center_lr * mult
             for depth in depths or spec["depths"]:
-                groups = [alphas] if depth == L0 else [(a,) for a in alphas]
+                groups = [alphas] if depth == ref else [(a,) for a in alphas]
                 for group in groups:
-                    tag = f"L{depth}" if depth == L0 else f"a{group[0]:g}_L{depth}"
+                    tag = f"L{depth}" if depth == ref else f"a{group[0]:g}_L{depth}"
                     name = f"{tag}_s{seed}_x{mult:g}"
                     runs.append({"name": name, "alphas": list(group), "depth": depth, "seed": seed, "lr": lr,
-                                 "lr_mult": mult, "raw": make_config(stage, name, group[0], depth, seed, lr, tokens, family)})
+                                 "lr_mult": mult, "raw": make_config(stage, name, group[0], depth, seed, lr, tokens, family,
+                                                                     overrides=spec.get("overrides"))})
     return runs
 
 
@@ -327,6 +437,8 @@ def write(stage: str, runs: list[dict], settings: dict) -> dict:
         if "head_dim" in r:  # shape-based stages only, so the older manifests stay byte-identical
             entries[-1].update(head_dim=r["head_dim"], replicate=r["replicate"],
                                microbatch=cfg.data.microbatch_sequences)
+        if "module" in r:  # per-module LR stages only
+            entries[-1].update(module=r["module"], module_mult=r["module_mult"])
     manifest = {"stage": stage, "protocol": "docs/seed_conditioned_transfer_campaign.md", "settings": settings,
                 "runs": entries}
     files[config_dir / "manifest.json"] = json.dumps(manifest, indent=2) + "\n"
@@ -765,12 +877,17 @@ def main(argv: list[str] | None = None) -> None:
     center = None if args.center_lr is None else float(args.center_lr)
     runs = design(args.stage, args.tokens, center, args.seeds,
                   tuple(args.alphas) if args.alphas else None, tuple(args.depths) if args.depths else None)
-    settings = {"family": spec["family"], "tokens": whole_step_tokens(args.tokens, spec["family"]),
-                "center_lr": center, "seeds": args.seeds or spec.get("seeds", 1),
+    settings = {"family": spec["family"],
+                "tokens": spec.get("tokens", whole_step_tokens(args.tokens, spec["family"]) * spec.get("tokens_factor", 1)),
+                "overrides": spec.get("overrides"), "center_lr": center, "seeds": args.seeds or spec.get("seeds", 1),
                 "alphas": list(args.alphas or spec.get("alphas", ALPHAS)),
                 "depths": list(args.depths or spec.get("depths", (L0,))), "reference_depth": L0,
                 "lr_mults": list(spec["mults"]) if "mults" in spec else None,
                 "pilot_lrs": list(PILOT_LRS) if spec["kind"] == "pilot" else None}
+    if "module_mults" in spec:
+        settings.update(modules=list(spec["modules"]), module_mults=list(spec["module_mults"]))
+    if "tokens" in spec:  # fixed-budget stages; older manifests stay byte-identical
+        settings["shared_depth"] = stage_base_depth(spec)
     manifest = write(args.stage, runs, settings)
     print_plan(manifest, args.tflops)
     if args.submit:

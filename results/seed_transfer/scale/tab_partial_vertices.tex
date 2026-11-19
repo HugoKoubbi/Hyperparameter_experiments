@@ -1,0 +1,18 @@
+\begin{tabular}{rrrrlllll}
+\toprule
+$W$ & $d_\text{head}$ & $\alpha$ & seeds & \multicolumn{2}{l}{$L = 8$: best grid point, vertex} & \multicolumn{2}{l}{$L = 16$: best grid point, vertex} & regret (nats) [95\%] \\
+\midrule
+128 & 16 & 0.5 & 7 & $\times1$ & $\times0.84$ & $\times1.4$ & $\times1.31$ & 0.032 [0.000, 0.047] \\
+128 & 16 & 1 & 7 & $\times1$ & $\times0.84$ & $\times2$ & $\times1.35$ & 0.016 [0.000, 0.031] \\
+128 & 64 & 0.5 & 8 & $\times1.4$ & $\times1.12$ & $\times1.4$ & $\times1.37$ & 0.000 [0.000, 0.078] \\
+128 & 64 & 1 & 8 & $\times1.4$ & $\times1.12$ & $\times2$ & $\times1.50$ & 0.054 [0.019, 0.087] \\
+256 & 16 & 0.5 & 8 & $\times1$ & $\times0.50$$^\dagger$ & $\times1$ & $\times1.15$ & 0.000 [0.000, 0.023] \\
+256 & 16 & 1 & 8 & $\times1$ & $\times0.50$$^\dagger$ & $\times1.4$ & $\times1.11$ & 0.014 [0.000, 0.046] \\
+256 & 64 & 0.5 & 8 & $\times1$ & $\times0.67$$^\dagger$ & $\times1$ & $\times1.07$ & 0.000 [0.000, 0.031] \\
+256 & 64 & 1 & 8 & $\times1$ & $\times0.67$$^\dagger$ & $\times1.4$ & $\times1.26$ & 0.042 [0.000, 0.063] \\
+512 & 16 & 0.5 & 8 & $\times0.71$ & none (concave) & $\times1.4$ & $\times0.85$ & 0.030 [0.000, 0.063] \\
+512 & 16 & 1 & 8 & $\times0.71$ & none (concave) & $\times1.4$ & $\times1.00$ & 0.041 [0.000, 0.061] \\
+512 & 64 & 0.5 & 8 & $\times0.71$ & none (concave) & $\times1.4$ & $\times1.12$ & 0.061 [0.011, 0.085] \\
+512 & 64 & 1 & 8 & $\times0.71$ & none (concave) & $\times1.4$ & $\times1.23$ & 0.078 [0.008, 0.102] \\
+\bottomrule
+\end{tabular}
