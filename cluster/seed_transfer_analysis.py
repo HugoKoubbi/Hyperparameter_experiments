@@ -2,6 +2,7 @@
 
   .venv/bin/python cluster/seed_transfer_analysis.py             # statistics -> results/seed_transfer/stage_a/analysis.json
   .venv/bin/python cluster/seed_transfer_analysis.py --plot      # + figures (PNG and PDF) from analysis.json only
+  .venv/bin/python cluster/seed_transfer_analysis.py --stage var --plot --latex    # Stage S: seed_transfer_stage_s.py
 
 Statistics (balanced design: only init seeds whose 35 runs all completed; shared L0 runs count for every alpha):
   - landscape: seed-mean final val loss per (alpha, L, LR multiplier) with standard errors;
@@ -673,7 +674,15 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--plot", action="store_true")
     parser.add_argument("--latex", action="store_true", help="write the LaTeX tables next to the figures")
     parser.add_argument("--init-mc", type=Path, default=None, help="init_mc summary.json to plot as fig4")
+    parser.add_argument("--stage", choices=(STAGE, "var", "scale"), default=STAGE,
+                        help="var / scale: the Stage S analysis (cluster/seed_transfer_stage_s.py)")
     args = parser.parse_args(argv)
+    if args.stage != STAGE:
+        import sys
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import seed_transfer_stage_s
+        seed_transfer_stage_s.run(args.stage, plot=args.plot, latex=args.latex)
+        return
     out = ROOT / "results" / "seed_transfer" / STAGE
     out.mkdir(parents=True, exist_ok=True)
     stats = analyse()
