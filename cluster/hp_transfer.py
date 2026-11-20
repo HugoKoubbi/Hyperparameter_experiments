@@ -1,4 +1,4 @@
-"""Learning-rate transfer across depth at a fixed horizon (20 November 2026, branch kosson-weight-decay).
+"""Learning-rate transfer across depth at a fixed horizon (20 November 2026, branch weight-decay-only).
 
 One figure: final validation loss against the base LR, one curve per depth, for alpha = 1/2 and alpha = 1.
 
