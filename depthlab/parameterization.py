@@ -89,13 +89,15 @@ def scaling_for(cfg: RunConfig) -> Scaling:
     w = m_w if width_scaled else 1.0
     depth_lr = m_L ** (p.alpha - 1.0) if depth_scaled else 1.0  # Table 1 "Hidden LR", Eq. 38
     branch = m_L ** (-p.alpha) if depth_scaled else 1.0  # Table 1 "MHA/MLP Residual"
+    # independent depth decay: lambda / depth_lr keeps the product of the hidden LR and decay depth-free
+    depth_wd = {"coupled": 1.0, "independent": 1.0 / depth_lr, "relative": depth_lr}[p.depth_weight_decay]
 
     eps_block = o.eps / w * branch  # Table 1 "AdamW eps (Residual blocks)", Eq. 40
     eps_io = o.eps / w  # Table 1 "AdamW eps (Emb. & Unemb.)", Eq. 40
     rules = {
         "embedding": RoleRule(p.init_std, 1.0, eps_io, o.embedding_weight_decay),
         "block_norm": RoleRule(None, depth_lr, eps_block, 0.0),  # "Pre-LN LR"
-        "hidden_matrix": RoleRule(p.init_std / math.sqrt(w), depth_lr / w, eps_block, o.weight_decay * w),
+        "hidden_matrix": RoleRule(p.init_std / math.sqrt(w), depth_lr / w, eps_block, o.weight_decay * w * depth_wd),
         "final_norm": RoleRule(None, 1.0, eps_io, 0.0),  # grouped with output, as in [S3]
         "readout": RoleRule(p.init_std, 1.0, eps_io, o.readout_weight_decay),
     }

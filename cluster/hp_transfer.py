@@ -1,0 +1,341 @@
+"""Learning-rate transfer across depth at a fixed horizon (20 November 2026, branch kosson-weight-decay).
+
+One figure: final validation loss against the base LR, one curve per depth, for alpha = 1/2 and alpha = 1.
+
+Recipe: CompleteP's parametrization with Complete^(d)P's corrections, Kosson-style weight decay, base depth 2.
+  - param.preset = complete_d_p (CompleteP's Table 1 + Complete^(d)P's unembedding: no forward factor, init m_N^-2,
+    LR m_N^-1, unscaled output eps; embedding LR x1, i.e. swept with the base LR). base width 256, base depth 2: the
+    depth-2 runs serve both alphas (m_L = 1). No QK-norm, no z-loss (not CompleteP's), RMSNorm, SwiGLU, RoPE.
+  - Weight decay (Kosson et al. 2510.19093): lambda = 0.1 on every matrix (embedding, blocks, readout), not on gains;
+    hidden lambda x m_L^(alpha-1) (param.depth_weight_decay = relative): 1/sqrt(m_L) at alpha 1/2, constant at alpha 1.
+  - CompleteP's schedule: 10% linear warmup, linear decay to 0. AdamW (0.9, 0.95), eps 1e-8.
+  - Width 512 (8 heads of 64, SwiGLU 1,408), depths 2, 4, 8, 12, 16, 20, 24; 100M tokens for every depth
+    (3,051 steps of 64 x 512 tokens); GPT-2's BPE cut to 32,768 ids (data/fineweb_2b_gpt2_32k).
+  - Base LR 1e-2 x 2^(k/2), k = -3..4 (3.5e-3 .. 4e-2); seed 0.
+
+Execution: each depth runs all its LRs on one GPU type, so a curve has one arithmetic (replicates differ by 0.014 across
+GPU models, results/seed_transfer/report_2026-11-20_weight_decay_and_v2). Cheap depths (2, 4, 8) on the P4s in fp32;
+deep ones (12-24) on the A6000 in bf16 + torch.compile, about 20 times faster per run; depth 8 runs on both (bridge:
+does the GPU / precision change move the curve?). One Slurm array per GPU type, LRs from the centre outwards so the
+figure fills early, deep runs first within an LR.
+
+  .venv/bin/python cluster/hp_transfer.py                       # dry run: configs, manifest, cost
+  .venv/bin/python cluster/hp_transfer.py --submit [--after JOB] # on the cluster; --after: start when JOB succeeded
+  .venv/bin/python cluster/hp_transfer.py --figure               # figure from the fetched runs (laptop)
+"""
+
+from __future__ import annotations
+
+import argparse
+import copy
+import json
+import math
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+from depthlab.compute import flops_per_token, parameter_counts  # noqa: E402
+from depthlab.config import config_hash, from_dict, validate  # noqa: E402
+from depthlab.parameterization import scaling_for  # noqa: E402
+
+STAGE = "xfer100m_w512"
+DEPTHS = (2, 4, 8, 12, 16, 20, 24)
+ALPHAS = (0.5, 1.0)
+BASE_DEPTH = 2
+CENTER_LR = 1e-2
+MULTS = tuple(2 ** (k / 2) for k in range(-3, 5))  # x0.35 ... x4
+GLOBAL_SEQUENCES, CONTEXT = 64, 512
+TOKENS = 100_000_000 // (GLOBAL_SEQUENCES * CONTEXT) * (GLOBAL_SEQUENCES * CONTEXT)  # 3,051 steps
+MANIFEST = "data/fineweb_2b_gpt2_32k/manifest.json"
+# GPU classes: precision, compile, memory budget for the microbatch (with a margin: a task that runs out of memory at
+# step 1 leaves a failed run directory that the array does not retry), node selection, depths, Slurm time, TFLOP/s used for
+# the cost estimate (P4: 2.3 measured at width 512 on runs/fineweb_2b_completep; A6000: 35-41 at width 256 compiled bf16,
+# assumed 45 at width 512; the summary prints the measured value).
+GPU_CLASSES = {
+    "a6000": {"precision": "bf16_autocast", "compile": True, "memory_gb": 32.0, "select": ["--nodelist=clust12"],
+              "depths": (8, 12, 16, 20, 24), "time": "0-06:00:00", "tflops": 45.0, "parallel": 1},
+    "p4": {"precision": "fp32", "compile": False, "memory_gb": 5.0,
+           "select": ["--exclude=clust1,clust2,clust11,clust12"], "depths": (2, 4, 8), "time": "0-12:00:00",
+           "tflops": 2.3, "parallel": 6},
+}
+
+BASE = {
+    "model": {"vocab_size": 32768, "context_length": CONTEXT, "d_model": 512, "depth": BASE_DEPTH, "head_dim": 64,
+              "ffn_dim": 1408, "attn_scale": "inv_head_dim", "attn_backend": "sdpa"},
+    "param": {"preset": "complete_d_p", "alpha": 1.0, "base_width": 256, "base_depth": BASE_DEPTH, "init_std": 0.02,
+              "depth_weight_decay": "relative"},
+    "optim": {"name": "adamw", "lr": CENTER_LR, "beta1": 0.9, "beta2": 0.95, "eps": 1e-8, "weight_decay": 0.1,
+              "embedding_weight_decay": 0.1, "readout_weight_decay": 0.1, "grad_clip": None,
+              "warmup_tokens": TOKENS // 10, "decay": "linear", "min_lr_ratio": 0.0},
+    "data": {"manifest": MANIFEST, "microbatch_sequences": 32, "accumulation_steps": 2, "data_seed": 0,
+             "val_sequences": 256, "probe_sequences": 16, "probe_length": 512},
+    "train": {"seed": 0, "train_tokens": TOKENS, "log_interval_steps": 10, "eval_interval_steps": 305,
+              "checkpoint_interval_steps": 500, "keep_full_checkpoints": 1, "device": "cuda", "precision": "fp32",
+              "compile": False, "final_optimizer_state": False},
+    "logging": {"wandb": True, "project": "depthlab-hp-transfer", "entity": None, "name": None, "mode": "online",
+                "save_checkpoints": False},
+}
+
+
+def memory_gb(depth: int, microbatch: int, precision: str) -> float:
+    """Upper estimate: weights + grads + Adam (16 B/param), saved activations as fp32 (an autocast run keeps less),
+    logits with their fp32 copy and gradient; SDPA's fused kernels keep no T x T matrix (fp32 on a P4 uses the
+    memory-efficient kernel). Checked against results/throughput/bench_*_w512v32k_*.json when they exist."""
+    m = BASE["model"]
+    W, F, V, T = m["d_model"], m["ffn_dim"], m["vocab_size"], CONTEXT
+    params = depth * (4 * W * W + 3 * W * F + 2 * W) + 2 * V * W + W
+    tokens = microbatch * T
+    activations = tokens * (6 * W + 4 * F) * 4 * depth
+    logits = tokens * V * (4 + 4 + (2 if precision != "fp32" else 4))
+    return (16 * params + activations + logits) / 1e9
+
+
+def microbatch_for(depth: int, gpu: str) -> int:
+    c = GPU_CLASSES[gpu]
+    for mb in (64, 32, 16, 8, 4, 2, 1):
+        if memory_gb(depth, mb, c["precision"]) <= c["memory_gb"]:
+            return mb
+    raise SystemExit(f"depth {depth} does not fit {c['memory_gb']} GB on {gpu}")
+
+
+def make_config(name: str, gpu: str, alpha: float, depth: int, lr: float, seed: int = 0) -> dict:
+    c = GPU_CLASSES[gpu]
+    raw = copy.deepcopy(BASE)
+    mb = microbatch_for(depth, gpu)
+    raw["model"]["depth"] = depth
+    raw["param"]["alpha"] = alpha
+    raw["optim"]["lr"] = lr
+    raw["data"].update(microbatch_sequences=mb, accumulation_steps=GLOBAL_SEQUENCES // mb)
+    raw["train"].update(seed=seed, precision=c["precision"], compile=c["compile"])
+    raw["logging"]["name"] = f"{STAGE}-{name}"
+    validate(from_dict(copy.deepcopy(raw)))
+    return raw
+
+
+def lr_order() -> list[float]:
+    """Centre first, then outwards: a partial array already brackets the optimum."""
+    return sorted(MULTS, key=lambda m: (abs(math.log2(m)), m))
+
+
+def design(seed: int = 0) -> list[dict]:
+    runs = []
+    for gpu, c in GPU_CLASSES.items():
+        for mult in lr_order():
+            for depth in sorted(c["depths"], reverse=True):
+                groups = [ALPHAS] if depth == BASE_DEPTH else [(a,) for a in ALPHAS]
+                for g in groups:
+                    tag = f"L{depth}" if depth == BASE_DEPTH else f"a{g[0]:g}_L{depth}"
+                    name = f"{gpu}_{tag}_s{seed}_x{mult:.3g}"
+                    runs.append({"name": name, "gpu": gpu, "alphas": list(g), "depth": depth, "seed": seed,
+                                 "lr": CENTER_LR * mult, "lr_mult": mult,
+                                 "raw": make_config(name, gpu, g[0], depth, CENTER_LR * mult, seed)})
+    return runs
+
+
+def paths(stage: str = STAGE) -> tuple[Path, Path, Path]:
+    return (ROOT / "configs" / "hp_transfer" / stage, Path("runs") / "hp_transfer" / stage,
+            ROOT / "results" / "hp_transfer" / stage)
+
+
+def write(runs: list[dict], stage: str = STAGE) -> dict:
+    config_dir, run_root, _ = paths(stage)
+    files, entries, hashes = {}, [], set()
+    for r in runs:
+        cfg = from_dict(copy.deepcopy(r["raw"]))
+        validate(cfg)
+        h = config_hash(cfg)
+        if h in hashes:
+            raise SystemExit(f"duplicate config: {r['name']}")
+        hashes.add(h)
+        path = config_dir / f"{r['name']}.json"
+        files[path] = json.dumps(r["raw"], indent=2) + "\n"
+        counts = parameter_counts(cfg)
+        entries.append({"name": r["name"], "gpu": r["gpu"], "config": str(path.relative_to(ROOT)),
+                        "run_dir": str(run_root / r["name"]), "config_hash": h, "alphas": r["alphas"],
+                        "depth": r["depth"], "seed": r["seed"], "lr": r["lr"], "lr_mult": r["lr_mult"],
+                        "microbatch": cfg.data.microbatch_sequences, "precision": cfg.train.precision,
+                        "train_tokens": cfg.train.train_tokens, "steps": cfg.total_steps,
+                        "params_total": counts["total"], "params_non_embedding": counts["non_embedding"],
+                        "train_flops": flops_per_token(cfg)["train"] * cfg.train.train_tokens})
+    manifest = {"stage": stage, "script": "cluster/hp_transfer.py", "center_lr": CENTER_LR, "depths": list(DEPTHS),
+                "alphas": list(ALPHAS), "base_depth": BASE_DEPTH, "runs": entries}
+    files[config_dir / "manifest.json"] = json.dumps(manifest, indent=2) + "\n"
+    for gpu in GPU_CLASSES:
+        files[config_dir / f"runs_{gpu}.tsv"] = "".join(f"{e['config']}\t{e['run_dir']}\n" for e in entries
+                                                         if e["gpu"] == gpu)
+    stale = sorted(p.name for p in config_dir.glob("*") if p not in files) if config_dir.exists() else []
+    changed = [p.name for p, text in files.items() if p.exists() and p.read_text() != text]
+    if stale or changed:
+        raise SystemExit(f"{config_dir.relative_to(ROOT)} holds a different design (e.g. {(stale or changed)[0]}); "
+                         "use a new stage name or delete it if nothing was submitted")
+    config_dir.mkdir(parents=True, exist_ok=True)
+    for path, text in files.items():
+        path.write_text(text)
+    return manifest
+
+
+def print_plan(manifest: dict) -> None:
+    runs = manifest["runs"]
+    print(f"stage {manifest['stage']}: {len(runs)} runs, {runs[0]['train_tokens']:,} tokens each "
+          f"({runs[0]['steps']} steps), base LR {CENTER_LR:g} x {[round(m, 3) for m in MULTS]}")
+    print(f"\n{'gpu':>6s} {'L':>3s} {'alpha':>7s} {'params':>8s} {'mb':>3s} {'m_L':>5s} {'branch':>7s} {'hid lr':>7s} "
+          f"{'hid wd':>7s} {'emb wd':>6s} {'out wd':>6s} {'h/run':>6s} {'runs':>5s}")
+    groups = {}
+    for r in runs:
+        groups.setdefault((r["gpu"], r["depth"], "/".join(f"{a:g}" for a in r["alphas"])), []).append(r)
+    for (gpu, depth, al), g in sorted(groups.items()):
+        cfg = from_dict(json.loads((ROOT / g[0]["config"]).read_text()))
+        validate(cfg)
+        s = scaling_for(cfg)
+        hid = s.rules["hidden_matrix"]
+        print(f"{gpu:>6s} {depth:3d} {al:>7s} {g[0]['params_total'] / 1e6:7.1f}M {g[0]['microbatch']:3d} {s.m_L:5.1f} "
+              f"{s.residual_multiplier:7.4f} {hid.lr_mult:7.4f} {hid.weight_decay:7.4f} "
+              f"{s.rules['embedding'].weight_decay:6.3f} {s.rules['readout'].weight_decay:6.3f} "
+              f"{g[0]['train_flops'] / GPU_CLASSES[gpu]['tflops'] / 1e12 / 3600:6.2f} {len(g):5d}")
+    for gpu, c in GPU_CLASSES.items():
+        flops = sum(r["train_flops"] for r in runs if r["gpu"] == gpu)
+        n = sum(r["gpu"] == gpu for r in runs)
+        print(f"{gpu}: {n} runs, {flops:.2e} FLOP = {flops / c['tflops'] / 1e12 / 3600:,.0f} GPU-hours at "
+              f"{c['tflops']:g} TFLOP/s (estimate)")
+
+
+def submit(manifest: dict, after: str | None) -> None:
+    config_dir, _, _ = paths(manifest["stage"])
+    if not (ROOT / MANIFEST).exists() and not after:
+        raise SystemExit(f"{MANIFEST} missing: wait for the tokenization job, or pass --after <its job id>")
+    existing = [r["run_dir"] for r in manifest["runs"] if (ROOT / r["run_dir"]).exists()]
+    if existing:
+        raise SystemExit(f"{len(existing)} run directories exist (e.g. {existing[0]}); the array resumes them "
+                         "itself, resubmit by hand if that is what you want")
+    env = os.environ
+    (ROOT / "logs" / "cluster").mkdir(parents=True, exist_ok=True)
+    for gpu, c in GPU_CLASSES.items():
+        n = sum(r["gpu"] == gpu for r in manifest["runs"])
+        cmd = ["sbatch", f"--job-name=xfer_{gpu}", f"--partition={env.get('CLUSTER_PARTITION', 'gpu')}",
+               "--cpus-per-task=4", f"--time={c['time']}", "--gres=gpu:1", *c["select"],
+               *([f"--dependency=afterok:{after}"] if after else []),
+               f"--array=0-{n - 1}%{c['parallel']}", "--signal=B:USR1@300", "--output=logs/cluster/%x.%A_%a.out",
+               f"--export=ALL,CAMPAIGN_RUNS={(config_dir / f'runs_{gpu}.tsv').relative_to(ROOT)}",
+               "cluster/sbatch/seed_transfer_array.sbatch"]
+        print(" ".join(cmd), flush=True)
+        subprocess.run(cmd, cwd=ROOT, check=True)
+
+
+# --------------------------------------------------------------------------------------------------- figure
+
+
+def final_losses(manifest: dict) -> list[dict]:
+    rows = []
+    for e in manifest["runs"]:
+        metrics = ROOT / e["run_dir"] / "metrics.jsonl"
+        status_file = ROOT / e["run_dir"] / "status.json"
+        status = json.loads(status_file.read_text())["status"] if status_file.exists() else "missing"
+        loss, gpu, tflops = None, None, None
+        if metrics.exists():
+            records = [json.loads(line) for line in metrics.read_text().splitlines() if line.strip()]
+            evals = [r for r in records if r.get("event") == "eval"]
+            if evals and evals[-1]["step"] == e["steps"]:
+                loss = evals[-1]["val_loss"]
+            sessions = [r for r in records if r.get("event") == "session"]
+            gpu = sessions[-1].get("gpu") if sessions else None
+            trains = [r for r in records if r.get("event") == "train"]
+            if len(sessions) == 1 and trains and trains[-1]["elapsed_s"] > 0:
+                tflops = e["train_flops"] * trains[-1]["step"] / e["steps"] / trains[-1]["elapsed_s"] / 1e12
+        if status == "diverged":
+            loss = math.inf
+        rows.append({**{k: e[k] for k in ("name", "gpu", "alphas", "depth", "lr", "lr_mult", "precision")},
+                     "status": status, "final_val_loss": loss, "device": gpu, "tflops": tflops})
+    return rows
+
+
+def figure(stage: str = STAGE) -> None:
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    import numpy as np
+
+    sys.path.insert(0, str(ROOT / "cluster"))
+    from depth_series_analysis import vertex
+
+    config_dir, _, out = paths(stage)
+    manifest = json.loads((config_dir / "manifest.json").read_text())
+    rows = final_losses(manifest)
+    out.mkdir(parents=True, exist_ok=True)
+    done = [r for r in rows if r["final_val_loss"] is not None]
+    print(f"{len(done)} of {len(rows)} runs finished; " + ", ".join(
+        f"{g}: median {np.median([r['tflops'] for r in rows if r['gpu'] == g and r['tflops']]):.1f} TFLOP/s"
+        for g in GPU_CLASSES if any(r["gpu"] == g and r["tflops"] for r in rows)))
+    colors = plt.cm.viridis(np.linspace(0, 0.92, len(DEPTHS)))
+    fig, axes = plt.subplots(1, 3, figsize=(15, 4.6), gridspec_kw={"width_ratios": [1, 1, 0.8]})
+    summary = {"stage": stage, "curves": []}
+    for ax, alpha in zip(axes[:2], ALPHAS):
+        for color, depth in zip(colors, DEPTHS):
+            for gpu, style in (("p4", "-"), ("a6000", "-")):
+                if depth not in GPU_CLASSES[gpu]["depths"]:
+                    continue
+                pts = sorted((r["lr"], r["final_val_loss"]) for r in done if r["gpu"] == gpu and r["depth"] == depth
+                             and alpha in r["alphas"] and math.isfinite(r["final_val_loss"]))
+                if not pts:
+                    continue
+                bridge = depth == 8 and gpu == "a6000"
+                lrs, losses = zip(*pts)
+                ax.plot(lrs, losses, "--" if bridge else style, marker="o" if not bridge else "s", ms=3.5,
+                        color=color, alpha=0.6 if bridge else 1.0,
+                        label=f"L={depth}" + (" (A6000 bf16)" if bridge else ""))
+                full = len(pts) == len(MULTS)
+                v = vertex(np.array([p[0] for p in pts]), np.array([p[1] for p in pts])) if full else None
+                best = min(pts, key=lambda p: p[1])
+                summary["curves"].append({"alpha": alpha, "depth": depth, "gpu": gpu, "points": len(pts),
+                                          "best_lr": best[0], "best_loss": best[1], "vertex_lr": v})
+                if v is not None and not bridge:
+                    ax.axvline(v, color=color, lw=0.6, alpha=0.5)
+        ax.set_xscale("log", base=2)
+        ax.set_xlabel("base learning rate $\\eta$")
+        ax.set_ylabel("final validation loss")
+        ax.set_title(f"$\\alpha$ = {alpha:g}")
+        ax.legend(fontsize=7, ncol=2, frameon=False)
+    ax = axes[2]
+    for alpha, marker in zip(ALPHAS, ("o", "s")):
+        cs = sorted((c for c in summary["curves"] if c["alpha"] == alpha and c["vertex_lr"] is not None
+                     and not (c["depth"] == 8 and c["gpu"] == "a6000")), key=lambda c: c["depth"])
+        if cs:
+            ax.plot([c["depth"] for c in cs], [c["vertex_lr"] for c in cs], marker=marker, label=f"$\\alpha$ = {alpha:g}")
+    ax.set_xscale("log", base=2)
+    ax.set_yscale("log", base=2)
+    ax.set_xlabel("depth L")
+    ax.set_ylabel("optimal $\\eta$ (parabola vertex)")
+    ax.set_title("optimum against depth")
+    ax.legend(frameon=False)
+    fig.suptitle(f"LR transfer across depth, width 512, 100M tokens, GPT-2 32k vocabulary "
+                 f"(CompleteP + Complete$^{{(d)}}$P corrections, base depth 2, Kosson-style decay), seed 0", fontsize=10)
+    fig.tight_layout()
+    for ext in ("png", "pdf"):
+        fig.savefig(out / f"figX1_lr_transfer.{ext}", dpi=160)
+    (out / "summary.json").write_text(json.dumps({**summary, "runs": rows}, indent=1) + "\n")
+    print(f"wrote {out.relative_to(ROOT)}/figX1_lr_transfer.png")
+    for c in summary["curves"]:
+        v = "-" if c["vertex_lr"] is None else f"{c['vertex_lr']:.2e}"
+        print(f"alpha {c['alpha']:g} L{c['depth']:2d} {c['gpu']:5s} {c['points']}/{len(MULTS)} LRs  best {c['best_lr']:.2e} "
+              f"({c['best_loss']:.4f})  vertex {v}")
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--submit", action="store_true")
+    ap.add_argument("--after", default=None, help="Slurm job id the arrays wait for (afterok), e.g. the tokenization")
+    ap.add_argument("--figure", action="store_true")
+    args = ap.parse_args()
+    if args.figure:
+        return figure()
+    manifest = write(design())
+    print_plan(manifest)
+    if args.submit:
+        submit(manifest, args.after)
+
+
+if __name__ == "__main__":
+    main()

@@ -19,7 +19,8 @@ PRESETS = ("standard", "sp_paper", "mup", "depth_mup_adamw", "completep", "alpha
 ATTN_SCALES = ("inv_head_dim", "inv_sqrt_head_dim", "inv_width")
 ATTN_BACKENDS = ("sdpa", "reference")
 DEVICES = ("cpu", "cuda", "mps")
-PRECISIONS = ("fp32", "bf16_autocast")
+PRECISIONS = ("fp32", "bf16_autocast", "fp16_autocast")
+DEPTH_WEIGHT_DECAY = ("coupled", "independent", "relative")
 DECAYS = ("linear", "constant", "cosine", "wsd")
 NORMS = ("rmsnorm", "layernorm")
 MODULES = ("embedding", "attn", "mlp", "norms", "readout")
@@ -79,6 +80,14 @@ class ParamConfig:
     # x sqrt(m_D/m_B), (1 - beta) x m_B/m_D. Unset (default): all factors 1.
     base_batch_tokens: int | None = None
     base_train_tokens: int | None = None
+    # Hidden-matrix weight decay across depth. "coupled" (Table 1 of [S1]): lambda unchanged, so the effective decay
+    # eta*lambda follows the hidden LR, m_L^(alpha-1). "independent" (Kosson et al. 2510.19093, Sec. 3): lambda x
+    # m_L^(1-alpha), so eta*lambda, and with it the equilibrium relative update sqrt(2 eta lambda), is the same at every
+    # depth. "relative": lambda x m_L^(alpha-1), the hidden LR's own depth factor, so eta/lambda (the equilibrium weight
+    # RMS sqrt(eta/2 lambda), against a depth-free init) is depth-free and the equilibrium relative update scales as
+    # m_L^(alpha-1), like depth-muP's initial one. All three coincide at alpha = 1. (Width is already independent:
+    # lambda x m_w against an LR / m_w.)
+    depth_weight_decay: str = "coupled"
 
 
 @dataclass
@@ -131,6 +140,9 @@ class TrainConfig:
     # Log, per logged step, the mean squared gradient norm of the first microbatch and of the full batch since the
     # previous log (gradient noise scale estimate, McCandlish et al. 2018); needs accumulation_steps >= 2.
     log_grad_noise: bool = False
+    # False: the final checkpoint of a completed run keeps the weights, RNG and cursor but not the Adam moments (two
+    # thirds of the file; a completed run is never resumed). Intermediate checkpoints always keep them.
+    final_optimizer_state: bool = True
 
 
 @dataclass
@@ -232,6 +244,8 @@ _LATER_KEYS = {
     ("train", "log_grad_noise"): False,
     ("model", "embedding_multiplier"): 1.0,
     ("optim", "module_lr_mults"): None,
+    ("param", "depth_weight_decay"): "coupled",
+    ("train", "final_optimizer_state"): True,
 }
 
 
@@ -311,7 +325,8 @@ def validate(cfg: RunConfig) -> None:
 
     need(t.device in DEVICES, f"device must be one of {DEVICES}")
     need(t.precision in PRECISIONS, f"precision must be one of {PRECISIONS}")
-    need(t.precision == "fp32" or t.device == "cuda", "bf16_autocast is only supported on CUDA")
+    need(t.precision == "fp32" or t.device == "cuda", f"{t.precision} is only supported on CUDA")
+    need(p.depth_weight_decay in DEPTH_WEIGHT_DECAY, f"depth_weight_decay must be one of {DEPTH_WEIGHT_DECAY}")
     need(t.world_size == 1, "only world_size=1 is implemented")
     need(not t.log_grad_noise or d.accumulation_steps >= 2, "log_grad_noise needs accumulation_steps >= 2")
     need(t.keep_full_checkpoints >= 1, "keep_full_checkpoints must be >= 1")

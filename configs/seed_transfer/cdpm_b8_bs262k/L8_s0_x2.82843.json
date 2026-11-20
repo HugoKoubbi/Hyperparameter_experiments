@@ -1,0 +1,64 @@
+{
+  "model": {
+    "vocab_size": 4096,
+    "context_length": 512,
+    "d_model": 256,
+    "depth": 8,
+    "head_dim": 64,
+    "ffn_dim": 704,
+    "attn_scale": "inv_head_dim",
+    "attn_backend": "sdpa",
+    "norm": "layernorm",
+    "qk_norm": true
+  },
+  "param": {
+    "preset": "complete_d_p",
+    "alpha": 1.0,
+    "base_width": 256,
+    "base_depth": 8,
+    "init_std": 0.02,
+    "base_batch_tokens": 262144,
+    "base_train_tokens": 49807360
+  },
+  "optim": {
+    "name": "adamw",
+    "lr": 0.028284271247461905,
+    "eps": 1e-12,
+    "weight_decay": 0.1,
+    "grad_clip": null,
+    "warmup_tokens": 4980736,
+    "decay": "cosine",
+    "min_lr_ratio": 0.1,
+    "z_loss": 0.0001,
+    "embedding_weight_decay": 0.1,
+    "readout_weight_decay": 0.1
+  },
+  "data": {
+    "manifest": "data/fineweb_2b/manifest.json",
+    "microbatch_sequences": 16,
+    "accumulation_steps": 32,
+    "data_seed": 0,
+    "val_sequences": 256,
+    "probe_sequences": 16,
+    "probe_length": 512
+  },
+  "train": {
+    "seed": 0,
+    "train_tokens": 49807360,
+    "log_interval_steps": 1,
+    "eval_interval_steps": 23,
+    "checkpoint_interval_steps": 23,
+    "keep_full_checkpoints": 1,
+    "device": "cuda",
+    "precision": "fp32",
+    "log_grad_noise": true
+  },
+  "logging": {
+    "wandb": true,
+    "project": "depthlab-seed-transfer",
+    "entity": null,
+    "name": "seedtr-cdpm_b8_bs262k-L8_s0_x2.82843",
+    "mode": "online",
+    "save_checkpoints": false
+  }
+}
