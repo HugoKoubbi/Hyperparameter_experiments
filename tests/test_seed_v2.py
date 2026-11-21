@@ -190,7 +190,8 @@ def test_hp_transfer_design():
     import hp_transfer as hx
 
     runs = hx.design()
-    assert len(runs) == len(hx.MULTS) * (2 * 4 + 1 + 2 + 2 + 2)  # A6000: 8-24 x 2 alphas; P4: 2 shared, 4, 8
+    # P4: 2 shared, 4, 8 (array 62272); P4 deep: 12, 16, 20; A6000: 24, 20, 8 (bridges at 20 and 8)
+    assert len(runs) == len(hx.MULTS) * ((1 + 2 + 2) + 3 * 2 + 3 * 2)
     for r in runs:
         cfg = from_dict(copy.deepcopy(r["raw"]))
         validate(cfg)
@@ -201,9 +202,18 @@ def test_hp_transfer_design():
         assert cfg.model.vocab_size == 32768 and cfg.model.width == 512
         assert (cfg.train.precision, cfg.train.compile) == (("bf16_autocast", True) if r["gpu"] == "a6000"
                                                              else ("fp32", False))
-        assert r["depth"] in hx.GPU_CLASSES[r["gpu"]]["depths"]
+        assert r["depth"] in hx.GPU_CLASSES[r["array"]]["depths"] and r["gpu"] == hx.device(r["array"])
+        assert r["name"].startswith(r["gpu"] + "_")
+    assert len({r["name"] for r in runs}) == len(runs)
     curves = {(r["gpu"], r["depth"], tuple(r["alphas"])) for r in runs}
     assert all(sum(1 for r in runs if (r["gpu"], r["depth"], tuple(r["alphas"])) == c) == len(hx.MULTS)
                for c in curves)  # every curve has every LR on one GPU type
-    first = [r for r in runs if r["gpu"] == "a6000"][:10]
+    assert {r["depth"] for r in runs if r["gpu"] == "p4"} == {2, 4, 8, 12, 16, 20}
+    assert {r["depth"] for r in runs if r["gpu"] == "a6000"} == {24, 20, 8}
+    a6000 = [r for r in runs if r["array"] == "a6000"]
+    assert [r["depth"] for r in a6000[:16]] == [24] * 16 and math.isclose(a6000[0]["lr_mult"], 1.0)  # L24 first
+    deep = [r for r in runs if r["array"] == "p4_deep"]
+    assert [r["depth"] for r in deep[:16]] == [12] * 16
+    assert {r["raw"]["data"]["microbatch_sequences"] for r in deep if r["depth"] == 20} == {2}
+    first = [r for r in runs if r["array"] == "p4"][:5]
     assert all(math.isclose(r["lr_mult"], 1.0) for r in first)  # centre LR first
