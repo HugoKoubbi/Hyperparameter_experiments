@@ -9,7 +9,9 @@ Recipe: CompleteP's parametrization with Complete^(d)P's corrections, Kosson-sty
   - Weight decay (Kosson et al. 2510.19093): lambda = 0.1 on every matrix (embedding, blocks, readout), not on gains;
     hidden lambda x m_L^(alpha-1) (param.depth_weight_decay = relative): 1/sqrt(m_L) at alpha 1/2, constant at alpha 1.
   - CompleteP's schedule: 10% linear warmup, linear decay to 0. AdamW (0.9, 0.95), eps 1e-8.
-  - Width 512 (8 heads of 64, SwiGLU 1,408), depths 2, 4, 8, 12, 16, 20, 24; 100M tokens for every depth
+  - Width 512 (8 heads of 64, SwiGLU 1,408), depths 2, 4, 8, 12, 16, 20, 24, 32, 48, 64 (32-64 added 21 Nov. while
+    waiting for the A6000); 100M tokens for every depth, i.e. 18 tokens per non-embedding parameter at depth 2, 1.3 at
+    24 and 0.5 at 64
     (3,051 steps of 64 x 512 tokens); GPT-2's BPE cut to 32,768 ids (data/fineweb_2b_gpt2_32k).
   - Base LR 1e-2 x 2^(k/2), k = -3..4 (3.5e-3 .. 4e-2); seed 0.
 
@@ -18,9 +20,8 @@ GPU models, results/seed_transfer/report_2026-11-20_weight_decay_and_v2). One Sl
   - p4 (array 62272): depths 2, 4, 8 in fp32, LRs from the centre outwards.
   - p4_deep (added 21 Nov., the A6000 being held until 23 Nov.): depths 12, 16, 20 in fp32, one depth after the other
     (L12 first), microbatch fixed by measurement (L8 at microbatch 8 uses 6.7 GiB of the P4's 7.5).
-  - a6000 (array 62271): bf16 + torch.compile, about 20 times a P4; depth 24, then 20, then 8. Depth 20 runs on both
-    GPU types (whichever finishes first gives the curve; both = a deep bridge) and depth 8 is the shallow bridge: does
-    the GPU / precision change move the curve?
+  - a6000: bf16 + torch.compile, about 20 times a P4; depth 24, 8 (bridge: does the GPU / precision change move the
+    curve?), 32, 48, 64, then 20 (on both GPU types: a deep bridge, or the curve if the P4s are late).
 
   .venv/bin/python cluster/hp_transfer.py                       # dry run: configs, manifest, cost
   .venv/bin/python cluster/hp_transfer.py --submit [--after JOB] # on the cluster; --after: start when JOB succeeded
@@ -45,7 +46,7 @@ from depthlab.config import config_hash, from_dict, validate  # noqa: E402
 from depthlab.parameterization import scaling_for  # noqa: E402
 
 STAGE = "xfer100m_w512"
-DEPTHS = (2, 4, 8, 12, 16, 20, 24)
+DEPTHS = (2, 4, 8, 12, 16, 20, 24, 32, 48, 64)
 ALPHAS = (0.5, 1.0)
 BASE_DEPTH = 2
 CENTER_LR = 1e-2
@@ -61,9 +62,12 @@ MANIFEST = "data/fineweb_2b_gpt2_32k/manifest.json"
 # other, in the order given, instead of LR-major; "microbatch": fixed per depth instead of the memory estimate.
 # P4 measured 21 Nov.: 2.05 TFLOP/s at width 512 (depths 2-8, fp32); nvidia-smi 5.3 GiB at L4 and 6.7 GiB at L8 with
 # microbatch 8 (about 0.35 GiB per layer), i.e. twice memory_gb()'s activations; hence 4 at L12/L16 (~5.5/6.2 GiB) and 2 at L20.
+# A6000 (48 GB) with that factor and fp32 activations (an upper bound under bf16 autocast): L24 at 32 ~35 GB; L32 at 16
+# ~24 GB, L48 at 16 ~34 GB, L64 at 8 ~24 GB.
 GPU_CLASSES = {
     "a6000": {"precision": "bf16_autocast", "compile": True, "memory_gb": 32.0, "select": ["--nodelist=clust12"],
-              "depths": (24, 20, 8), "depth_major": True, "time": "0-06:00:00", "tflops": 45.0, "parallel": 1},
+              "depths": (24, 8, 32, 48, 64, 20), "depth_major": True, "microbatch": {32: 16, 48: 16, 64: 8},
+              "time": "0-06:00:00", "tflops": 35.0, "parallel": 1},
     "p4": {"precision": "fp32", "compile": False, "memory_gb": 5.0,
            "select": ["--exclude=clust1,clust2,clust11,clust12"], "depths": (2, 4, 8), "time": "0-12:00:00",
            "tflops": 2.05, "parallel": 6},
@@ -72,7 +76,7 @@ GPU_CLASSES = {
                 "time": "0-16:00:00", "tflops": 1.8, "parallel": 6},
 }
 DEVICES = ("p4", "a6000")
-PRIMARY = {d: ("a6000" if d == 24 else "p4") for d in DEPTHS}  # the curve the optimum panel uses when both exist
+PRIMARY = {d: ("a6000" if d >= 24 else "p4") for d in DEPTHS}  # the curve the optimum panel uses when both exist
 
 
 def device(cls: str) -> str:

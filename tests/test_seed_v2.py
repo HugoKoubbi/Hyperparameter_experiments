@@ -190,8 +190,8 @@ def test_hp_transfer_design():
     import hp_transfer as hx
 
     runs = hx.design()
-    # P4: 2 shared, 4, 8 (array 62272); P4 deep: 12, 16, 20; A6000: 24, 20, 8 (bridges at 20 and 8)
-    assert len(runs) == len(hx.MULTS) * ((1 + 2 + 2) + 3 * 2 + 3 * 2)
+    # P4: 2 shared, 4, 8 (array 62272); P4 deep: 12, 16, 20; A6000: 24, 8, 32, 48, 64, 20 (bridges at 8 and 20)
+    assert len(runs) == len(hx.MULTS) * ((1 + 2 + 2) + 3 * 2 + 6 * 2)
     for r in runs:
         cfg = from_dict(copy.deepcopy(r["raw"]))
         validate(cfg)
@@ -209,7 +209,8 @@ def test_hp_transfer_design():
     assert all(sum(1 for r in runs if (r["gpu"], r["depth"], tuple(r["alphas"])) == c) == len(hx.MULTS)
                for c in curves)  # every curve has every LR on one GPU type
     assert {r["depth"] for r in runs if r["gpu"] == "p4"} == {2, 4, 8, 12, 16, 20}
-    assert {r["depth"] for r in runs if r["gpu"] == "a6000"} == {24, 20, 8}
+    assert {r["depth"] for r in runs if r["gpu"] == "a6000"} == {24, 8, 32, 48, 64, 20}
+    assert {r["raw"]["data"]["microbatch_sequences"] for r in runs if r["gpu"] == "a6000" and r["depth"] == 64} == {8}
     a6000 = [r for r in runs if r["array"] == "a6000"]
     assert [r["depth"] for r in a6000[:16]] == [24] * 16 and math.isclose(a6000[0]["lr_mult"], 1.0)  # L24 first
     deep = [r for r in runs if r["array"] == "p4_deep"]
