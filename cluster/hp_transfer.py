@@ -18,10 +18,10 @@ Recipe: CompleteP's parametrization with Complete^(d)P's corrections, Kosson-sty
 Execution: each depth runs all its LRs on one GPU type, so a curve has one arithmetic (replicates differ by 0.014 across
 GPU models, results/seed_transfer/report_2026-11-20_weight_decay_and_v2). One Slurm array per GPU class:
   - p4 (array 62272): depths 2, 4, 8 in fp32, LRs from the centre outwards.
-  - p4_deep (added 21 Nov., the A6000 being held until 23 Nov.): depths 12, 16, 20 in fp32, one depth after the other
-    (L12 first), microbatch fixed by measurement (L8 at microbatch 8 uses 6.7 GiB of the P4's 7.5).
-  - a6000: bf16 + torch.compile, about 20 times a P4; depth 24, 8 (bridge: does the GPU / precision change move the
-    curve?), 32, 48, 64, then 20 (on both GPU types: a deep bridge, or the curve if the P4s are late).
+  - p4_deep (array 62549): depth 12 in fp32, microbatch fixed by measurement (L8 at microbatch 8 uses 6.7 GiB of the
+    P4's 7.5). Depths 16 and 20 were planned here too, until the A6000 freed up early (21 Nov.).
+  - a6000 (array 62573, then 62599 for the last 16 lines): bf16 + torch.compile, 47 TFLOP/s measured at L24 (23 min a
+    run, about 25 times a P4); depth 24, 8 (bridge: does the GPU / precision change move the curve?), 16, 20, 32, 48, 64.
 
   .venv/bin/python cluster/hp_transfer.py                       # dry run: configs, manifest, cost
   .venv/bin/python cluster/hp_transfer.py --submit [--after JOB] # on the cluster; --after: start when JOB succeeded
@@ -63,20 +63,20 @@ MANIFEST = "data/fineweb_2b_gpt2_32k/manifest.json"
 # P4 measured 21 Nov.: 2.05 TFLOP/s at width 512 (depths 2-8, fp32); nvidia-smi 5.3 GiB at L4 and 6.7 GiB at L8 with
 # microbatch 8 (about 0.35 GiB per layer), i.e. twice memory_gb()'s activations; hence 4 at L12/L16 (~5.5/6.2 GiB) and 2 at L20.
 # A6000 (48 GB) with that factor and fp32 activations (an upper bound under bf16 autocast): L24 at 32 ~35 GB; L32 at 16
-# ~24 GB, L48 at 16 ~34 GB, L64 at 8 ~24 GB.
+# ~24 GB, L48 at 16 ~34 GB, L64 at 8 ~24 GB. Measured 21 Nov.: L8 at 64 uses 20.5 GiB of 48 under bf16 + compile.
 GPU_CLASSES = {
     "a6000": {"precision": "bf16_autocast", "compile": True, "memory_gb": 32.0, "select": ["--nodelist=clust12"],
-              "depths": (24, 8, 32, 48, 64, 20), "depth_major": True, "microbatch": {32: 16, 48: 16, 64: 8},
-              "time": "0-06:00:00", "tflops": 35.0, "parallel": 1},
+              "depths": (24, 8, 16, 20, 32, 48, 64), "depth_major": True, "microbatch": {32: 16, 48: 16, 64: 8},
+              "time": "0-06:00:00", "tflops": 47.0, "parallel": 1},
     "p4": {"precision": "fp32", "compile": False, "memory_gb": 5.0,
            "select": ["--exclude=clust1,clust2,clust11,clust12"], "depths": (2, 4, 8), "time": "0-12:00:00",
            "tflops": 2.05, "parallel": 6},
-    "p4_deep": {"device": "p4", "precision": "fp32", "compile": False, "microbatch": {12: 4, 16: 4, 20: 2},
-                "select": ["--exclude=clust1,clust2,clust11,clust12"], "depths": (12, 16, 20), "depth_major": True,
+    "p4_deep": {"device": "p4", "precision": "fp32", "compile": False, "microbatch": {12: 4},
+                "select": ["--exclude=clust1,clust2,clust11,clust12"], "depths": (12,), "depth_major": True,
                 "time": "0-16:00:00", "tflops": 1.8, "parallel": 6},
 }
 DEVICES = ("p4", "a6000")
-PRIMARY = {d: ("a6000" if d >= 24 else "p4") for d in DEPTHS}  # the curve the optimum panel uses when both exist
+PRIMARY = {d: ("a6000" if d >= 16 else "p4") for d in DEPTHS}  # the curve the optimum panel uses when both exist
 
 
 def device(cls: str) -> str:

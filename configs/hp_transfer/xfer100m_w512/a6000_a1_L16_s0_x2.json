@@ -19,7 +19,7 @@
   },
   "optim": {
     "name": "adamw",
-    "lr": 0.028284271247461905,
+    "lr": 0.02,
     "beta1": 0.9,
     "beta2": 0.95,
     "eps": 1e-08,
@@ -33,8 +33,8 @@
   },
   "data": {
     "manifest": "data/fineweb_2b_gpt2_32k/manifest.json",
-    "microbatch_sequences": 4,
-    "accumulation_steps": 16,
+    "microbatch_sequences": 64,
+    "accumulation_steps": 1,
     "data_seed": 0,
     "val_sequences": 256,
     "probe_sequences": 16,
@@ -48,15 +48,15 @@
     "checkpoint_interval_steps": 500,
     "keep_full_checkpoints": 1,
     "device": "cuda",
-    "precision": "fp32",
-    "compile": false,
+    "precision": "bf16_autocast",
+    "compile": true,
     "final_optimizer_state": false
   },
   "logging": {
     "wandb": true,
     "project": "depthlab-hp-transfer",
     "entity": null,
-    "name": "xfer100m_w512-p4_a1_L16_s0_x2.83",
+    "name": "xfer100m_w512-a6000_a1_L16_s0_x2",
     "mode": "online",
     "save_checkpoints": false
   }
