@@ -189,7 +189,7 @@ def test_relative_depth_decay_follows_the_hidden_lr(alpha):
 def test_hp_transfer_design():
     import hp_transfer as hx
 
-    runs = hx.design()
+    runs = [r for r in hx.design() if r["array"] != "p4_ext"]
     # P4: 2 shared, 4, 8 (array 62272); P4 deep: 12; A6000: 24, 8 (bridge), 16, 20, 32, 48, 64
     assert len(runs) == len(hx.MULTS) * ((1 + 2 + 2) + 1 * 2 + 7 * 2)
     for r in runs:
@@ -218,3 +218,30 @@ def test_hp_transfer_design():
     assert len(deep) == 16 and {r["raw"]["data"]["microbatch_sequences"] for r in deep} == {4}
     first = [r for r in runs if r["array"] == "p4"][:5]
     assert all(math.isclose(r["lr_mult"], 1.0) for r in first)  # centre LR first
+
+
+def test_hp_transfer_extensions():
+    import hp_transfer as hx
+
+    runs = hx.design()
+    ext = [r for r in runs if r["array"] == "p4_ext"]
+    assert len(ext) == 50 + 16 + 16  # E1 seeds, E2 independent decay, E3 no decay
+    assert len({r["name"] for r in runs}) == len(runs)
+    base = {(r["depth"], tuple(r["alphas"]), round(r["lr_mult"], 6)): r for r in runs
+            if r["variant"] == "base" and r["seed"] == 0 and r["gpu"] == "p4"}
+    for r in ext:
+        cfg = from_dict(copy.deepcopy(r["raw"]))
+        validate(cfg)
+        ref = from_dict(copy.deepcopy(base.get((r["depth"], tuple(r["alphas"]), round(r["lr_mult"], 6)), {}).get("raw")
+                                      or hx.make_config("ref", "p4_deep", r["alphas"][0], r["depth"], r["lr"])))
+        validate(ref)
+        # same arithmetic as the seed-0 curve it is compared with
+        assert (cfg.train.precision, cfg.data.microbatch_sequences) == (ref.train.precision, ref.data.microbatch_sequences)
+        assert cfg.data.data_seed == 0
+        if r["variant"] == "wd0":
+            assert cfg.optim.weight_decay == cfg.optim.embedding_weight_decay == cfg.optim.readout_weight_decay == 0.0
+        elif r["variant"] == "wdind":
+            assert cfg.param.depth_weight_decay == "independent" and r["alphas"] == [0.5]
+        else:
+            assert r["seed"] in (1, 2) and 0.49 < r["lr_mult"] < 2.01
+    assert math.isclose(ext[0]["lr_mult"], 1.0)

@@ -33,7 +33,7 @@ BOOT = 4000
 def curves(rows: list[dict]) -> dict:
     out = {}
     for r in rows:
-        if r["final_val_loss"] is None:
+        if r["final_val_loss"] is None or r["variant"] != "base" or r["seed"] != 0:
             continue
         for a in r["alphas"]:
             out.setdefault((a, r["depth"], r["gpu"]), []).append((r["lr"], r["final_val_loss"]))

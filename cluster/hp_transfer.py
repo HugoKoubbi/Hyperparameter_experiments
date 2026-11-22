@@ -20,8 +20,14 @@ GPU models, results/seed_transfer/report_2026-11-20_weight_decay_and_v2). One Sl
   - p4 (array 62272): depths 2, 4, 8 in fp32, LRs from the centre outwards.
   - p4_deep (array 62549): depth 12 in fp32, microbatch fixed by measurement (L8 at microbatch 8 uses 6.7 GiB of the
     P4's 7.5). Depths 16 and 20 were planned here too, until the A6000 freed up early (21 Nov.).
-  - a6000 (array 62573, then 62599 for the last 16 lines): bf16 + torch.compile, 47 TFLOP/s measured at L24 (23 min a
+  - a6000 (array 62573, then 62619 for the last 16 lines): bf16 + torch.compile, 47 TFLOP/s measured at L24 (23 min a
     run, about 25 times a P4); depth 24, 8 (bridge: does the GPU / precision change move the curve?), 16, 20, 32, 48, 64.
+
+Extensions on the P4s (p4_ext, 22 Nov.; EXTENSIONS), same arithmetic as the seed-0 curve they are compared with:
+  E1 seeds 1 and 2 (init seed; data order of seed 0) at depths 2, 4, 8, both alphas, the 5 central LRs: seed noise.
+  E2 alpha 1/2 with depth_weight_decay = independent (Kosson's rule transposed, lambda x m_L^(1/2), eta * lambda
+     depth-free) at depths 8 and 12: does the decay rule cause the hint of an upward drift of the optimum at alpha 1/2?
+  E3 no weight decay anywhere (embedding, blocks, readout), alpha 1, depths 4 and 8: does the decay matter at 100M tokens?
 
   .venv/bin/python cluster/hp_transfer.py                       # dry run: configs, manifest, cost
   .venv/bin/python cluster/hp_transfer.py --submit [--after JOB] # on the cluster; --after: start when JOB succeeded
@@ -74,7 +80,19 @@ GPU_CLASSES = {
     "p4_deep": {"device": "p4", "precision": "fp32", "compile": False, "microbatch": {12: 4},
                 "select": ["--exclude=clust1,clust2,clust11,clust12"], "depths": (12,), "depth_major": True,
                 "time": "0-16:00:00", "tflops": 1.8, "parallel": 6},
+    "p4_ext": {"device": "p4", "precision": "fp32", "compile": False, "memory_gb": 5.0, "microbatch": {12: 4},
+               "select": ["--exclude=clust1,clust2,clust11,clust12"], "depths": (), "time": "0-12:00:00",
+               "tflops": 2.05, "parallel": 6},
 }
+# Extensions (array p4_ext): variant name, depths, alphas, init seeds, LR multipliers, config overrides.
+EXTENSIONS = (
+    {"variant": "base", "tag": "E1", "depths": (2, 4, 8), "alphas": ALPHAS, "seeds": (1, 2),
+     "mults": tuple(m for m in MULTS if 0.49 < m < 2.01), "overrides": {}},
+    {"variant": "wdind", "tag": "E2", "depths": (8, 12), "alphas": (0.5,), "seeds": (0,), "mults": MULTS,
+     "overrides": {"param.depth_weight_decay": "independent"}},
+    {"variant": "wd0", "tag": "E3", "depths": (4, 8), "alphas": (1.0,), "seeds": (0,), "mults": MULTS,
+     "overrides": {"optim.weight_decay": 0.0, "optim.embedding_weight_decay": 0.0, "optim.readout_weight_decay": 0.0}},
+)
 DEVICES = ("p4", "a6000")
 PRIMARY = {d: ("a6000" if d >= 16 else "p4") for d in DEPTHS}  # the curve the optimum panel uses when both exist
 
@@ -127,9 +145,13 @@ def microbatch_for(depth: int, gpu: str) -> int:
     raise SystemExit(f"depth {depth} does not fit {c['memory_gb']} GB on {gpu}")
 
 
-def make_config(name: str, gpu: str, alpha: float, depth: int, lr: float, seed: int = 0) -> dict:
+def make_config(name: str, gpu: str, alpha: float, depth: int, lr: float, seed: int = 0,
+                overrides: dict | None = None) -> dict:
     c = GPU_CLASSES[gpu]
     raw = copy.deepcopy(BASE)
+    for key, value in (overrides or {}).items():
+        section, field = key.split(".")
+        raw[section][field] = value
     mb = microbatch_for(depth, gpu)
     raw["model"]["depth"] = depth
     raw["param"]["alpha"] = alpha
@@ -158,10 +180,31 @@ def design(seed: int = 0) -> list[dict]:
             for g in groups:
                 tag = f"L{depth}" if depth == BASE_DEPTH else f"a{g[0]:g}_L{depth}"
                 name = f"{device(cls)}_{tag}_s{seed}_x{mult:.3g}"
-                runs.append({"name": name, "gpu": device(cls), "array": cls, "alphas": list(g), "depth": depth,
-                             "seed": seed, "lr": CENTER_LR * mult, "lr_mult": mult,
+                runs.append({"name": name, "gpu": device(cls), "array": cls, "variant": "base", "alphas": list(g),
+                             "depth": depth, "seed": seed, "lr": CENTER_LR * mult, "lr_mult": mult,
                              "raw": make_config(name, cls, g[0], depth, CENTER_LR * mult, seed)})
-    return runs
+    return runs + extensions()
+
+
+def extensions(cls: str = "p4_ext") -> list[dict]:
+    """EXTENSIONS, LRs from the centre outwards across all of them (every extension fills early), longest runs first
+    within an LR."""
+    ext = []
+    for e in EXTENSIONS:
+        for depth in e["depths"]:
+            groups = [ALPHAS] if depth == BASE_DEPTH else [(a,) for a in e["alphas"]]
+            for g in groups:
+                for seed in e["seeds"]:
+                    for mult in e["mults"]:
+                        tag = f"L{depth}" if depth == BASE_DEPTH else f"a{g[0]:g}_L{depth}"
+                        suffix = "" if e["variant"] == "base" else f"_{e['variant']}"
+                        name = f"{device(cls)}_{tag}_s{seed}_x{mult:.3g}{suffix}"
+                        ext.append({"name": name, "gpu": device(cls), "array": cls, "variant": e["variant"],
+                                    "extension": e["tag"], "alphas": list(g), "depth": depth, "seed": seed,
+                                    "lr": CENTER_LR * mult, "lr_mult": mult,
+                                    "raw": make_config(name, cls, g[0], depth, CENTER_LR * mult, seed, e["overrides"])})
+    rank = {m: i for i, m in enumerate(lr_order())}
+    return sorted(ext, key=lambda r: (rank[r["lr_mult"]], -r["depth"], r["name"]))
 
 
 def paths(stage: str = STAGE) -> tuple[Path, Path, Path]:
@@ -182,7 +225,8 @@ def write(runs: list[dict], stage: str = STAGE) -> dict:
         path = config_dir / f"{r['name']}.json"
         files[path] = json.dumps(r["raw"], indent=2) + "\n"
         counts = parameter_counts(cfg)
-        entries.append({"name": r["name"], "gpu": r["gpu"], "array": r["array"], "config": str(path.relative_to(ROOT)),
+        entries.append({"name": r["name"], "gpu": r["gpu"], "array": r["array"], "variant": r["variant"],
+                        "extension": r.get("extension"), "config": str(path.relative_to(ROOT)),
                         "run_dir": str(run_root / r["name"]), "config_hash": h, "alphas": r["alphas"],
                         "depth": r["depth"], "seed": r["seed"], "lr": r["lr"], "lr_mult": r["lr_mult"],
                         "microbatch": cfg.data.microbatch_sequences, "precision": cfg.train.precision,
@@ -277,7 +321,8 @@ def final_losses(manifest: dict) -> list[dict]:
                 tflops = e["train_flops"] * trains[-1]["step"] / e["steps"] / trains[-1]["elapsed_s"] / 1e12
         if status == "diverged":
             loss = math.inf
-        rows.append({**{k: e[k] for k in ("name", "gpu", "alphas", "depth", "lr", "lr_mult", "precision")},
+        rows.append({**{k: e[k] for k in ("name", "gpu", "variant", "seed", "alphas", "depth", "lr", "lr_mult",
+                                          "precision")},
                      "status": status, "final_val_loss": loss, "device": gpu, "tflops": tflops})
     return rows
 
@@ -296,7 +341,7 @@ def figure(stage: str = STAGE) -> None:
     manifest = json.loads((config_dir / "manifest.json").read_text())
     rows = final_losses(manifest)
     out.mkdir(parents=True, exist_ok=True)
-    done = [r for r in rows if r["final_val_loss"] is not None]
+    done = [r for r in rows if r["final_val_loss"] is not None and r["variant"] == "base" and r["seed"] == 0]
     print(f"{len(done)} of {len(rows)} runs finished; " + ", ".join(
         f"{g}: median {np.median([r['tflops'] for r in rows if r['gpu'] == g and r['tflops']]):.1f} TFLOP/s"
         for g in DEVICES if any(r["gpu"] == g and r["tflops"] for r in rows)))
