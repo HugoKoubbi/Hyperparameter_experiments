@@ -189,7 +189,7 @@ def test_relative_depth_decay_follows_the_hidden_lr(alpha):
 def test_hp_transfer_design():
     import hp_transfer as hx
 
-    runs = [r for r in hx.design() if r["array"] != "p4_ext"]
+    runs = [r for r in hx.design() if r["array"] in ("p4", "p4_deep", "a6000")]
     # P4: 2 shared, 4, 8 (array 62272); P4 deep: 12; A6000: 24, 8 (bridge), 16, 20, 32, 48, 64
     assert len(runs) == len(hx.MULTS) * ((1 + 2 + 2) + 1 * 2 + 7 * 2)
     for r in runs:
@@ -218,6 +218,51 @@ def test_hp_transfer_design():
     assert len(deep) == 16 and {r["raw"]["data"]["microbatch_sequences"] for r in deep} == {4}
     first = [r for r in runs if r["array"] == "p4"][:5]
     assert all(math.isclose(r["lr_mult"], 1.0) for r in first)  # centre LR first
+
+
+def test_hp_transfer_high_lr():
+    import hp_transfer as hx
+
+    runs = hx.design()
+    hi = [r for r in runs if r.get("extension") == "hiLR"]
+    assert len(hi) == len(hx.HIGH_MULTS) * 10 and {r["array"] for r in hi} == {"p4_hi", "a6000_hi"}
+    assert len({r["name"] for r in runs}) == len(runs)
+    assert all(r["alphas"] in ([0.5], [0.5, 1.0]) and r["lr_mult"] > max(hx.MULTS) * 1.01 for r in hi)
+    ref = {(r["gpu"], r["depth"], tuple(r["alphas"])): r for r in runs
+           if r["variant"] == "base" and r["seed"] == 0 and r.get("extension") is None and r["array"] != "a6000"
+           or (r["array"] == "a6000" and r["depth"] >= 16)}
+    for r in hi:  # identical to the seed-0 curve it extends (GPU type, precision, microbatch), except the LR
+        a, b = copy.deepcopy(r["raw"]), copy.deepcopy(ref[(r["gpu"], r["depth"], tuple(r["alphas"]))]["raw"])
+        for raw in (a, b):
+            raw["optim"]["lr"] = raw["logging"]["name"] = None
+        assert a == b
+    assert [r["lr_mult"] for r in hi if r["array"] == "a6000_hi"][:6] == [hx.HIGH_MULTS[0]] * 6  # lowest LR first
+
+
+def test_hp_transfer_jeanzay_design():
+    import hp_transfer as hx
+
+    runs = hx.design(cluster="jeanzay")
+    # one GPU type, every depth, both alphas (depth 2 shared), every LR; no bridge, no extensions
+    assert len(runs) == len(hx.MULTS) * (1 + 2 * (len(hx.DEPTHS) - 1))
+    assert {r["array"] for r in runs} == {"jz"} and {r["gpu"] for r in runs} == {hx.JZ_GPU}
+    assert {r["depth"] for r in runs} == set(hx.DEPTHS) and {r["variant"] for r in runs} == {"base"}
+    assert len({r["name"] for r in runs}) == len(runs)
+    a6000 = {(r["depth"], tuple(r["alphas"]), round(r["lr_mult"], 6)): r for r in hx.design() if r["gpu"] == "a6000"}
+    for r in runs:
+        cfg = from_dict(copy.deepcopy(r["raw"]))
+        validate(cfg)
+        assert (cfg.train.precision, cfg.train.compile, cfg.logging.mode) == ("bf16_autocast", True, "offline")
+        ref = a6000.get((r["depth"], tuple(r["alphas"]), round(r["lr_mult"], 6)))
+        if ref:  # same recipe and summation order as the A6000 curve, only the GPU differs
+            a, b = copy.deepcopy(r["raw"]), copy.deepcopy(ref["raw"])
+            for raw in (a, b):
+                raw["logging"].update(name=None, mode=None)
+            assert a == b
+    assert math.isclose(runs[0]["lr_mult"], 1.0) and runs[0]["depth"] == max(hx.DEPTHS)  # centre LR, deepest first
+    assert hx.primary("jeanzay") == {d: hx.JZ_GPU for d in hx.DEPTHS}
+    # the Ceremade design is unaffected by the Jean-Zay table
+    assert {r["array"] for r in hx.design()} == set(hx.GPU_CLASSES)
 
 
 def test_hp_transfer_extensions():

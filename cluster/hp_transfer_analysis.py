@@ -8,10 +8,12 @@ gamma in eta* ~ L^gamma (0 = perfect transfer). Also: the P4 fp32 / A6000 bf16 o
 the optimum against depth, and the stable LR range (loss within 0.05 of the curve's best).
 
   .venv/bin/python cluster/hp_transfer_analysis.py   # writes results/hp_transfer/<stage>/analysis.{json,png,pdf}
+  .venv/bin/python cluster/hp_transfer_analysis.py --cluster jeanzay   # stage xfer100m_w512_jz
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import math
 import sys
@@ -37,7 +39,10 @@ def curves(rows: list[dict]) -> dict:
             continue
         for a in r["alphas"]:
             out.setdefault((a, r["depth"], r["gpu"]), []).append((r["lr"], r["final_val_loss"]))
-    return {k: sorted(v) for k, v in out.items() if len(v) == len(hx.MULTS)}
+    # complete = every central LR finished; the alpha-1/2 high LRs (hx.HIGH_MULTS), when there, extend the curve.
+    # Diverged runs (inf) never enter a fit: the window keeps points within UNSTABLE of the best.
+    central = {round(m, 6) for m in hx.MULTS}
+    return {k: sorted(v) for k, v in out.items() if central <= {round(lr / hx.CENTER_LR, 6) for lr, _ in v}}
 
 
 def window_fit(lrs: np.ndarray, y: np.ndarray):
@@ -49,12 +54,16 @@ def window_fit(lrs: np.ndarray, y: np.ndarray):
 
 
 def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--cluster", choices=list(hx.CLUSTERS), default="ceremade")
+    cluster = ap.parse_args().cluster
+    stage, PRIMARY = hx.CLUSTERS[cluster]["stage"], hx.primary(cluster)
     import matplotlib
 
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    config_dir, _, out = hx.paths()
+    config_dir, _, out = hx.paths(stage)
     manifest = json.loads((config_dir / "manifest.json").read_text())
     cs = curves(hx.final_losses(manifest))
     rng = np.random.default_rng(0)
@@ -71,7 +80,7 @@ def main() -> None:
     sigma = math.sqrt(sum(r * r for r in resid) / dof)
 
     # bootstrap of the optima
-    res = {"stage": hx.STAGE, "noise_sd": sigma, "noise_dof": dof, "curves": [], "gamma": {}, "bridge": {}}
+    res = {"stage": stage, "noise_sd": sigma, "noise_dof": dof, "curves": [], "gamma": {}, "bridge": {}}
     boot = {}
     for key, (lrs, y, w, C) in fits.items():
         base = vertex(lrs, y)
@@ -89,13 +98,16 @@ def main() -> None:
             "boot_success": len(ok) / BOOT, "best_lr": float(lrs[k]), "best_loss": float(y[k]),
             "parabola_min_loss": float(np.polyval(C, -C[1] / (2 * C[0]))) if C[0] > 0 else None,
             "curvature_per_octave2": float(C[0]), "stable_lr_range": [float(stable.min()), float(stable.max())],
-            "loss_at_max_lr": float(y[-1]),
+            "loss_at_4e-2": float(y[np.argmin(np.abs(np.log2(lrs / (4 * hx.CENTER_LR))))]),
+            # stability edge: first LR above the best whose loss is UNSTABLE above it or non-finite (None: not reached)
+            "edge_lr": next((float(lr) for lr, v in zip(lrs[k:], y[k:]) if not v <= y[k] + UNSTABLE), None),
+            "max_lr": float(lrs[-1]),
         })
 
     # drift exponent: primary curve per depth, joint bootstrap (central value: bootstrap median; the raw vertices, where
     # a curve's argmin sits on a single low point, can lie at the edge of the bootstrap distribution)
     for alpha in hx.ALPHAS:
-        keys = sorted((k for k in boot if k[0] == alpha and k[2] == hx.PRIMARY[k[1]] and boot[k] is not None),
+        keys = sorted((k for k in boot if k[0] == alpha and k[2] == PRIMARY[k[1]] and boot[k] is not None),
                       key=lambda k: k[1])
         if len(keys) < 3:
             continue
@@ -113,7 +125,8 @@ def main() -> None:
     for alpha in hx.ALPHAS:
         a, b = cs.get((alpha, 8, "p4")), cs.get((alpha, 8, "a6000"))
         if a and b:
-            d = np.array([lb - la for (_, la), (_, lb) in zip(a, b)])
+            a = [p for p in a if p[0] in dict(b)]  # the bridge has the central LRs only
+            d = np.array([dict(b)[lr] - la for lr, la in a])
             res["bridge"][f"{alpha:g}"] = {"a6000_minus_p4": d.tolist(), "mean": float(d.mean()), "sd": float(d.std(ddof=1))}
 
     out.mkdir(parents=True, exist_ok=True)
@@ -122,7 +135,7 @@ def main() -> None:
     # figure: optimum with intervals, best loss against depth, bridge
     fig, axes = plt.subplots(1, 3, figsize=(15, 4.4))
     for alpha, m, off in zip(hx.ALPHAS, ("o", "s"), (-0.04, 0.04)):
-        cc = sorted((c for c in res["curves"] if c["alpha"] == alpha and c["gpu"] == hx.PRIMARY[c["depth"]]),
+        cc = sorted((c for c in res["curves"] if c["alpha"] == alpha and c["gpu"] == PRIMARY[c["depth"]]),
                     key=lambda c: c["depth"])
         with_ci = [c for c in cc if c["vertex_lr_16_84"]]
         x = np.array([c["depth"] for c in with_ci]) * 2 ** off
@@ -134,10 +147,10 @@ def main() -> None:
         axes[0].errorbar(x, med, yerr=[lo, hi], marker=m, capsize=3, label=lab)
         axes[1].plot([c["depth"] for c in cc], [c["best_loss"] for c in cc], marker=m, label=f"$\\alpha$ = {alpha:g}")
         if f"{alpha:g}" in res["bridge"]:
-            axes[2].plot([lr for lr, _ in cs[(alpha, 8, "p4")]], res["bridge"][f"{alpha:g}"]["a6000_minus_p4"], marker=m,
+            axes[2].plot(sorted(dict(cs[(alpha, 8, "a6000")])), res["bridge"][f"{alpha:g}"]["a6000_minus_p4"], marker=m,
                          label=f"$\\alpha$ = {alpha:g}: mean {res['bridge'][f'{alpha:g}']['mean']:+.4f}")
     axes[0].axhline(hx.CENTER_LR, color="0.6", lw=0.8)
-    axes[0].set(xscale="log", yscale="log", xlabel="depth L", ylabel="optimal $\\eta$ (vertex, bootstrap 16-84%)",
+    axes[0].set(xscale="log", yscale="log", xlabel="depth L", ylabel="optimal $\\eta_{base}$ (vertex, 16-84%)",
                 title=f"optimum against depth (noise sd {sigma:.3f})")
     axes[0].set_xscale("log", base=2)
     axes[0].set_yscale("log", base=2)
@@ -146,10 +159,10 @@ def main() -> None:
     axes[2].axhspan(-sigma, sigma, color="0.9")
     axes[2].axhline(0, color="0.5", lw=0.8)
     axes[2].set_xscale("log", base=2)
-    axes[2].set(xlabel="base learning rate $\\eta$", ylabel="A6000 bf16 $-$ P4 fp32", title="depth-8 bridge (grey: $\\pm$ noise sd)")
+    axes[2].set(xlabel="$\\eta_{base}$", ylabel="A6000 bf16 $-$ P4 fp32", title="depth-8 bridge (grey: $\\pm$ noise sd)")
     for ax in axes:
         ax.legend(fontsize=8, frameon=False)
-    fig.suptitle(f"{hx.STAGE}: LR transfer analysis, seed 0", fontsize=10)
+    fig.suptitle(f"{stage}: LR transfer analysis, seed 0", fontsize=10)
     fig.tight_layout()
     for ext in ("png", "pdf"):
         fig.savefig(out / f"analysis.{ext}", dpi=160)
@@ -161,7 +174,8 @@ def main() -> None:
               f"{'-' if c['vertex_lr'] is None else format(c['vertex_lr'], '.2e')}  boot "
               f"{'-' if ci is None else f'{c[chr(118)+'ertex_lr_boot_median']:.2e} [{ci[0]:.2e}, {ci[1]:.2e}]'}"
               f"  best {c['best_loss']:.4f}  curv {c['curvature_per_octave2']:.4f}  stable "
-              f"{c['stable_lr_range'][0]:.1e}-{c['stable_lr_range'][1]:.1e}  @4e-2 {c['loss_at_max_lr']:.3f}")
+              f"{c['stable_lr_range'][0]:.1e}-{c['stable_lr_range'][1]:.1e}  @4e-2 {c['loss_at_4e-2']:.3f}"
+              f"  edge {'-' if c['edge_lr'] is None else format(c['edge_lr'], '.2e')} (to {c['max_lr']:.2e})")
     for a, g in res["gamma"].items():
         print(f"gamma alpha {a}: {g['slope']:+.3f}  68% {g['ci68'][0]:+.3f} {g['ci68'][1]:+.3f}  95% {g['ci95'][0]:+.3f} "
               f"{g['ci95'][1]:+.3f}  depths {g['depths']}")
