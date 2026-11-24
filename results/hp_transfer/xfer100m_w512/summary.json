@@ -50,7 +50,7 @@
    "alpha": 0.5,
    "depth": 16,
    "gpu": "a6000",
-   "points": 8,
+   "points": 13,
    "best_lr": 0.01,
    "best_loss": 4.046416163444519,
    "vertex_lr": 0.010561771698290855
@@ -59,7 +59,7 @@
    "alpha": 0.5,
    "depth": 20,
    "gpu": "a6000",
-   "points": 8,
+   "points": 13,
    "best_lr": 0.014142135623730952,
    "best_loss": 4.033681511878967,
    "vertex_lr": 0.013001178299770065
@@ -68,7 +68,7 @@
    "alpha": 0.5,
    "depth": 24,
    "gpu": "a6000",
-   "points": 8,
+   "points": 13,
    "best_lr": 0.014142135623730952,
    "best_loss": 4.0220372676849365,
    "vertex_lr": null
@@ -77,7 +77,7 @@
    "alpha": 0.5,
    "depth": 32,
    "gpu": "a6000",
-   "points": 8,
+   "points": 13,
    "best_lr": 0.01,
    "best_loss": 4.004262462258339,
    "vertex_lr": 0.013742857069303413
@@ -86,7 +86,7 @@
    "alpha": 0.5,
    "depth": 48,
    "gpu": "a6000",
-   "points": 8,
+   "points": 14,
    "best_lr": 0.02,
    "best_loss": 3.9869503378868103,
    "vertex_lr": 0.014517172117922913
@@ -95,10 +95,10 @@
    "alpha": 0.5,
    "depth": 64,
    "gpu": "a6000",
-   "points": 4,
+   "points": 14,
    "best_lr": 0.014142135623730952,
    "best_loss": 3.981733590364456,
-   "vertex_lr": null
+   "vertex_lr": 0.01753665917965674
   },
   {
    "alpha": 1.0,
@@ -194,10 +194,10 @@
    "alpha": 1.0,
    "depth": 64,
    "gpu": "a6000",
-   "points": 4,
+   "points": 8,
    "best_lr": 0.01,
    "best_loss": 3.947729282081127,
-   "vertex_lr": null
+   "vertex_lr": 0.009216673281544139
   }
  ],
  "runs": [
@@ -1981,10 +1981,10 @@
    "lr": 0.02,
    "lr_mult": 2.0,
    "precision": "bf16_autocast",
-   "status": "running",
-   "final_val_loss": null,
+   "status": "completed",
+   "final_val_loss": 3.9832738637924194,
    "device": "NVIDIA RTX A6000",
-   "tflops": 43.521186870526776
+   "tflops": 44.570798814176236
   },
   {
    "name": "a6000_a1_L64_s0_x2",
@@ -1998,10 +1998,10 @@
    "lr": 0.02,
    "lr_mult": 2.0,
    "precision": "bf16_autocast",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 4.0213587284088135,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 44.642994503160175
   },
   {
    "name": "a6000_a0.5_L64_s0_x0.354",
@@ -2015,10 +2015,10 @@
    "lr": 0.003535533905932738,
    "lr_mult": 0.3535533905932738,
    "precision": "bf16_autocast",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 4.163781970739365,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 44.68337220862251
   },
   {
    "name": "a6000_a1_L64_s0_x0.354",
@@ -2032,10 +2032,10 @@
    "lr": 0.003535533905932738,
    "lr_mult": 0.3535533905932738,
    "precision": "bf16_autocast",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 4.014907896518707,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 44.64645998003964
   },
   {
    "name": "a6000_a0.5_L64_s0_x2.83",
@@ -2049,10 +2049,10 @@
    "lr": 0.028284271247461905,
    "lr_mult": 2.8284271247461903,
    "precision": "bf16_autocast",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 3.9869397953152657,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 44.7141272182422
   },
   {
    "name": "a6000_a1_L64_s0_x2.83",
@@ -2066,10 +2066,10 @@
    "lr": 0.028284271247461905,
    "lr_mult": 2.8284271247461903,
    "precision": "bf16_autocast",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 4.06836524605751,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 44.657065106961596
   },
   {
    "name": "a6000_a0.5_L64_s0_x4",
@@ -2083,10 +2083,10 @@
    "lr": 0.04,
    "lr_mult": 4.0,
    "precision": "bf16_autocast",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 3.9920261055231094,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 44.51486628814329
   },
   {
    "name": "a6000_a1_L64_s0_x4",
@@ -2100,10 +2100,10 @@
    "lr": 0.04,
    "lr_mult": 4.0,
    "precision": "bf16_autocast",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 4.841509371995926,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 44.76082179122211
   },
   {
    "name": "p4_a0.5_L8_s0_x1",
@@ -3659,10 +3659,10 @@
    "lr": 0.014142135623730952,
    "lr_mult": 1.4142135623730951,
    "precision": "fp32",
-   "status": "running",
-   "final_val_loss": null,
+   "status": "completed",
+   "final_val_loss": 4.0910546481609344,
    "device": "Tesla P4",
-   "tflops": 2.07286440704268
+   "tflops": 2.0719712861970474
   },
   {
    "name": "p4_a0.5_L4_s1_x1.41",
@@ -3727,10 +3727,10 @@
    "lr": 0.014142135623730952,
    "lr_mult": 1.4142135623730951,
    "precision": "fp32",
-   "status": "running",
-   "final_val_loss": null,
+   "status": "completed",
+   "final_val_loss": 4.178369872272015,
    "device": "Tesla P4",
-   "tflops": 2.101144366407578
+   "tflops": 2.0997722681704056
   },
   {
    "name": "p4_a1_L4_s2_x1.41",
@@ -3744,10 +3744,10 @@
    "lr": 0.014142135623730952,
    "lr_mult": 1.4142135623730951,
    "precision": "fp32",
-   "status": "running",
-   "final_val_loss": null,
+   "status": "completed",
+   "final_val_loss": 4.194712348282337,
    "device": "Tesla P4",
-   "tflops": 2.030072844383479
+   "tflops": 2.027654602463561
   },
   {
    "name": "p4_L2_s1_x1.41",
@@ -3762,10 +3762,10 @@
    "lr": 0.014142135623730952,
    "lr_mult": 1.4142135623730951,
    "precision": "fp32",
-   "status": "running",
-   "final_val_loss": null,
+   "status": "completed",
+   "final_val_loss": 4.409395515918732,
    "device": "Tesla P4",
-   "tflops": 1.8167293712948482
+   "tflops": 1.7855520243891179
   },
   {
    "name": "p4_L2_s2_x1.41",
@@ -3780,10 +3780,10 @@
    "lr": 0.014142135623730952,
    "lr_mult": 1.4142135623730951,
    "precision": "fp32",
-   "status": "running",
-   "final_val_loss": null,
+   "status": "completed",
+   "final_val_loss": 4.40264305472374,
    "device": "Tesla P4",
-   "tflops": 1.9112150539377506
+   "tflops": 1.8770420469662459
   },
   {
    "name": "p4_a0.5_L12_s0_x0.5_wdind",
@@ -3797,10 +3797,10 @@
    "lr": 0.005,
    "lr_mult": 0.5,
    "precision": "fp32",
-   "status": "running",
-   "final_val_loss": null,
+   "status": "completed",
+   "final_val_loss": 4.096449747681618,
    "device": "Tesla P4",
-   "tflops": 2.0502717821253325
+   "tflops": 2.016874889115108
   },
   {
    "name": "p4_a0.5_L8_s0_x0.5_wdind",
@@ -3814,10 +3814,10 @@
    "lr": 0.005,
    "lr_mult": 0.5,
    "precision": "fp32",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 4.1282483115792274,
+   "device": "Tesla P4",
+   "tflops": 2.076925433057872
   },
   {
    "name": "p4_a0.5_L8_s1_x0.5",
@@ -3831,10 +3831,10 @@
    "lr": 0.005,
    "lr_mult": 0.5,
    "precision": "fp32",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 4.123258262872696,
+   "device": "Tesla P4",
+   "tflops": 2.0705024460639745
   },
   {
    "name": "p4_a0.5_L8_s2_x0.5",
@@ -3848,10 +3848,10 @@
    "lr": 0.005,
    "lr_mult": 0.5,
    "precision": "fp32",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 4.145294114947319,
+   "device": "Tesla P4",
+   "tflops": 2.005263747746331
   },
   {
    "name": "p4_a1_L8_s0_x0.5_wd0",
@@ -3865,10 +3865,10 @@
    "lr": 0.005,
    "lr_mult": 0.5,
    "precision": "fp32",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 4.13536174595356,
+   "device": "Tesla P4",
+   "tflops": 1.8806244192483768
   },
   {
    "name": "p4_a1_L8_s1_x0.5",
@@ -3882,10 +3882,10 @@
    "lr": 0.005,
    "lr_mult": 0.5,
    "precision": "fp32",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 4.126303784549236,
+   "device": "Tesla P4",
+   "tflops": 1.7867208075831418
   },
   {
    "name": "p4_a1_L8_s2_x0.5",
@@ -3899,10 +3899,10 @@
    "lr": 0.005,
    "lr_mult": 0.5,
    "precision": "fp32",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 4.1293540224432945,
+   "device": "Tesla P4",
+   "tflops": 2.0653893367509712
   },
   {
    "name": "p4_a0.5_L4_s1_x0.5",
@@ -3916,10 +3916,10 @@
    "lr": 0.005,
    "lr_mult": 0.5,
    "precision": "fp32",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 4.18964035063982,
+   "device": "Tesla P4",
+   "tflops": 2.0946635273289402
   },
   {
    "name": "p4_a0.5_L4_s2_x0.5",
@@ -3933,10 +3933,10 @@
    "lr": 0.005,
    "lr_mult": 0.5,
    "precision": "fp32",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 4.1838199198246,
+   "device": "Tesla P4",
+   "tflops": 2.034762449918462
   },
   {
    "name": "p4_a1_L4_s0_x0.5_wd0",
@@ -3950,10 +3950,10 @@
    "lr": 0.005,
    "lr_mult": 0.5,
    "precision": "fp32",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 4.197921089828014,
+   "device": "Tesla P4",
+   "tflops": 2.0993759074819143
   },
   {
    "name": "p4_a1_L4_s1_x0.5",
@@ -3967,10 +3967,10 @@
    "lr": 0.005,
    "lr_mult": 0.5,
    "precision": "fp32",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 4.195481173694134,
+   "device": "Tesla P4",
+   "tflops": 1.8958850758839911
   },
   {
    "name": "p4_a1_L4_s2_x0.5",
@@ -3984,10 +3984,10 @@
    "lr": 0.005,
    "lr_mult": 0.5,
    "precision": "fp32",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 4.195319049060345,
+   "device": "Tesla P4",
+   "tflops": 1.797535997588424
   },
   {
    "name": "p4_L2_s1_x0.5",
@@ -4002,10 +4002,10 @@
    "lr": 0.005,
    "lr_mult": 0.5,
    "precision": "fp32",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 4.401494890451431,
+   "device": "Tesla P4",
+   "tflops": 2.149506185056804
   },
   {
    "name": "p4_L2_s2_x0.5",
@@ -4020,10 +4020,10 @@
    "lr": 0.005,
    "lr_mult": 0.5,
    "precision": "fp32",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 4.3841880559921265,
+   "device": "Tesla P4",
+   "tflops": 2.0496043685270906
   },
   {
    "name": "p4_a0.5_L12_s0_x2_wdind",
@@ -4037,10 +4037,10 @@
    "lr": 0.02,
    "lr_mult": 2.0,
    "precision": "fp32",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 4.0375308804214,
+   "device": "Tesla P4",
+   "tflops": 2.014297121822203
   },
   {
    "name": "p4_a0.5_L8_s0_x2_wdind",
@@ -4054,10 +4054,10 @@
    "lr": 0.02,
    "lr_mult": 2.0,
    "precision": "fp32",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 4.091755837202072,
+   "device": "Tesla P4",
+   "tflops": 2.0772048515098045
   },
   {
    "name": "p4_a0.5_L8_s1_x2",
@@ -4071,10 +4071,10 @@
    "lr": 0.02,
    "lr_mult": 2.0,
    "precision": "fp32",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 4.102524891495705,
+   "device": "Tesla P4",
+   "tflops": 2.0663780741859594
   },
   {
    "name": "p4_a0.5_L8_s2_x2",
@@ -4088,10 +4088,10 @@
    "lr": 0.02,
    "lr_mult": 2.0,
    "precision": "fp32",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 4.11356133967638,
+   "device": "Tesla P4",
+   "tflops": 1.8861794336127384
   },
   {
    "name": "p4_a1_L8_s0_x2_wd0",
@@ -4105,10 +4105,10 @@
    "lr": 0.02,
    "lr_mult": 2.0,
    "precision": "fp32",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 4.169301234185696,
+   "device": "Tesla P4",
+   "tflops": 2.0049383582800155
   },
   {
    "name": "p4_a1_L8_s1_x2",
@@ -4122,10 +4122,10 @@
    "lr": 0.02,
    "lr_mult": 2.0,
    "precision": "fp32",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 4.135548211634159,
+   "device": "Tesla P4",
+   "tflops": 1.7826036758054529
   },
   {
    "name": "p4_a1_L8_s2_x2",
@@ -4139,10 +4139,10 @@
    "lr": 0.02,
    "lr_mult": 2.0,
    "precision": "fp32",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 4.091586500406265,
+   "device": "Tesla P4",
+   "tflops": 2.070233436103737
   },
   {
    "name": "p4_a0.5_L4_s1_x2",
@@ -4156,10 +4156,10 @@
    "lr": 0.02,
    "lr_mult": 2.0,
    "precision": "fp32",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 4.1840666979551315,
+   "device": "Tesla P4",
+   "tflops": 2.0948462456983954
   },
   {
    "name": "p4_a0.5_L4_s2_x2",
@@ -4173,10 +4173,10 @@
    "lr": 0.02,
    "lr_mult": 2.0,
    "precision": "fp32",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 4.170432150363922,
+   "device": "Tesla P4",
+   "tflops": 2.102020722572944
   },
   {
    "name": "p4_a1_L4_s0_x2_wd0",
@@ -4190,10 +4190,10 @@
    "lr": 0.02,
    "lr_mult": 2.0,
    "precision": "fp32",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 4.248986206948757,
+   "device": "Tesla P4",
+   "tflops": 2.02055758948523
   },
   {
    "name": "p4_a1_L4_s1_x2",
@@ -4207,10 +4207,10 @@
    "lr": 0.02,
    "lr_mult": 2.0,
    "precision": "fp32",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 4.18452562391758,
+   "device": "Tesla P4",
+   "tflops": 1.9031889744927462
   },
   {
    "name": "p4_a1_L4_s2_x2",
@@ -4224,10 +4224,10 @@
    "lr": 0.02,
    "lr_mult": 2.0,
    "precision": "fp32",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 4.198626071214676,
+   "device": "Tesla P4",
+   "tflops": 1.7785623427805637
   },
   {
    "name": "p4_L2_s1_x2",
@@ -4242,10 +4242,10 @@
    "lr": 0.02,
    "lr_mult": 2.0,
    "precision": "fp32",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 4.357957065105438,
+   "device": "Tesla P4",
+   "tflops": 2.14662621340409
   },
   {
    "name": "p4_L2_s2_x2",
@@ -4260,10 +4260,10 @@
    "lr": 0.02,
    "lr_mult": 2.0,
    "precision": "fp32",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 4.357184082269669,
+   "device": "Tesla P4",
+   "tflops": 2.1517256914002743
   },
   {
    "name": "p4_a0.5_L12_s0_x0.354_wdind",
@@ -4277,10 +4277,10 @@
    "lr": 0.003535533905932738,
    "lr_mult": 0.3535533905932738,
    "precision": "fp32",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 4.125909239053726,
+   "device": "Tesla P4",
+   "tflops": 2.029434457512919
   },
   {
    "name": "p4_a0.5_L8_s0_x0.354_wdind",
@@ -4294,10 +4294,10 @@
    "lr": 0.003535533905932738,
    "lr_mult": 0.3535533905932738,
    "precision": "fp32",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 4.176484227180481,
+   "device": "Tesla P4",
+   "tflops": 1.999318274903448
   },
   {
    "name": "p4_a1_L8_s0_x0.354_wd0",
@@ -4311,10 +4311,10 @@
    "lr": 0.003535533905932738,
    "lr_mult": 0.3535533905932738,
    "precision": "fp32",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 4.149093046784401,
+   "device": "Tesla P4",
+   "tflops": 1.8833284990264025
   },
   {
    "name": "p4_a1_L4_s0_x0.354_wd0",
@@ -4328,10 +4328,10 @@
    "lr": 0.003535533905932738,
    "lr_mult": 0.3535533905932738,
    "precision": "fp32",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 4.2139203399419785,
+   "device": "Tesla P4",
+   "tflops": 1.7876251215373835
   },
   {
    "name": "p4_a0.5_L12_s0_x2.83_wdind",
@@ -4345,10 +4345,10 @@
    "lr": 0.028284271247461905,
    "lr_mult": 2.8284271247461903,
    "precision": "fp32",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 4.039190243929625,
+   "device": "Tesla P4",
+   "tflops": 2.01740758353327
   },
   {
    "name": "p4_a0.5_L8_s0_x2.83_wdind",
@@ -4362,10 +4362,10 @@
    "lr": 0.028284271247461905,
    "lr_mult": 2.8284271247461903,
    "precision": "fp32",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 4.106265038251877,
+   "device": "Tesla P4",
+   "tflops": 2.0615420814044145
   },
   {
    "name": "p4_a1_L8_s0_x2.83_wd0",
@@ -4379,10 +4379,10 @@
    "lr": 0.028284271247461905,
    "lr_mult": 2.8284271247461903,
    "precision": "fp32",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 4.168534964323044,
+   "device": "Tesla P4",
+   "tflops": 1.9974293709526294
   },
   {
    "name": "p4_a1_L4_s0_x2.83_wd0",
@@ -4396,10 +4396,10 @@
    "lr": 0.028284271247461905,
    "lr_mult": 2.8284271247461903,
    "precision": "fp32",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 4.2810743898153305,
+   "device": "Tesla P4",
+   "tflops": 1.7717971613577692
   },
   {
    "name": "p4_a0.5_L12_s0_x4_wdind",
@@ -4413,10 +4413,10 @@
    "lr": 0.04,
    "lr_mult": 4.0,
    "precision": "fp32",
-   "status": "missing",
+   "status": "running",
    "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "device": "Tesla P4",
+   "tflops": 1.8817620344173402
   },
   {
    "name": "p4_a0.5_L8_s0_x4_wdind",
@@ -4430,10 +4430,10 @@
    "lr": 0.04,
    "lr_mult": 4.0,
    "precision": "fp32",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 4.138698637485504,
+   "device": "Tesla P4",
+   "tflops": 2.0729276370166034
   },
   {
    "name": "p4_a1_L8_s0_x4_wd0",
@@ -4447,10 +4447,10 @@
    "lr": 0.04,
    "lr_mult": 4.0,
    "precision": "fp32",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 5.098519787192345,
+   "device": "Tesla P4",
+   "tflops": 2.069908197771769
   },
   {
    "name": "p4_a1_L4_s0_x4_wd0",
@@ -4464,10 +4464,10 @@
    "lr": 0.04,
    "lr_mult": 4.0,
    "precision": "fp32",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 5.204435303807259,
+   "device": "Tesla P4",
+   "tflops": 2.102432658097605
   },
   {
    "name": "p4_a0.5_L12_s0_x5.66",
@@ -4481,10 +4481,10 @@
    "lr": 0.05656854249492381,
    "lr_mult": 5.656854249492381,
    "precision": "fp32",
-   "status": "missing",
+   "status": "running",
    "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "device": "Tesla P4",
+   "tflops": 1.7927079837539113
   },
   {
    "name": "p4_a0.5_L8_s0_x5.66",
@@ -4498,10 +4498,10 @@
    "lr": 0.05656854249492381,
    "lr_mult": 5.656854249492381,
    "precision": "fp32",
-   "status": "missing",
+   "status": "running",
    "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "device": "Tesla P4",
+   "tflops": 2.008047863441064
   },
   {
    "name": "p4_a0.5_L4_s0_x5.66",
@@ -4895,10 +4895,10 @@
    "lr": 0.05656854249492381,
    "lr_mult": 5.656854249492381,
    "precision": "bf16_autocast",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 4.0486880838871,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 44.616027569537636
   },
   {
    "name": "a6000_a0.5_L48_s0_x5.66",
@@ -4912,10 +4912,10 @@
    "lr": 0.05656854249492381,
    "lr_mult": 5.656854249492381,
    "precision": "bf16_autocast",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 4.041793346405029,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 48.28990643960819
   },
   {
    "name": "a6000_a0.5_L32_s0_x5.66",
@@ -4929,10 +4929,10 @@
    "lr": 0.05656854249492381,
    "lr_mult": 5.656854249492381,
    "precision": "bf16_autocast",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 4.072933912277222,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 46.7065841037603
   },
   {
    "name": "a6000_a0.5_L24_s0_x5.66",
@@ -4946,10 +4946,10 @@
    "lr": 0.05656854249492381,
    "lr_mult": 5.656854249492381,
    "precision": "bf16_autocast",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 4.1083197593688965,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 46.933762757081254
   },
   {
    "name": "a6000_a0.5_L20_s0_x5.66",
@@ -4963,10 +4963,10 @@
    "lr": 0.05656854249492381,
    "lr_mult": 5.656854249492381,
    "precision": "bf16_autocast",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 4.128989040851593,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.76940978375149
   },
   {
    "name": "a6000_a0.5_L16_s0_x5.66",
@@ -4980,10 +4980,10 @@
    "lr": 0.05656854249492381,
    "lr_mult": 5.656854249492381,
    "precision": "bf16_autocast",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 4.1436156034469604,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.69372006197308
   },
   {
    "name": "a6000_a0.5_L64_s0_x8",
@@ -4997,10 +4997,10 @@
    "lr": 0.08,
    "lr_mult": 8.0,
    "precision": "bf16_autocast",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 4.0917693972587585,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 44.64315227157085
   },
   {
    "name": "a6000_a0.5_L48_s0_x8",
@@ -5014,10 +5014,10 @@
    "lr": 0.08,
    "lr_mult": 8.0,
    "precision": "bf16_autocast",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 4.161845147609711,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 48.27738675657608
   },
   {
    "name": "a6000_a0.5_L32_s0_x8",
@@ -5031,10 +5031,10 @@
    "lr": 0.08,
    "lr_mult": 8.0,
    "precision": "bf16_autocast",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 4.1570868492126465,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 46.65292271537535
   },
   {
    "name": "a6000_a0.5_L24_s0_x8",
@@ -5048,10 +5048,10 @@
    "lr": 0.08,
    "lr_mult": 8.0,
    "precision": "bf16_autocast",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 4.278511822223663,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 46.9676184567644
   },
   {
    "name": "a6000_a0.5_L20_s0_x8",
@@ -5065,10 +5065,10 @@
    "lr": 0.08,
    "lr_mult": 8.0,
    "precision": "bf16_autocast",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 4.334491848945618,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.802405794926116
   },
   {
    "name": "a6000_a0.5_L16_s0_x8",
@@ -5082,10 +5082,10 @@
    "lr": 0.08,
    "lr_mult": 8.0,
    "precision": "bf16_autocast",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 4.298327445983887,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.70842997206516
   },
   {
    "name": "a6000_a0.5_L64_s0_x11.3",
@@ -5099,10 +5099,10 @@
    "lr": 0.11313708498984762,
    "lr_mult": 11.313708498984761,
    "precision": "bf16_autocast",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 4.418978646397591,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 44.485608493217875
   },
   {
    "name": "a6000_a0.5_L48_s0_x11.3",
@@ -5116,10 +5116,10 @@
    "lr": 0.11313708498984762,
    "lr_mult": 11.313708498984761,
    "precision": "bf16_autocast",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 4.186961591243744,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 48.31888840520353
   },
   {
    "name": "a6000_a0.5_L32_s0_x11.3",
@@ -5133,10 +5133,10 @@
    "lr": 0.11313708498984762,
    "lr_mult": 11.313708498984761,
    "precision": "bf16_autocast",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 5.1635503470897675,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 46.793145161874435
   },
   {
    "name": "a6000_a0.5_L24_s0_x11.3",
@@ -5150,10 +5150,10 @@
    "lr": 0.11313708498984762,
    "lr_mult": 11.313708498984761,
    "precision": "bf16_autocast",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 5.736979424953461,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 47.12711842611914
   },
   {
    "name": "a6000_a0.5_L20_s0_x11.3",
@@ -5167,10 +5167,10 @@
    "lr": 0.11313708498984762,
    "lr_mult": 11.313708498984761,
    "precision": "bf16_autocast",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 5.951430082321167,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.958433999047756
   },
   {
    "name": "a6000_a0.5_L16_s0_x11.3",
@@ -5184,10 +5184,10 @@
    "lr": 0.11313708498984762,
    "lr_mult": 11.313708498984761,
    "precision": "bf16_autocast",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 5.984987735748291,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.965655685942444
   },
   {
    "name": "a6000_a0.5_L64_s0_x16",
@@ -5201,10 +5201,10 @@
    "lr": 0.16,
    "lr_mult": 16.0,
    "precision": "bf16_autocast",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 4.908694550395012,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 44.76930284911493
   },
   {
    "name": "a6000_a0.5_L48_s0_x16",
@@ -5218,10 +5218,10 @@
    "lr": 0.16,
    "lr_mult": 16.0,
    "precision": "bf16_autocast",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 5.251023709774017,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 48.43132135214995
   },
   {
    "name": "a6000_a0.5_L32_s0_x16",
@@ -5235,10 +5235,10 @@
    "lr": 0.16,
    "lr_mult": 16.0,
    "precision": "bf16_autocast",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 6.3620860278606415,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 46.911264902012974
   },
   {
    "name": "a6000_a0.5_L24_s0_x16",
@@ -5252,10 +5252,10 @@
    "lr": 0.16,
    "lr_mult": 16.0,
    "precision": "bf16_autocast",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 6.61467570066452,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 47.14686942236765
   },
   {
    "name": "a6000_a0.5_L20_s0_x16",
@@ -5269,10 +5269,10 @@
    "lr": 0.16,
    "lr_mult": 16.0,
    "precision": "bf16_autocast",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 6.63610565662384,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.87974942127961
   },
   {
    "name": "a6000_a0.5_L16_s0_x16",
@@ -5286,10 +5286,10 @@
    "lr": 0.16,
    "lr_mult": 16.0,
    "precision": "bf16_autocast",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 6.523070454597473,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.86333639376321
   },
   {
    "name": "a6000_a0.5_L64_s0_x22.6",
@@ -5303,10 +5303,10 @@
    "lr": 0.22627416997969524,
    "lr_mult": 22.627416997969522,
    "precision": "bf16_autocast",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 5.537902653217316,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 44.694243166347334
   },
   {
    "name": "a6000_a0.5_L48_s0_x22.6",
@@ -5320,10 +5320,10 @@
    "lr": 0.22627416997969524,
    "lr_mult": 22.627416997969522,
    "precision": "bf16_autocast",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 5.620957463979721,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 48.54470102043876
   },
   {
    "name": "a6000_a0.5_L32_s0_x22.6",
@@ -5337,10 +5337,10 @@
    "lr": 0.22627416997969524,
    "lr_mult": 22.627416997969522,
    "precision": "bf16_autocast",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 6.779567658901215,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 46.892757547516844
   },
   {
    "name": "a6000_a0.5_L24_s0_x22.6",
@@ -5354,10 +5354,10 @@
    "lr": 0.22627416997969524,
    "lr_mult": 22.627416997969522,
    "precision": "bf16_autocast",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 6.814565122127533,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 47.079865760279844
   },
   {
    "name": "a6000_a0.5_L20_s0_x22.6",
@@ -5371,10 +5371,10 @@
    "lr": 0.22627416997969524,
    "lr_mult": 22.627416997969522,
    "precision": "bf16_autocast",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 6.8232486844062805,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.83987664767061
   },
   {
    "name": "a6000_a0.5_L16_s0_x22.6",
@@ -5388,10 +5388,10 @@
    "lr": 0.22627416997969524,
    "lr_mult": 22.627416997969522,
    "precision": "bf16_autocast",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 6.784673094749451,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.79325351673334
   },
   {
    "name": "a6000_a0.5_L64_s0_x32",
@@ -5405,10 +5405,10 @@
    "lr": 0.32,
    "lr_mult": 32.0,
    "precision": "bf16_autocast",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 6.885601177811623,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 44.837314874676764
   },
   {
    "name": "a6000_a0.5_L48_s0_x32",
@@ -5422,10 +5422,10 @@
    "lr": 0.32,
    "lr_mult": 32.0,
    "precision": "bf16_autocast",
-   "status": "missing",
-   "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "status": "completed",
+   "final_val_loss": 6.884294211864471,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 48.440787918254415
   },
   {
    "name": "a6000_a0.5_L32_s0_x32",
@@ -5439,10 +5439,10 @@
    "lr": 0.32,
    "lr_mult": 32.0,
    "precision": "bf16_autocast",
-   "status": "missing",
+   "status": "running",
    "final_val_loss": null,
-   "device": null,
-   "tflops": null
+   "device": "NVIDIA RTX A6000",
+   "tflops": 46.495986412614045
   },
   {
    "name": "a6000_a0.5_L24_s0_x32",
@@ -5489,6 +5489,519 @@
    "depth": 16,
    "lr": 0.32,
    "lr_mult": 32.0,
+   "precision": "bf16_autocast",
+   "status": "missing",
+   "final_val_loss": null,
+   "device": null,
+   "tflops": null
+  },
+  {
+   "name": "p4_a1_L12_s0_x0.25",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 12,
+   "lr": 0.0025,
+   "lr_mult": 0.25,
+   "precision": "fp32",
+   "status": "missing",
+   "final_val_loss": null,
+   "device": null,
+   "tflops": null
+  },
+  {
+   "name": "p4_a1_L8_s0_x0.25",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 8,
+   "lr": 0.0025,
+   "lr_mult": 0.25,
+   "precision": "fp32",
+   "status": "missing",
+   "final_val_loss": null,
+   "device": null,
+   "tflops": null
+  },
+  {
+   "name": "p4_a1_L4_s0_x0.25",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 4,
+   "lr": 0.0025,
+   "lr_mult": 0.25,
+   "precision": "fp32",
+   "status": "missing",
+   "final_val_loss": null,
+   "device": null,
+   "tflops": null
+  },
+  {
+   "name": "p4_L2_s0_x0.25",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5,
+    1.0
+   ],
+   "depth": 2,
+   "lr": 0.0025,
+   "lr_mult": 0.25,
+   "precision": "fp32",
+   "status": "missing",
+   "final_val_loss": null,
+   "device": null,
+   "tflops": null
+  },
+  {
+   "name": "p4_a1_L12_s0_x0.177",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 12,
+   "lr": 0.001767766952966369,
+   "lr_mult": 0.1767766952966369,
+   "precision": "fp32",
+   "status": "missing",
+   "final_val_loss": null,
+   "device": null,
+   "tflops": null
+  },
+  {
+   "name": "p4_a1_L8_s0_x0.177",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 8,
+   "lr": 0.001767766952966369,
+   "lr_mult": 0.1767766952966369,
+   "precision": "fp32",
+   "status": "missing",
+   "final_val_loss": null,
+   "device": null,
+   "tflops": null
+  },
+  {
+   "name": "p4_a1_L4_s0_x0.177",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 4,
+   "lr": 0.001767766952966369,
+   "lr_mult": 0.1767766952966369,
+   "precision": "fp32",
+   "status": "missing",
+   "final_val_loss": null,
+   "device": null,
+   "tflops": null
+  },
+  {
+   "name": "p4_L2_s0_x0.177",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5,
+    1.0
+   ],
+   "depth": 2,
+   "lr": 0.001767766952966369,
+   "lr_mult": 0.1767766952966369,
+   "precision": "fp32",
+   "status": "missing",
+   "final_val_loss": null,
+   "device": null,
+   "tflops": null
+  },
+  {
+   "name": "p4_a1_L12_s0_x0.125",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 12,
+   "lr": 0.00125,
+   "lr_mult": 0.125,
+   "precision": "fp32",
+   "status": "missing",
+   "final_val_loss": null,
+   "device": null,
+   "tflops": null
+  },
+  {
+   "name": "p4_a1_L8_s0_x0.125",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 8,
+   "lr": 0.00125,
+   "lr_mult": 0.125,
+   "precision": "fp32",
+   "status": "missing",
+   "final_val_loss": null,
+   "device": null,
+   "tflops": null
+  },
+  {
+   "name": "p4_a1_L4_s0_x0.125",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 4,
+   "lr": 0.00125,
+   "lr_mult": 0.125,
+   "precision": "fp32",
+   "status": "missing",
+   "final_val_loss": null,
+   "device": null,
+   "tflops": null
+  },
+  {
+   "name": "p4_L2_s0_x0.125",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5,
+    1.0
+   ],
+   "depth": 2,
+   "lr": 0.00125,
+   "lr_mult": 0.125,
+   "precision": "fp32",
+   "status": "missing",
+   "final_val_loss": null,
+   "device": null,
+   "tflops": null
+  },
+  {
+   "name": "a6000_a1_L64_s0_x0.25",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 64,
+   "lr": 0.0025,
+   "lr_mult": 0.25,
+   "precision": "bf16_autocast",
+   "status": "missing",
+   "final_val_loss": null,
+   "device": null,
+   "tflops": null
+  },
+  {
+   "name": "a6000_a1_L48_s0_x0.25",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 48,
+   "lr": 0.0025,
+   "lr_mult": 0.25,
+   "precision": "bf16_autocast",
+   "status": "missing",
+   "final_val_loss": null,
+   "device": null,
+   "tflops": null
+  },
+  {
+   "name": "a6000_a1_L32_s0_x0.25",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 32,
+   "lr": 0.0025,
+   "lr_mult": 0.25,
+   "precision": "bf16_autocast",
+   "status": "missing",
+   "final_val_loss": null,
+   "device": null,
+   "tflops": null
+  },
+  {
+   "name": "a6000_a1_L24_s0_x0.25",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 24,
+   "lr": 0.0025,
+   "lr_mult": 0.25,
+   "precision": "bf16_autocast",
+   "status": "missing",
+   "final_val_loss": null,
+   "device": null,
+   "tflops": null
+  },
+  {
+   "name": "a6000_a1_L20_s0_x0.25",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 20,
+   "lr": 0.0025,
+   "lr_mult": 0.25,
+   "precision": "bf16_autocast",
+   "status": "missing",
+   "final_val_loss": null,
+   "device": null,
+   "tflops": null
+  },
+  {
+   "name": "a6000_a1_L16_s0_x0.25",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 16,
+   "lr": 0.0025,
+   "lr_mult": 0.25,
+   "precision": "bf16_autocast",
+   "status": "missing",
+   "final_val_loss": null,
+   "device": null,
+   "tflops": null
+  },
+  {
+   "name": "a6000_a1_L64_s0_x0.177",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 64,
+   "lr": 0.001767766952966369,
+   "lr_mult": 0.1767766952966369,
+   "precision": "bf16_autocast",
+   "status": "missing",
+   "final_val_loss": null,
+   "device": null,
+   "tflops": null
+  },
+  {
+   "name": "a6000_a1_L48_s0_x0.177",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 48,
+   "lr": 0.001767766952966369,
+   "lr_mult": 0.1767766952966369,
+   "precision": "bf16_autocast",
+   "status": "missing",
+   "final_val_loss": null,
+   "device": null,
+   "tflops": null
+  },
+  {
+   "name": "a6000_a1_L32_s0_x0.177",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 32,
+   "lr": 0.001767766952966369,
+   "lr_mult": 0.1767766952966369,
+   "precision": "bf16_autocast",
+   "status": "missing",
+   "final_val_loss": null,
+   "device": null,
+   "tflops": null
+  },
+  {
+   "name": "a6000_a1_L24_s0_x0.177",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 24,
+   "lr": 0.001767766952966369,
+   "lr_mult": 0.1767766952966369,
+   "precision": "bf16_autocast",
+   "status": "missing",
+   "final_val_loss": null,
+   "device": null,
+   "tflops": null
+  },
+  {
+   "name": "a6000_a1_L20_s0_x0.177",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 20,
+   "lr": 0.001767766952966369,
+   "lr_mult": 0.1767766952966369,
+   "precision": "bf16_autocast",
+   "status": "missing",
+   "final_val_loss": null,
+   "device": null,
+   "tflops": null
+  },
+  {
+   "name": "a6000_a1_L16_s0_x0.177",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 16,
+   "lr": 0.001767766952966369,
+   "lr_mult": 0.1767766952966369,
+   "precision": "bf16_autocast",
+   "status": "missing",
+   "final_val_loss": null,
+   "device": null,
+   "tflops": null
+  },
+  {
+   "name": "a6000_a1_L64_s0_x0.125",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 64,
+   "lr": 0.00125,
+   "lr_mult": 0.125,
+   "precision": "bf16_autocast",
+   "status": "missing",
+   "final_val_loss": null,
+   "device": null,
+   "tflops": null
+  },
+  {
+   "name": "a6000_a1_L48_s0_x0.125",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 48,
+   "lr": 0.00125,
+   "lr_mult": 0.125,
+   "precision": "bf16_autocast",
+   "status": "missing",
+   "final_val_loss": null,
+   "device": null,
+   "tflops": null
+  },
+  {
+   "name": "a6000_a1_L32_s0_x0.125",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 32,
+   "lr": 0.00125,
+   "lr_mult": 0.125,
+   "precision": "bf16_autocast",
+   "status": "missing",
+   "final_val_loss": null,
+   "device": null,
+   "tflops": null
+  },
+  {
+   "name": "a6000_a1_L24_s0_x0.125",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 24,
+   "lr": 0.00125,
+   "lr_mult": 0.125,
+   "precision": "bf16_autocast",
+   "status": "missing",
+   "final_val_loss": null,
+   "device": null,
+   "tflops": null
+  },
+  {
+   "name": "a6000_a1_L20_s0_x0.125",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 20,
+   "lr": 0.00125,
+   "lr_mult": 0.125,
+   "precision": "bf16_autocast",
+   "status": "missing",
+   "final_val_loss": null,
+   "device": null,
+   "tflops": null
+  },
+  {
+   "name": "a6000_a1_L16_s0_x0.125",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 16,
+   "lr": 0.00125,
+   "lr_mult": 0.125,
    "precision": "bf16_autocast",
    "status": "missing",
    "final_val_loss": null,

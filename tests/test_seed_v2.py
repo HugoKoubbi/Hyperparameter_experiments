@@ -239,6 +239,25 @@ def test_hp_transfer_high_lr():
     assert [r["lr_mult"] for r in hi if r["array"] == "a6000_hi"][:6] == [hx.HIGH_MULTS[0]] * 6  # lowest LR first
 
 
+def test_hp_transfer_low_lr():
+    import hp_transfer as hx
+
+    runs = hx.design()
+    lo = [r for r in runs if r.get("extension") == "loLR"]
+    assert len(lo) == len(hx.LOW_MULTS) * 10 and {r["array"] for r in lo} == {"p4_lo", "a6000_lo"}
+    assert len({r["name"] for r in runs}) == len(runs)
+    assert all(r["alphas"] in ([1.0], [0.5, 1.0]) and r["lr_mult"] < min(hx.MULTS) * 0.99 for r in lo)
+    ref = {(r["gpu"], r["depth"], tuple(r["alphas"])): r for r in runs
+           if r["variant"] == "base" and r["seed"] == 0 and r.get("extension") is None
+           and (r["array"] != "a6000" or r["depth"] >= 16)}
+    for r in lo:
+        a, b = copy.deepcopy(r["raw"]), copy.deepcopy(ref[(r["gpu"], r["depth"], tuple(r["alphas"]))]["raw"])
+        for raw in (a, b):
+            raw["optim"]["lr"] = raw["logging"]["name"] = None
+        assert a == b
+    assert [round(r["lr_mult"], 3) for r in lo if r["array"] == "a6000_lo"][:6] == [0.25] * 6  # nearest first
+
+
 def test_hp_transfer_jeanzay_design():
     import hp_transfer as hx
 

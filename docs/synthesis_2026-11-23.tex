@@ -1,0 +1,1036 @@
+% What we have understood so far (23 November 2026): every experiment of the depth-transfer campaign, the code and
+% hyperparameters, what we learned, the mistakes and what did not work. Sources: the reports in results/seed_transfer/,
+% results/nsf_convergence/, results/hp_transfer/, docs/ (protocols, specs, notes), the code, and the analyses of
+% 23 November. Numbers are copied from those sources; where two sources disagree, both are given (Section 9).
+% Build from this directory:
+%   latexmk -pdf -interaction=nonstopmode -halt-on-error synthesis_2026-11-23.tex && latexmk -c
+
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[english]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[a4paper,margin=2.0cm]{geometry}
+\usepackage[dvipsnames]{xcolor}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{enumitem}
+\usepackage[most]{tcolorbox}
+\usepackage{parskip}
+\usepackage{xurl}
+\usepackage{graphicx}
+\usepackage[section]{placeins}
+\usepackage{hyperref}
+
+\definecolor{Navy}{HTML}{17324D}
+\definecolor{Cyan}{HTML}{DDEFF7}
+\definecolor{Rust}{HTML}{A95920}
+\definecolor{RustLight}{HTML}{FFF0E4}
+\hypersetup{colorlinks=true,linkcolor=Navy,citecolor=Navy,urlcolor=Navy}
+\setlist{itemsep=1pt,topsep=2pt}
+
+\newtcolorbox{keybox}{colback=Cyan,colframe=Navy,boxrule=0.6pt,arc=2pt,left=6pt,right=6pt,top=4pt,bottom=4pt}
+\newtcolorbox{warnbox}{colback=RustLight,colframe=Rust,boxrule=0.6pt,arc=2pt,left=6pt,right=6pt,top=4pt,bottom=4pt}
+\newcommand{\file}[1]{\path{#1}}
+\newcommand{\Th}{\Theta}
+
+\title{\textbf{Depth transfer of hyperparameters: what we have understood so far}\\[2pt]
+\large Experiments, hyperparameters, techniques, findings, mistakes and what did not work}
+\author{}
+\date{23 November 2026}
+
+\begin{document}
+\maketitle
+\vspace{-2em}
+
+\begin{keybox}
+\textbf{Scope.} Everything run or analysed in this repository from 1 to 23 November 2026: the seed-conditioned transfer
+campaign (Stage A, Stage S, theory checks, ablations), the NSF-convergence analyses, the CompleteP comparison, the
+LR-transfer figure in CompleteP's recipe, and the theory notes. Numbers are copied from
+the reports and scripts listed in Appendix~\ref{app:files}; when two sources disagree both are given
+(Section~\ref{sec:inconsistencies}). ``Measured'' means a statistic of runs; ``model'' means an argument or a fit;
+``open'' means not settled.
+\end{keybox}
+
+\tableofcontents
+
+%==========================================================================================================================
+\section{Summary}\label{sec:summary}
+
+\begin{enumerate}[leftmargin=14pt]
+  \item \textbf{The question.} (A) Does the optimal learning rate (and, more ambitiously, a seed's own landscape) found on a
+        shallow proxy transfer to a deeper model under depth-$\mu$P, with branch multiplier $m_L^{-\alpha}$,
+        $\alpha\in\{\frac12, \frac34, 1\}$? (B) Do finite transformers approach the Neural Stochastic Flow (NSF) depth
+        limit at the rate $1/L + 1/\sqrt{LH}$ of the draft?
+  \item \textbf{First recipe (base depth 8, BPE-4096, $5\times10^7$ tokens, width 256).} The optimal LR drifts up with
+        depth at every $\alpha$: $\eta^*\propto L^{\gamma}$, $\gamma = 0.45$ $[0.28, 0.65]$ ($\alpha=\frac12$),
+        $0.53$ ($\frac34$), $0.65$ $[0.58, 0.72]$ ($\alpha=1$) over depths 4--16. CompleteP and Complete$^{(d)}$P see no
+        drift at $\alpha=1$. The code was audited (no bug; the coordinate check passes).
+  \item \textbf{Why that recipe drifts (model, strongly supported).} Training starts on a unigram plateau (loss
+        $\approx 7$): the blocks write one common vector into every position within 20 steps, 300 times the embedding
+        RMS. Escaping it needs the LR below a threshold $\eta_c$ that rises with depth; the optimum sits at
+        $\eta_c/(1.2$--$2.0)$ (correlation 0.96 over 29 cells). Base depth 2, or an embedding $\times10$, removes the
+        plateau, lowers the loss by 0.14--0.21 nats and removes the cliff.
+  \item \textbf{Second recipe (CompleteP + Complete$^{(d)}$P corrections, base depth 2, GPT-2 32k, $10^8$ tokens,
+        width 512, depths 2--64; 23 November).} At $\alpha=1$ the optimum does not move: $\gamma = -0.04$
+        $[-0.16, 0.10]$ over depths 2--64. At $\alpha=\frac12$ it drifts a little: $\gamma=0.19$ $[0.05, 0.33]$. A single
+        LR is within 0.01 nats of optimal at every depth for $\alpha=1$ ($0.81$--$1.17\times10^{-2}$, 92\% of bootstrap
+        draws) and within 0.02 for $\alpha=\frac12$. $\alpha=1$ has the lower loss at every depth (by 0.006--0.034) but
+        stalls at $4\times10^{-2}$ from depth 12; $\alpha=\frac12$ does not stall up to $4\times10^{-2}$.
+  \item \textbf{Noise.} In the first recipe a run's final loss has sd $\approx 0.06$ nats at fixed config and LR; it is
+        created during warmup (plateau escape; step-250 loss predicts the final deviation with $r=0.85$) and is a
+        fresh draw per run. Per-seed optimal LRs are noise in 6 of 7 Stage A cells and all 12 \texttt{var} cells: ``a
+        seed's own optimal LR is not a property of the seed''. In the second recipe the seed sd is $0.007$--$0.010$
+        (depths 4--8), about 6 times smaller.
+  \item \textbf{Numerics.} Identical runs are bitwise equal on the same GPU model (P4/P4: 49/49) and never across models
+        (rms 0.012--0.067, up to 0.21); copies diverge at steps 40--110. One GPU type per comparison.
+  \item \textbf{Theory checks.} Hidden-weight displacement scales as predicted ($L^{-0.49}$ at $\alpha=\frac12$,
+        $L^{-0.02}$ at $\alpha=1$, lowest LR). But every trained network is far from its linearization (error
+        $\approx 1$, weights moved 0.9--10 times their initial RMS), and the depth gaps stop shrinking beyond depth
+        6--8 at $5\times10^7$ tokens. The NSF rate cannot be read from these runs.
+  \item \textbf{Seed-conditioned transfer} (hypotheses H2--H9 of the campaign) was never run: no coupled initialization
+        exists. The ``uncoupled'' control was in fact half-coupled (shared prefix), and still showed no matched-seed
+        advantage.
+  \item \textbf{Main mistakes} (Section~\ref{sec:mistakes}): a fixed $5\times10^7$-token budget (under-trained models);
+        a noise floor taken from bitwise duplicates (4.5--12 times too small); a wrong claim that seed draws were not
+        aligned across depths; mixed GPU types inside series; an OOM bug that killed 196 depth-16 ablation runs;
+        ablations cancelled before their depth-16 halves; several wrong numbers corrected in later reports.
+  \item \textbf{Seed effect over training time} (Figure~\ref{fig:seedtime}). Within one schedule it does not vanish:
+        the early (plateau-escape) differences are forgotten, but later phases can separate seeds again. A test at
+        several training horizons is proposed.
+  \item \textbf{Collapse on unseen inputs} (Figure~\ref{fig:collapse}). Trained networks handle rare but real text
+        normally, but collapse on the 269 never-seen tokens (residual stream 0.7--0.8 one shared vector, predictions
+        back near the unigram): their embedding rows were only shrunk by weight decay, the same small-embedding mechanism
+        as the early plateau. At $\alpha=\frac12$ across depths 2--64 (Figure~\ref{fig:collapsealpha}) familiar text
+        gets sharper with depth while never-seen tokens get flatter, past the unigram entropy from depth 20; at
+        initialization the shared share saturates at 0.89 from depth 64 to 1024.
+  \item \textbf{Token clustering (Rigollet et al.'s measure)} (Section~\ref{sec:cluster}, Figures~\ref{fig:clusterheat},
+        \ref{fig:clustercurves}). At initialization $\alpha=\frac12$ collapses the tokens to about one cluster (final
+        mean cosine 0.89--0.90, Var floor 0.10, depths 64--1024), with a depth limit in $l/L$; $\alpha=1$ does not move
+        at all as depth grows (cosine 0.01 at depth 512). After training, validation text never clusters (cosine
+        0.24--0.30, 7--9 effective clusters at every depth and $\alpha$), but never-seen tokens do (1.4--2.1 clusters).
+  \item \textbf{Stability edge (24 November).} $\alpha=1$ breaks at $\eta_\text{base}\approx0.03$ at every depth
+        12--64 (a stall with normal gradients); $\alpha=\frac12$ only at $0.08$--$0.12$ (gradient spikes, then a
+        collapse), rising slowly with depth but less than its block LR predicts. Without weight decay $\alpha=1$
+        breaks already at depths 4--8; Kosson's decay rule does not remove the $\alpha=\frac12$ drift (E2).
+  \item \textbf{Pending.} The $\alpha=\frac12$ high-LR runs at depths 2--12 (array 62800), the Jean-Zay campaign (account not configured), and decisions D1--D15
+        of the protocol.
+\end{enumerate}
+
+\begin{keybox}
+\textbf{Figures to show first.} Recipe 2 (the current state): Figures~\ref{fig:xfer} (LR transfer across depth 2--64),
+\ref{fig:xferanalysis} (optimum with uncertainty), \ref{fig:bands} (near-optimal bands), \ref{fig:highlr} (the
+stability edge of both $\alpha$). How we got there (recipe 1): Figures~\ref{fig:landscapes1} (the drift), \ref{fig:escape} (its
+mechanism), \ref{fig:ablation} (what fixes it). The seed (Section~\ref{sec:seed}): Figures~\ref{fig:seedland} (per-seed landscapes), \ref{fig:seedsize} (how large), \ref{fig:seedid} (not a property of the run), \ref{fig:seedtime} (over training). New: Figures~\ref{fig:collapse} (collapse on unseen inputs) and \ref{fig:collapsealpha} (the same at $\alpha=\frac12$ against depth); Figures~\ref{fig:clusterheat} and \ref{fig:clustercurves} (token clustering across layers).
+\end{keybox}
+
+%==========================================================================================================================
+\section{Questions and theory in one page}\label{sec:theory}
+
+\textbf{Depth-$\mu$P family.} Each residual branch is multiplied by $m_L^{-\alpha}$ with $m_L = L/L_0$ ($L_0$ = base
+depth); Adam LR of hidden matrices $\eta\,m_w^{-1} m_L^{\alpha-1}$; block Adam $\varepsilon$ scaled by
+$m_w^{-1} m_L^{-\alpha}$; width rules of $\mu$P ($m_w = D/D_0$). $\alpha = \frac12$ is depth-$\mu$P (Yang et al., Bordelon
+et al.); $\alpha = 1$ is CompleteP (Dey et al., arXiv:2505.01618). Complete$^{(d)}$P (Mlodozeniec et al.,
+arXiv:2512.22382) adds unembedding rules and batch/horizon factors ($\eta,\lambda\times\sqrt{m_B/m_D}$,
+$\varepsilon\times\sqrt{m_D/m_B}$, $1-\beta \times m_B/m_D$).
+
+\textbf{Draft results used.} Weak error of a transformer with $L$ layers of $H$ full-state heads after $K$ steps:
+$C(K)\,(1/L + 1/\sqrt{LH})$; AdamW note: per-step displacement $(LM)^{-1/2}$. These are statements about expectations
+(weak convergence); they do not imply that a seed's landscape transfers (that needs pathwise convergence).
+
+\textbf{Campaign hypotheses} (\file{docs/seed_conditioned_transfer_campaign.md}): H1 population transfer; H2 seed-conditioned
+transfer at $\alpha=\frac12$ under a Brownian coupling of initializations; H3 the matched-seed advantage decays for
+$\alpha > \frac12$; H4 coupling quality ordering; H5 seed-ranking transfer; H6--H7 low-rank module response and LR
+initialization; H8 separate attention/MLP exponents; H9 batch and horizon transfer; H10 seed variance of the transfer
+error against width and head dimension. The Jean-Zay protocol (\file{docs/jean_zay_protocol.tex}) restates them as A1--A10
+(question A) and B1--B11 (question B).
+
+\textbf{Attention scaling} (\file{docs/attention_qk_scaling.tex}, version 4). Width grows at fixed head dimension $d$
+(more heads). $W_Q, W_K$ are $D\times D$ hidden matrices and need the hidden rule for the same reason as $W_V, W_O$; the
+per-head logit contracts a fixed $d$, so the logit scale is a width-independent constant (\texttt{inv\_head\_dim} is the
+code's). A literal $1/D$ scale with the hidden rule makes each head's logit update $\Th(1/H)$: attention freezes. A
+$\mu$P-consistent $1/D$ exists ($\sqrt{m_w}$ on $q$ and $k$, i.e.\ a constant $1/D_0$). Per-layer attention learning
+is capped at $L^{\alpha-1}$ by the residual budget, so only $\alpha = 1$ keeps every layer's attention moving.
+
+\subsection*{Why $m_L = L/L_0$ and not $m_L = L$}\label{sec:mL}
+The multipliers are written relative to a base model of depth $L_0$, as in CompleteP: at $L = L_0$ every multiplier is
+1, so the base hyperparameters are those of a plain network of that depth, and $m_L = L$ is the special case $L_0 = 1$.
+Changing $L_0$ multiplies, at every depth, the branch multiplier by the constant $L_0^{\alpha}$, the hidden-matrix LR by
+$L_0^{1-\alpha}$, the block $\varepsilon$ by $L_0^{\alpha}$ (and the depth factor of the decay by a constant). The
+large-depth limit does not see these constants, but the finite networks do:
+\begin{itemize}[leftmargin=12pt]
+  \item The LR constant is absorbed by the swept $\eta_\text{base}$ for the hidden matrices but not for the embedding,
+        readout and final norm, which are not depth-scaled: $L_0$ changes the ratio of block LR to embedding LR by
+        $L_0^{1-\alpha}$ (nothing at $\alpha = 1$, $\sqrt{L_0}$ at $\alpha = \frac12$).
+  \item The branch constant $L_0^{\alpha}$ is absorbed by nothing: it is a residual-branch scale, a hyperparameter in
+        its own right. At a given depth, base depth 8 makes the branches $4^\alpha$ times larger than base depth 2
+        and $8^\alpha$ times larger than $m_L = L$.
+\end{itemize}
+Stage A took $L_0 = 8$ so that the depth-8 proxy was the base model (its runs are shared by every $\alpha$). That choice
+made the branches large enough to swamp the 0.02 embedding and caused the unigram plateau (Section~\ref{sec:results});
+the ablation and recipe 2 moved to $L_0 = 2$, CompleteP's value. $L_0 = 1$ ($m_L = L$, the convention of a theory
+written with $1/\sqrt{L}$ or $1/L$ branches) has never been run: it would halve the $\alpha = 1$ branches of recipe 2
+($1/L$ instead of $2/L$) and divide the $\alpha=\frac12$ ones by $\sqrt2$. Whether that helps is an empirical question
+(an arm of recipe 2 at depths 4, 16, 64, both $\alpha$, 8 LRs: 48 runs, 3,500 PFLOP, about 22 A6000-hours at 45 TFLOP/s).
+
+%==========================================================================================================================
+\section{Code and techniques}\label{sec:code}
+
+\subsection{Model (\texttt{depthlab/model.py})}
+Decoder-only, pre-norm. Block: $u = h + s\cdot\mathrm{attn}(\mathrm{Norm}(h))$, $h' = u + s\cdot\mathrm{mlp}(\mathrm{Norm}(u))$,
+$s = m_L^{-\alpha}$ applied to the outputs of \texttt{w\_out} and \texttt{w\_down}.
+\begin{itemize}[leftmargin=12pt]
+  \item RMSNorm with gain only, fp32, $\varepsilon_\text{norm} = 10^{-5}$ (option: LayerNorm with bias, 18 Nov.).
+  \item Attention: packed \texttt{w\_qkv} ($3D\times D$), \texttt{w\_out} ($D\times D$), no biases,
+        \texttt{n\_heads} $= D/$\texttt{head\_dim}; interleaved RoPE ($\theta = 10^4$); SDPA with explicit scale
+        (\texttt{inv\_head\_dim}, \texttt{inv\_sqrt\_head\_dim}, \texttt{inv\_width}); optional per-head QK-norm before
+        RoPE; optional sigmoid gate (headwise or tokenwise; positions G1, G5, q, k, v).
+  \item MLP: SwiGLU, packed \texttt{w\_gate\_up}, \texttt{w\_down}; $F = 2.75D$ in the campaign shapes.
+  \item Untied embedding and readout, no biases; logits $\times 1/m_w$ (except \texttt{complete\_d\_p}); fp32
+        cross-entropy; optional z-loss on the training objective only.
+  \item Looped depth option; attention-sink statistic at each evaluation.
+  \item Init: one \texttt{torch.manual\_seed}, then one draw per tensor in module order (embedding, block 0, \dots,
+        final norm, readout) on CPU. Consequence: at the same seed a deeper model contains the shallower model's
+        embedding and first blocks bit for bit (Section~\ref{sec:stagea}).
+\end{itemize}
+
+\subsection{Parametrization (\texttt{depthlab/parameterization.py})}
+Presets: \texttt{standard}, \texttt{mup} (width only; not $\alpha=0$), \texttt{depth\_mup\_adamw} ($\alpha=\frac12$),
+\texttt{completep} ($\alpha=1$), \texttt{alpha\_family} (free $\alpha$), \texttt{complete\_d\_p} (as
+\texttt{alpha\_family} except the readout). With $w = m_w$, $D_L = m_L^{\alpha-1}$, $b = m_L^{-\alpha}$:
+
+\begin{center}\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}llllll@{}}
+\toprule
+role & init std & LR mult & Adam $\varepsilon$ & weight decay & forward \\
+\midrule
+embedding & $\sigma$ & 1 & $\varepsilon/w$ & \texttt{embedding\_weight\_decay} & $\times$\texttt{embedding\_multiplier} \\
+block norm gains & 1 & $D_L$ & $\varepsilon b/w$ & 0 & \\
+QK-norm gains & 1 & $D_L$ & $\varepsilon b$ & 0 & \\
+hidden matrices & $\sigma/\sqrt{w}$ & $D_L/w$ & $\varepsilon b/w$ & $\lambda\,w\,\cdot$depth rule & \texttt{w\_out}, \texttt{w\_down} $\times b$ \\
+final norm & 1 & 1 & $\varepsilon/w$ (\texttt{cdp}: $\varepsilon$) & 0 & \\
+readout & $\sigma$ (\texttt{cdp}: $\sigma/w$) & 1 (\texttt{cdp}: $1/w$) & $\varepsilon/w$ (\texttt{cdp}: $\varepsilon$) & readout decay (\texttt{cdp}: $\times w$) & logits $\times 1/w$ (\texttt{cdp}: 1) \\
+\bottomrule
+\end{tabular}
+\end{center}
+Depth rule for the hidden decay (\texttt{param.depth\_weight\_decay}): \texttt{coupled} (1; Table 1 of CompleteP;
+$\eta\lambda\propto m_L^{\alpha-1}$), \texttt{independent} ($m_L^{1-\alpha}$; $\eta\lambda$ depth-free),
+\texttt{relative} ($m_L^{\alpha-1}$; $\eta/\lambda$ depth-free). They coincide at $\alpha=1$. PyTorch AdamW applies
+$p \leftarrow p(1-\text{LR}\cdot\lambda)$. Options: Complete$^{(d)}$P batch/horizon factors, per-module LR multipliers,
+Muon (ignores the preset's LR multipliers; not used in the campaign).
+
+\subsection{Training and data}
+Token-based schedule (warmup, then linear / constant / cosine / WSD); AdamW $(0.9, 0.95)$; no gradient clipping in the
+campaign (the gradient norm is logged); fp32, \texttt{bf16\_autocast} or \texttt{fp16\_autocast} with a GradScaler;
+\texttt{torch.compile} optional. Divergence = non-finite loss or gradient norm at a logged step (status
+\texttt{diverged}); a blown-up but finite run trains to the end. Checkpoints are atomic; resume refuses any change of
+config hash, parameterization report or data manifest. Data: FineWeb sample of 2B tokens; windows of $T+1$ tokens
+across documents; a batch is a function of (data seed, cursor); validation is the first 256 windows of the validation
+split (131,072 tokens, the same for every run). Tokenizers: BPE-4,096 trained on the train split; GPT-2's BPE cut to
+32,768 ids by merge rank (20 Nov.).
+
+\subsection{Analysis techniques}
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{Optimum}: parabola in $\log_2$ LR through the points near the best one (window 1.5 octaves or a factor
+        2, unstable points $> 0.3$ above the best excluded); paired seed bootstrap (4,000) or, with one seed, a
+        parametric bootstrap with the pooled residual sd. Drift exponent $\gamma$ = slope of $\log_2$ vertex against
+        $\log_2 L$, bootstrapped jointly.
+  \item \textbf{Regret} $R(k)$ of transferring the optimum of $k$ proxy seeds (grid, fitted and held-out versions), and
+        the model $R(k)\approx \frac{c_t}{2}[b^2 + \sigma^2/(k c_0^2)\cdot(N-k)/(N-1)]$.
+  \item \textbf{Seed effects}: orthogonal-polynomial decomposition of per-seed deviations and permutation tests against
+        within-LR shuffles.
+  \item \textbf{Escape threshold} $\eta_c$: LR above which the median step to train loss 5 exceeds 300.
+  \item \textbf{Depth convergence}: Richardson ratios $R = D(L)/D(2L)$, $p = \log_2 R$, on chains $(4,8,16)$ and
+        $(6,12,24)$.
+  \item \textbf{Theory checks (E0)}: weight displacement, linearization error against a JVP prediction, tangent-kernel
+        change, sub-networks with blocks applied in parallel, Adam $\sqrt{\hat v}/\varepsilon$.
+  \item \textbf{Near-optimal bands} (23 Nov.): LRs within $\delta$ of the fitted minimum, their intersection across depths
+        and the regret of accepting a proxy's whole band.
+\end{itemize}
+
+%==========================================================================================================================
+\section{Hyperparameters of every recipe and stage}\label{sec:hp}
+
+\subsection{Recipe 1: the seed-transfer campaign (7--20 November)}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+parametrization & \texttt{alpha\_family}, base width 256, \textbf{base depth 8}, $\sigma = 0.02$, \texttt{inv\_head\_dim} \\
+model & width 256, 4 heads of 64, SwiGLU 704, RMSNorm, RoPE, untied, vocab \textbf{4,096} (BPE), context 512 \\
+optimizer & AdamW $(0.9, 0.95)$, $\varepsilon = 10^{-8}$, $\lambda = 0.1$ on hidden matrices (coupled), none on embedding/readout \\
+schedule & 10\% warmup (152 steps), linear decay to $0.1\times$, no clipping \\
+batch, horizon & $64\times512 = 32{,}768$ tokens, 1,525 steps, \textbf{49,971,200 tokens} (0.5--9 tokens per parameter) \\
+LR & centre $4\times10^{-3}$ (pilot optimum), grids from $\times0.25$ to $\times5.66$ at $\sqrt2$ or 1.5 spacing \\
+seeds & init seeds 0--7, one data order (data seed 0) \\
+precision, GPUs & fp32; Ceremade P4 (8 GB), T4, A6000, Quadro RTX 4000, mixed inside stages \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\begin{longtable}{@{}p{2.8cm}p{1.0cm}p{12.2cm}@{}}
+\toprule
+stage & runs & design \\
+\midrule
+\endhead
+\texttt{pilot} & 8 & depth 8, seed 0, $\eta = 1.25\times10^{-4}\cdot2^k$, $k = 0..7$; optimum $4\times10^{-3}$ \\
+\texttt{stage\_a} & 280 & $\alpha\in\{\frac12,\frac34,1\}$, depths 4, 8, 16, 8 seeds, $\times\{0.5, 0.75, 1, 1.5, 2\}$; 150 GPU-h \\
+\texttt{stage\_a\_ext} & 360 & same at depths 6, 12, 24 (97 depth-24 runs OOMed on 8 GB GPUs and were rerun) \\
+\texttt{stage\_a\_lr} & 520 & depths 4--16, $\times\{0.25, 0.354, 2.83, 4, 5.66\}$ \\
+\texttt{stage\_a\_lr24} & 120 & same at depth 24: defined, never submitted \\
+\texttt{deep\_pilot} & 8 & width 512, 16 heads of 32, depth 8, pilot LRs \\
+\texttt{init\_mc} & -- & forward only, width 512, $d = 32$, 256 seeds, depths 8--128 \\
+\texttt{width\_pilot} & 24 & widths 128, 512, 1024 at depth 8: defined; dropped after the deep pilot \\
+\texttt{var} (H10) & 792 & widths 128/256/512 $\times$ $d_\text{head}$ 16/64, $\alpha\in\{\frac12,1\}$, depths 8, 16, 8 seeds, $\times0.71$--$\times2.83$, 72 replicates \\
+\texttt{scale} & 75 & width 512, $d = 64$, depths 8/16/32, 3 seeds; 45 runs duplicate \texttt{var} \\
+\texttt{abl\_base\_depth2} & 56 & $\alpha = 1$, depths 4, 16, seeds 0--3, $\times0.35$--$\times2.83$, base depth 2 \\
+\texttt{abl\_batch4} & 56 & batch $\times4$ (131,072 tokens), same 1,525 steps \\
+\texttt{abl\_attn} & 56 & logits $\times1/\text{width}$ (\texttt{inv\_width}) \\
+\texttt{abl\_wd0} & 112 & no decay, $\alpha\in\{\frac12,1\}$ \\
+\texttt{abl\_cdp} & 112 & \texttt{complete\_d\_p} + QK-norm + z-loss $10^{-4}$ \\
+\texttt{abl\_emb10} & 56 & embedding output $\times10$ \\
+\texttt{abl\_modlr} & 80 & LR $4\times10^{-3}$, one module (embedding, attention, MLP, norms, readout) $\times\{\frac14,\frac12,2,4\}$, 2 seeds \\
+\texttt{cdpm\_*} (4 stages) & 54 each & Complete$^{(d)}$P recipe at a fixed $4.98\times10^7$ tokens: LayerNorm+bias, QK-norm, z-loss, cosine, $\varepsilon = 10^{-12}$, decay 0.1 on hidden and both embeddings, base batch 262,144, base depth 8 or 2, batch 32k or 262k; $\alpha=1$, depths 4/8/16, 2 seeds \\
+\bottomrule
+\end{longtable}
+
+\subsection{Seed v2 (designed 20 November, put aside)}
+GPT-2 32k, width 256, $\alpha\in\{\frac12,1\}$ ($\frac34$ dropped), base depth 8, decay \texttt{independent}, bf16 +
+compile on the A6000, 20 tokens per non-embedding parameter (64M/129M/257M tokens at depths 4/8/16), arms
+std / emb10 / base2; stages \texttt{v2\_pilot} (22 runs, 2.3 A6000-h) and \texttt{v2\_seeds} (290 runs, 47 or 133
+A6000-h). Six decisions left open (counting rule, decay rule, frozen embedding LR, recipe arm, GPU set, \texttt{abl\_wd0}
+leftovers). Not run.
+
+\subsection{Recipe 2: the LR-transfer figure \texttt{xfer100m\_w512} (20--23 November)}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+parametrization & \texttt{complete\_d\_p} (CompleteP Table 1 + Complete$^{(d)}$P unembedding), base width 256, \textbf{base depth 2} \\
+model & width 512, 8 heads of 64, SwiGLU 1,408, RMSNorm, RoPE, \texttt{inv\_head\_dim}, no QK-norm, no z-loss \\
+vocabulary & GPT-2 BPE cut to \textbf{32,768} ids; context 512 \\
+optimizer & AdamW $(0.9, 0.95)$, $\varepsilon = 10^{-8}$, no clipping \\
+weight decay & $\lambda = 0.1$ on embedding, hidden matrices, readout (hidden $\times m_w$, readout $\times m_w$; hidden $\times m_L^{\alpha-1}$, rule \texttt{relative}); none on gains \\
+schedule & 10\% warmup, linear decay to 0 \\
+horizon & $10^8$ tokens at every depth (3,051 steps of 32,768): 15.6 tokens per non-embedding parameter at depth 2, 1.3 at 24, 0.5 at 64 \\
+grid & depths 2, 4, 8, 12, 16, 20, 24, 32, 48, 64; $\alpha\in\{\frac12,1\}$; $\eta = 10^{-2}\times2^{k/2}$, $k=-3..4$; seed 0 \\
+GPUs & depths 2--12 on P4 (fp32), 16--64 on A6000 (bf16 + compile, 47 TFLOP/s at depth 24); depth 8 on both (bridge) \\
+extensions & E1 seeds 1--2 (depths 2--8, 5 central LRs); E2 $\alpha=\frac12$ with decay \texttt{independent} (depths 8, 12); E3 no decay ($\alpha=1$, depths 4, 8) \\
+high LRs & $\alpha = \frac12$, $\times5.66$--$\times32$ ($5.7\times10^{-2}$--$0.32$): arrays 62800, 62801, not started on 23 Nov. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+At depth 24 (from the run's parameter report): branch multiplier $0.083$ ($\alpha=1$) / $0.289$ ($\alpha=\frac12$);
+hidden LR multiplier $0.5$ / $0.144$; hidden decay $0.2$ / $0.058$; block $\varepsilon$ $4.2\times10^{-10}$ /
+$1.4\times10^{-9}$; readout init $0.01$, LR multiplier $0.5$. 110.6M parameters, of which 77.1M non-embedding.
+
+\subsection{Model sizes}\label{sec:sizes}
+Exact counts from \file{depthlab/compute.py} (untied embedding and readout, no biases; non-embedding = blocks + final
+norm). Training FLOPs = $6\times$ matmul parameters per token $+$ attention, times the tokens. $m_L$ uses each recipe's
+base depth (8 in recipe 1 and v2, 2 in recipe 2).
+
+{\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{longtable}{@{}lrrrrrrrrr@{}}
+\toprule
+recipe & width & depth & non-emb. & emb.+readout & total & tokens & tok./non-emb. & tok./total & PFLOP \\
+\midrule
+\endhead
+R1 Stage A & 256 & 4 & 3.21M & 2.10M & 5.31M & 50.0M & 15.6 & 9.4 & 1.6 \\
+ & 256 & 6 & 4.82M & 2.10M & 6.92M & 50.0M & 10.4 & 7.2 & 2.2 \\
+ & 256 & 8 & 6.43M & 2.10M & 8.52M & 50.0M & 7.8 & 5.9 & 2.9 \\
+ & 256 & 12 & 9.64M & 2.10M & 11.74M & 50.0M & 5.2 & 4.3 & 4.2 \\
+ & 256 & 16 & 12.85M & 2.10M & 14.95M & 50.0M & 3.9 & 3.3 & 5.4 \\
+ & 256 & 24 & 19.28M & 2.10M & 21.38M & 50.0M & 2.6 & 2.3 & 8.0 \\
+R1 \texttt{var} & 128 & 8 & 1.61M & 1.05M & 2.66M & 50.0M & 31.1 & 18.8 & 1.0 \\
+ & 128 & 16 & 3.22M & 1.05M & 4.26M & 50.0M & 15.5 & 11.7 & 1.8 \\
+R1 \texttt{var}/\texttt{scale} & 512 & 8 & 25.70M & 4.19M & 29.89M & 50.0M & 1.9 & 1.7 & 9.6 \\
+ & 512 & 16 & 51.40M & 4.19M & 55.59M & 50.0M & 0.97 & 0.90 & 18.6 \\
+ & 512 & 32 & 102.79M & 4.19M & 106.99M & 50.0M & 0.49 & 0.47 & 36.5 \\
+R2 \texttt{xfer100m} & 512 & 2 & 6.43M & 33.55M & 39.98M & 100.0M & 15.6 & 2.5 & 14.6 \\
+ & 512 & 4 & 12.85M & 33.55M & 46.40M & 100.0M & 7.8 & 2.2 & 19.0 \\
+ & 512 & 8 & 25.70M & 33.55M & 59.25M & 100.0M & 3.9 & 1.7 & 28.0 \\
+ & 512 & 12 & 38.55M & 33.55M & 72.10M & 100.0M & 2.6 & 1.4 & 37.0 \\
+ & 512 & 16 & 51.40M & 33.55M & 84.95M & 100.0M & 1.9 & 1.2 & 45.9 \\
+ & 512 & 20 & 64.25M & 33.55M & 97.80M & 100.0M & 1.6 & 1.0 & 54.9 \\
+ & 512 & 24 & 77.10M & 33.55M & 110.65M & 100.0M & 1.3 & 0.90 & 63.8 \\
+ & 512 & 32 & 102.79M & 33.55M & 136.35M & 100.0M & 0.97 & 0.73 & 81.8 \\
+ & 512 & 48 & 154.19M & 33.55M & 187.74M & 100.0M & 0.65 & 0.53 & 117.6 \\
+ & 512 & 64 & 205.59M & 33.55M & 239.14M & 100.0M & 0.49 & 0.42 & 153.5 \\
+v2 (planned) & 256 & 4 & 3.21M & 16.78M & 19.99M & 64.3M & 20 & 3.2 & 4.9 \\
+ & 256 & 8 & 6.43M & 16.78M & 23.20M & 128.5M & 20 & 5.5 & 13.0 \\
+ & 256 & 16 & 12.85M & 16.78M & 29.63M & 257.1M & 20 & 8.7 & 39.2 \\
+\bottomrule
+\end{longtable}}
+Per block: $4W^2 + 3WF + 2W$ = 0.80M (width 256), 3.21M (width 512). In recipe 2 the 32k-token embedding and readout
+are 84\% of the parameters at depth 2 and 14\% at depth 64, and every model beyond depth 8 sees fewer than 4 tokens per
+non-embedding parameter: the deep models are strongly under-trained at $10^8$ tokens.
+
+\subsection{Other configurations}
+The \texttt{fineweb\_2b\_*} runs (512 $\times$ 16, SwiGLU 1,024, \texttt{inv\_sqrt\_head\_dim}, LR $3\times10^{-4}$,
+clipping 1.0, $2\times10^9$ tokens) are a separate earlier experiment. They are not a control for the campaign and their
+lack of a plateau was never attributed to any setting.
+
+%==========================================================================================================================
+\section{Experiments and results, in order}\label{sec:results}
+
+\subsection{Pilot and Stage A (7--9 November)}\label{sec:stagea}
+\begin{itemize}[leftmargin=12pt]
+  \item Pilot optimum $\eta = 4\times10^{-3}$ at depth 8; Stage A vertex $\times0.92$ $[0.86, 0.97]$. The width-512
+        deep pilot ($d = 32$) was also best at $4\times10^{-3}$ (one seed each; width confounded with head dimension).
+  \item 8$\to$16: optimum $\times1.16$ ($\alpha=\frac12$), $\times1.13$ ($\frac34$), $\times1.78$ $[1.37, 4.3]$
+        ($\alpha = 1$); regret 0.015, 0.031, 0.037 nats. 8$\to$4: optimum at or below the grid edge; regret
+        0.066--0.105. Correlation of proxy and target landscapes $+0.47$, $+0.50$, $-0.07$.
+  \item Seed spread: median seed sd 0.03--0.05 nats against an LR effect of 0.11--0.16. A two-mode early phase (at
+        depth 8, $\times1.5$: 2 of 8 seeds escape fast, end 3.75 against 3.87--3.97). Step-250 deviation predicts the
+        final one ($r = 0.74$).
+  \item No persistent seed quality (1 of 7 cells nominally significant). Per-seed optimal shifts sd 0.44--0.60
+        $\log_2$, no diagonal advantage, no rank transfer.
+  \item \textbf{Follow-up (13 Nov.)}: seeds add noise, not a shift (polynomial decomposition at the null); the sd of
+        per-seed optima equals what noise produces in 6 of 7 cells. \textbf{Prefix coupling found in the code}: at
+        the same seed the depth-16 model shares the embedding and blocks 0--7 with the depth-8 model (50 of 51
+        tensors identical); so the ``uncoupled'' control was half-coupled and still showed nothing.
+  \item Regret with $k$ proxy seeds (8$\to$16): grid $0.054\to0.015$ ($\alpha=\frac12$, $k = 1\to8$), fitted
+        $0.025\to0.006$; $\alpha = 1$ bias-limited at 0.027--0.037. Proxy seeds help up to 2--4, then the drift of the
+        optimum dominates. The $R(k)$ formula fits for $k\ge2$, is 4 times too low at $k = 1$.
+\end{itemize}
+
+\subsection{Initialization Monte Carlo (9 November)}
+Width 512, $d=32$, 256 seeds, depths 8--128, forward only. Init-fluctuation exponents of $\mathrm{sd}(\text{proj})$:
+$+0.026$, $-0.249$, $-0.583$ against the predicted $0$, $-0.25$, $-0.5$ ($\alpha = \frac12, \frac34, 1$); the mean of
+$\mathrm{inc}_1$ gives $+0.051$, $-0.222$, $-0.540$ with intervals narrow enough to exclude the predictions. At
+$\alpha=\frac12$ successive differences decay as $L^{-0.6}$ to $L^{-0.8}$, slower than $1/L$. At $\alpha=1$ the branches
+vanish at init (a different limit); some differences do not shrink.
+
+\subsection{Stage S: \texttt{var} and \texttt{scale} (11--18 November)}
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{Noise}: per-run sd 0.061 nats at fixed config and LR (0.048--0.074 by shape); 0.176 at step 250, 0.061 at
+        the end; step-250 deviation predicts the final one ($r = 0.85$); same-seed correlation of deviations 0.05
+        (adjacent LRs), 0.01 (depths 8 and 16), $-0.03$ (the two $\alpha$): each run is a fresh draw.
+  \item \textbf{GPU numerics}: P4/P4 duplicates 49/49 bitwise equal; A6000/A6000 rms 0.019; A6000/P4 rms 0.067, max
+        0.21; copies diverge between steps 40 and 110.
+  \item \textbf{H10}: observed sd of per-seed shifts 0.33--0.73 $\log_2$; noise alone gives 0.36--0.74: per-seed shifts
+        are noise in all 12 cells.
+  \item \textbf{Width 512}: depth-8 optimum below the grid ($\le\times0.71$), so the width pilot's ``centre'' was wrong;
+        depth 32 (0.5 tokens per parameter): vertex $\times1.12\to\times2.36$ ($\alpha=\frac12$, 16$\to$32) and
+        $\times1.23\to\times1.68$ ($\alpha = 1$). The $\alpha$ ordering of the drift reverses at width 512.
+  \item \textbf{Pooled (18 Nov.)}: escape threshold $\eta_c$ correlates with the optimum (0.96 over 29 cells), ratio
+        1.2--2.0; at depth 8 $\eta_c$ falls with width ($\times1.65$, 1.38, 1.25); 4 times more heads lowers the optimum
+        by only 1.07--1.32.
+\end{itemize}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.9\linewidth]{../results/seed_transfer/scale/figS7_cross_gpu_pairs.png}
+\caption{\textbf{The same run on two GPU types.} Left: train loss of one configuration on a P4 and on the A6000; they agree to step 50, then the A6000 copy escapes the plateau about 50 steps later. Right: gap in final validation loss between the two copies of every cross-GPU pair, against the step; dashed: what two independent seeds give. Different GPU models give different runs: one GPU type per comparison.}\label{fig:crossgpu}
+\end{figure}
+
+\subsection{Theory checks E0 and the width-256 depth series (15--18 November)}
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{B10}: displacement slope in $\log L$ $-0.49$ ($\alpha=\frac12$), $-0.25$ ($\frac34$), $-0.02$ ($\alpha=1$)
+        at the lowest LR (predicted $-\frac12$, $-\frac14$, 0); shallower at higher LR ($-0.37$ at $\times2$).
+  \item \textbf{B4}: weights moved 1.3--7.1 times their initial RMS (Stage A), linearization error 0.93--1.04 per block,
+        tangent kernel changed by a factor 2--190: every network is far outside the perturbative regime. A displacement
+        of 0.1 would need depth $10^4$--$10^5$ (model).
+  \item \textbf{Adam $\varepsilon$}: $\sqrt{\hat v}$ is 1,100--9,900 times $\varepsilon$; no coordinate below it.
+  \item \textbf{Sub-networks}: at init the error is $\approx1$ at every $L'$ because the embedding (std 0.02) is no
+        larger than the block increments; after training it falls as $L'^{-0.7}$; block 0 acts as a second embedding.
+  \item \textbf{Depth series} (width 256, depths 4--24, 1,160 runs, no NaN up to $\times5.66$): vertices
+        $\times0.62\to1.24$ ($\alpha=\frac12$, 4$\to$16), $\times0.50\to1.26$ ($\alpha=1$); $\gamma = 0.45$, 0.53, 0.65.
+        Landscape asymmetric: slow rise below the optimum (0.01--0.05 per $\sqrt2$), a jump of up to 0.17 one step
+        above, then a plateau 0.11--0.34 above. Depth gaps: chain $(4,8,16)$ $p = 0.56$--$0.88$; chain $(6,12,24)$
+        $p = -0.19$ to $0.16$: gaps stop shrinking beyond depth 6--8 (1/L excluded at $\alpha = \frac34, 1$).
+  \item Seed main effect: none (1 of 16 cells, not significant after correction). Proxy regret 8$\to$16 with $k=8$:
+        0.015, 0.031, 0.050.
+\end{itemize}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\linewidth]{../results/seed_transfer/depth_series/figD1_landscapes_by_depth.png}
+\caption{\textbf{Recipe 1: the LR landscape moves with depth.} Seed-mean final loss (8 seeds) against the LR multiplier of $4\times10^{-3}$, depths 4--24, width 256, base depth 8; $\star$: best grid point. The optimum moves right with depth at every $\alpha$; above it the loss jumps (the cliff), then plateaus.}\label{fig:landscapes1}
+\end{figure}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\linewidth]{../results/seed_transfer/depth_series/figD2_optimum_noise_regret.png}
+\caption{\textbf{Recipe 1: optimum, noise, regret.} Left: vertex of the seed-mean landscape against depth, 95\% seed-bootstrap intervals ($\gamma = 0.45$, 0.53, 0.65 over depths 4--16). Middle: median sd over seeds of the final loss against the distance to the best LR (noise is largest one step above the optimum). Right: regret at depth 16 of the LR chosen at depth 8 (solid) or 4 (dotted) from $k$ proxy seeds: proxy seeds help up to 2--4, then the drift dominates.}\label{fig:optimum1}
+\end{figure}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\linewidth]{../results/seed_transfer/theory_checks/figT1_depth_scaling.png}
+\caption{\textbf{Theory checks at the end of training (recipe 1, LR $\times1$).} Hidden-weight displacement, linearization error and feature change against depth; dotted and dashed: the slopes $-\frac12$ ($\alpha=\frac12$) and 0 ($\alpha=1$) predicted by the parametrization. The exponents match; the magnitudes are far from the perturbative regime (weights moved several times their initial size).}\label{fig:theory1}
+\end{figure}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.75\linewidth]{../results/seed_transfer/theory_checks/figT2_subnetworks.png}
+\caption{\textbf{Sub-networks.} Relative error of the final residual stream when groups of consecutive blocks are applied in parallel (depth $L'$ sub-network), median over runs; dotted: slope $-\frac12$ expected in the NSF regime. At initialization the error does not fall (the 0.02 embedding is no larger than the block increments); after training it falls as $L'^{-0.7}$.}\label{fig:subnet}
+\end{figure}
+
+\subsection{NSF convergence analysis (14 November)}
+On Stage A, depth gaps shrink from step 750 on, with $p = 0.88$ $[0.34, 1.51]$ ($\alpha=\frac12$), 0.78, 0.56
+($\alpha=1$), between $1/\sqrt L$ and $1/L$; at $\alpha = \frac12$ the gap $E_8-E_{16}$ grows over training
+($0.005\to0.078$). The $1/\sqrt{LH}$ term cannot be isolated (no ordering with heads in \texttt{var}). Experiment N
+(each depth at its own 20 tokens per parameter, depths 4--64, 94 A6000-h) was designed and not built; the campaign moved
+to Jean-Zay. The later depth series (chain 6/12/24) undercuts the extrapolations of this report.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.85\linewidth]{../results/nsf_convergence/figN1_stage_a_depth_gaps.png}
+\caption{\textbf{Depth gaps during training (recipe 1).} Top: $E_4-E_8$ and $E_8-E_{16}$ over training (seed means, 5 LRs pooled); bottom: the apparent rate $p = \log_2$ of their ratio, grey band $p\in[\frac12,1]$. The gaps are ordered from step 250 on; the later chain $(6, 12, 24)$ shows them no longer shrinking.}\label{fig:gaps}
+\end{figure}
+
+\subsection{The drift against CompleteP: mechanism, audit, plateau (18 November)}
+\begin{itemize}[leftmargin=12pt]
+  \item Our rules equal CompleteP Table 1 row for row. The papers disagree with us at $\alpha=1$ (no drift), not at
+        $\alpha=\frac12$ (CompleteP sees $\gamma\approx0.3$).
+  \item Ten setup differences listed (base depth 8 vs 2, batch 32k vs 262k, attention, vocabulary 4,096 and context
+        512, decay 0.1 vs 0, norms and activation, final LR $0.1\times$ vs 0, $\varepsilon$, horizon, grid).
+  \item \textbf{Code audit}: no bug; coordinate check (CompleteP's Fig.~7 recipe): mean $|\Delta\text{logits}|$
+        1.80--1.92 at every depth; per-block change $\times L$ settles from depth 16 with base depth 2, still falling at
+        depth 64 with base depth 8 (our depths are pre-asymptotic). Clipping and $\varepsilon$ ruled out.
+  \item \textbf{Plateau probe} (local, one seed, 250 steps): the plateau is the unigram solution (entropy 6.99 nats);
+        the final stream becomes 99.98\% one common vector, 300 times the embedding RMS; base depth 2 (4.66) or
+        embedding $\times10$ (4.59) end lower at step 250 than our optimum (4.87); a final LayerNorm bias changes nothing.
+\end{itemize}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\linewidth]{../results/seed_transfer/lr_drift/figE1_escape_threshold.png}
+\caption{\textbf{The mechanism of the recipe-1 drift.} Left, middle: median step (8 seeds) at which the training loss first falls below 5, against the LR, per depth; above a threshold $\eta_c$ the escape from the unigram plateau slows down. Right: $\eta_c$ and the optimum against depth; they move together (correlation 0.96 over 29 cells, optimum $=\eta_c/(1.2$--$2.0)$).}\label{fig:escape}
+\end{figure}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.85\linewidth]{../results/seed_transfer/lr_drift/figE2_coord_check.png}
+\caption{\textbf{Coordinate check (CompleteP's recipe).} Left: per-block change after 10 steps, times $L$, relative to depth 64; it should be constant. With base depth 2 (dashed) it settles from depth 16, with base depth 8 (solid) it is still falling at 64. Right: logit change, flat in depth. The implementation has no depth-scaling error.}\label{fig:coord}
+\end{figure}
+
+\subsection{Ablations (19--20 November, cancelled 20 November)}
+Depth 4, $\alpha=1$, seeds 0--3 (best seed-mean loss, LR multiplier of $4\times10^{-3}$):
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lllX@{}}
+\toprule
+arm & depth 4 & depth 16 & reading \\
+\midrule
+baseline & 3.949 ($\times0.48$) & 3.663 ($\times1.44$) & $\gamma = 0.80$ (seeds 0--3) \\
+base depth 2 & 3.806 ($\times1.77$) & 3.638 (edge, flat $\times1.5$--$2.83$) & cliff gone; $\gamma$ not bounded \\
+embedding $\times10$ & 3.739 (edge) & \textbf{3.583} (edge) & best arm; optima above the grid \\
+batch $\times4$ & 3.656 ($\times0.59$) & partial (1 seed) & flatter high-LR side; optimum unchanged \\
+logits $\times1/N$ & 3.976 ($\times0.54$) & not run & predicted cliff shift $\times2$, got $\times1.27$ \\
+no decay & 3.958 ($\times0.48$) & not run & no effect at depth 4 \\
+Complete$^{(d)}$P-like & 4.025 ($\times0.53$) & not run & worse (+0.08); QK-norm and z-loss do not remove the plateau \\
+\texttt{cdpm}, 32k batch & 14 runs at 5.4--6.0 & -- & stuck on the plateau \\
+\bottomrule
+\end{tabularx}
+\end{center}
+\texttt{abl\_modlr}: the MLP wants $\times0.25$ (edge) at depth 4 and $\times0.64$ at 16 (a factor 2.6, like the whole
+network's drift): ``the drift lives in the MLP learning rate''; the embedding wants $\times4$ or more at both depths;
+the readout $\approx\times2.5$. Every arm that removes the plateau removes the cliff and lowers the loss; whether it
+removes the drift is unknown because its optima left the grid.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\linewidth]{../results/seed_transfer/ablation/figA1_ablation_landscapes.png}
+\caption{\textbf{Ablations of recipe 1} (seed means, seeds 0--3; dashed: depth 4, solid: depth 16; LR multiplier of $4\times10^{-3}$). Base depth 2 and embedding $\times10$ lower the loss and remove the cliff, with optima above the grid; batch $\times4$ flattens the high-LR side; logits $\times1/N$, no decay and the Complete$^{(d)}$P-like recipe do not help. The depth-16 halves of most arms were never run.}\label{fig:ablation}
+\end{figure}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.8\linewidth]{../results/seed_transfer/modlr/figM2_module_lr.png}
+\caption{\textbf{One module's LR changed at a time} ($\alpha=1$, rest at $4\times10^{-3}$, 2 seeds). Depth 4: the reference LR sits on the cliff, so lowering the attention or MLP LR helps. Depth 16: the MLP prefers $\times\frac12$, the embedding wants $\times4$ or more, the readout and norms are flat.}\label{fig:modlr}
+\end{figure}
+
+\subsection{Weight decay and noise floor (20 November)}
+\begin{itemize}[leftmargin=12pt]
+  \item Kosson et al.\ (arXiv:2510.19093): equilibrium $\|W\|\propto\sqrt{\eta/\lambda}$, relative update
+        $\approx\sqrt{2\eta\lambda}$. Stage A never left the transient ($\eta\lambda T = 0.61$, $\tau_\text{EMA} = 1.64$;
+        weights shrink $\approx28\%$ over a run), so decay cannot explain its drift; at v2 horizons $\tau$ would go
+        $1.3\to0.3$ from depth 4 to 16, a horizon-made depth effect.
+  \item Noise floor from 71 replicate pairs: same GPU model 34/41 bitwise equal, sd 0.0045; different models 0/30, sd
+        0.014; seed sd median 0.041. ``What limits the measurement is chaos, not the precision of the loss.''
+\end{itemize}
+
+\subsection{LR transfer in CompleteP's recipe (20--23 November)}\label{sec:xfer}
+281 of 310 runs analysed on 24 November (all seed-0 curves; E1--E3 81 of 82; $\alpha=\frac12$ at
+$\times5.66$--$\times32$ at depths 16--64, depths 2--12 running). Figures:
+\file{results/hp_transfer/xfer100m_w512/} \file{figX1_lr_transfer}, \file{analysis}, \file{lr_bands}, \file{high_lr}.
+
+\begin{center}\footnotesize\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lcccccccccc@{}}
+\toprule
+depth & 2 & 4 & 8 & 12 & 16 & 20 & 24 & 32 & 48 & 64 \\
+\midrule
+$\eta^*$, $\alpha = 1$ ($10^{-2}$) & 1.00 & 0.98 & 1.20 & 1.25 & 1.04 & 1.07 & 1.01 & 1.27 & 0.85 & 0.87 \\
+$\eta^*$, $\alpha = \frac12$ ($10^{-2}$) & 1.00 & 1.09 & 1.26 & 1.49 & 1.27 & 1.46 & 1.53 & 1.52 & 1.85 & 2.03 \\
+best, $\alpha = 1$ & 4.346 & 4.170 & 4.065 & 4.044 & 4.027 & 4.023 & 4.000 & 3.988 & 3.968 & 3.948 \\
+best, $\alpha = \frac12$ & 4.346 & 4.176 & 4.094 & 4.053 & 4.046 & 4.034 & 4.022 & 4.004 & 3.987 & 3.982 \\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{Transfer}: $\gamma = -0.04$ $[-0.16, 0.09]$ ($\alpha=1$, depths 2--64), $0.19$ $[0.05, 0.33]$
+        ($\alpha=\frac12$, 2--64; flat 1.3--1.5 from 12 to 32, then 1.85 and 2.0). Pooled parabola residual sd 0.017.
+        Bridge: A6000 minus P4 $+0.004$, same vertex. Depth 2 is shared by both $\alpha$ ($m_L = 1$).
+  \item \textbf{$\alpha = 1$ better at every depth} 4--64 by 0.006--0.034 (sign test $p\approx0.002$). At the optimum
+        the loss still falls by 0.04 per depth doubling from 16 to 64.
+  \item \textbf{Near-optimal bands}: common to every depth, $[0.81, 1.17]\times10^{-2}$ at $\delta = 0.01$ ($\alpha = 1$,
+        92\% of draws) and $[1.37, 1.65]$ (62\%) or $[1.17, 2.03]\times10^{-2}$ at $\delta=0.02$ (95\%) for
+        $\alpha=\frac12$. One grid LR at every depth 4--64: $\alpha = \frac12$ at $1.41\times10^{-2}$ within 0.008,
+        $\alpha=1$ at $10^{-2}$ within 0.036. Accepting any LR of the depth-8 band costs at most 0.008--0.024 at depths
+        12--32 and 0.03--0.05 at 48--64, for both $\alpha$.
+  \item \textbf{High LRs}: no run is non-finite. $\alpha = 1$ at $4\times10^{-2}$, depths 12--64, stalls at 5.5--5.7
+        from step 500, rises by 0.04--0.11 until step 1,000 and resumes only when the decaying LR reaches
+        $1.6$--$2.6\times10^{-2}$ (final 4.70--4.90); gradient norms stay normal. $\alpha=\frac12$ trains normally at
+        $4\times10^{-2}$ from depth 8. Model: the hidden matrices get $\eta\,m_L^{\alpha-1}$, only
+        $0.7$--$2\times10^{-2}$ at $\alpha=\frac12$; if the stall is set by the blocks, $\alpha=\frac12$ stalls at
+        $\eta\approx(2.8$--$4)\times10^{-2}\sqrt{m_L}$. \textbf{Test (24 Nov.)}: the $\alpha=\frac12$ edge (loss $+0.3$
+        above the best) is at $0.080$--$0.084$ at depths 16--32, $0.117$ and $0.098$ at 48 and 64: at the low end of the
+        prediction at depth 16, well below it at 64 ($0.16$--$0.23$). In block-LR units it falls from $0.029$ to
+        $0.017$, so the blocks set it only at depth 16. Past the edge $\alpha=\frac12$ shows gradient spikes (up to
+        $74$--$5{,}600$) and a collapse to $6.5$--$7$; $\alpha=1$ stalls with normal gradients. The $\alpha=1$ edge is
+        $0.030$--$0.033$ at every depth 12--64. At depth 4 the embedding and
+        readout (not depth-scaled) matter too.
+  \item \textbf{Seed noise (E1, 50 runs)}: pooled per-cell sd over 3 seeds 0.007 (depth 4), 0.011 (depth 8);
+        vertices of the 3-seed mean match the seed-0 ones within 0.2 octave. The
+        depth-2 seed-0 best (4.346 at $\times1.41$) is a lucky run, 0.06 below seeds 1 and 2; the depth-2 curve is flat
+        at $\approx4.40$.
+  \item \textbf{Decay (E2, E3, 31 of 32 runs)}: $\alpha=\frac12$ with \texttt{independent} decay (4 and 6 times
+        more decay at depths 8 and 12) is lower at every LR (best $-0.003$ and $-0.016$) but its optimum moves up
+        ($1.52\to1.73$ and $1.63\to2.28\times10^{-2}$): it does not remove the drift. No decay ($\alpha = 1$) is worse
+        by 0.01--0.07, growing with the LR, and breaks at $\times4$ at depths 4 and 8 ($+0.9$), where with decay it
+        trains.
+\end{itemize}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\linewidth]{../results/hp_transfer/xfer100m_w512/figX1_lr_transfer.png}
+\caption{\textbf{Main result: LR transfer across depth in CompleteP's recipe (recipe 2).} Final validation loss against the base LR, one curve per depth 2--64, width 512, $10^8$ tokens, seed 0; the dashed curve is the depth-8 bridge on the other GPU type. Right: parabola vertex against depth. At $\alpha=1$ the optimum stays at $\approx10^{-2}$ from depth 2 to 64; at $\alpha=\frac12$ it rises slowly. $\alpha=1$ ends lower at every depth but blows up at $4\times10^{-2}$ (triangles: final loss above 4.6).}\label{fig:xfer}
+\end{figure}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\linewidth]{../results/hp_transfer/xfer100m_w512/analysis.png}
+\caption{\textbf{Recipe 2: uncertainty.} Left: optimal LR against depth with 16--84\% parametric-bootstrap intervals (pooled noise sd 0.017) and the drift exponents $\gamma=-0.04$ $[-0.16, 0.10]$ ($\alpha=1$) and $0.19$ $[0.05, 0.33]$ ($\alpha=\frac12$). Middle: best loss against depth. Right: depth-8 bridge, A6000 (bf16) minus P4 (fp32), within the noise.}\label{fig:xferanalysis}
+\end{figure}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\linewidth]{../results/hp_transfer/xfer100m_w512/lr_bands.png}
+\caption{\textbf{Recipe 2: near-optimal bands.} Panels 1--2: LRs within 0.01 (dark) and 0.02 (light) nats of each depth's fitted minimum, with bootstrap intervals on the ends; grey: the interval common to all depths. Panel 3: worst regret at a deeper target when any LR of the proxy's 0.01-band is used. Panel 4: worst regret over depths 4--64 when one grid LR is used everywhere. A single LR is within 0.01--0.02 nats of optimal at every depth for both $\alpha$.}\label{fig:bands}
+\end{figure}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\linewidth]{../results/hp_transfer/xfer100m_w512/high_lr.png}
+\caption{\textbf{Recipe 2 at the highest LRs.} Left: training loss past the edge, depths 16, 32, 64: $\alpha=1$ at $4\times10^{-2}$ (solid) stalls at 5.5--5.7 with normal gradients and resumes only when the decaying LR is back to $\approx2\times10^{-2}$; $\alpha=\frac12$ at $0.113$ (dashed) stalls (depth 32) or spikes (16, 64) and recovers in the decay. Middle: final loss against the LR the hidden matrices actually get, $\eta\,m_L^{\alpha-1}$; grey band: where $\alpha=1$ goes from training to stalling; $\alpha=\frac12$ breaks at a block LR of 0.017--0.03. Right: stability edge (loss 0.3 above the best; bars 0.1 to 1.0) against depth, with the $\alpha=\frac12$ prediction if the blocks set it (band): $\alpha=1$ flat at 0.03, $\alpha=\frac12$ at 0.08--0.12, below the prediction beyond depth 16.}\label{fig:highlr}
+\end{figure}
+
+\subsection{Collapse on unseen inputs (23 November)}\label{sec:new23}
+\textbf{Collapse on inputs never seen} (\file{cluster/collapse_probe.py}, Figure~\ref{fig:collapse}). At
+initialization every network predicts the uniform distribution and its residual stream is already 47--85\% one vector
+shared by all positions, more so with larger branches ($\alpha=\frac12$ depth 16: 0.85; $\alpha=1$ depth 16: 0.47).
+After training, on validation text the shared part is 0.26--0.29. Rare but real text (the FineWeb windows with the
+rarest tokens) is handled normally: its loss equals the validation loss. The 269 token ids that never occur
+collapse the network again: the stream becomes 0.7--0.8 shared, its rank drops 4-fold, and 70--90\% of the predictions are
+among the 10 most frequent tokens, close to the unigram fallback of the early plateau. The cause is visible in the
+weights: those embedding rows received no gradient, only weight decay, and shrank from 0.020 to 0.013 while used rows
+grew to 0.09--0.15. They enter 7--12 times smaller than real tokens and the blocks' shared write dominates, the same
+small-embedding mechanism as the early plateau. Prediction: the no-decay runs (E3) collapse less on these tokens.
+
+\textbf{At $\alpha=\frac12$ against depth} (Figure~\ref{fig:collapsealpha}; \file{cluster/collapse_alpha_figure.py},
+data \file{results/collapse_probe/probe_depth_series.json}). Trained runs of recipe 2 at LR $10^{-2}$, seed 0, depths 2, 4,
+8, 12, 16, 20, 32; depth 64 only at $1.41\times10^{-2}$ (its best LR; the $10^{-2}$ weights did not finish downloading).
+At initialization, fresh networks of depths 128--1024 (the run's configuration with only the depth changed, no
+training). Same 32 sequences of 256 tokens per set for every model.
+\begin{itemize}
+  \item \textbf{Familiar text sharpens with depth.} Validation entropy falls from 4.62 (depth 2) to 4.16 (depth 64),
+        following the loss; the rarest natural windows stay within 0.1--0.17 nats of it at every depth.
+  \item \textbf{Never-seen tokens flatten with depth.} Entropy 7.5--7.9 up to depth 16, then 8.2--8.3 from depth 20 on,
+        above the unigram entropy (7.62). The KL to the unigram grows from 1.1 (depth 4) to 2.1--2.5 (depth $\ge 12$):
+        deep $\alpha=\frac12$ networks do not fall back to the unigram on these inputs, they predict something flatter than
+        it. Context does not help: at depth 64 the entropy is 8.2--8.3 from the first position to the 256th
+        (panel d), while for rare but seen tokens in random order it rises with the context, from 6.5 to 7.8.
+        $\alpha=1$ differs at depth 64 (one seed): entropy 7.64 but KL 5.6, a narrow prediction that is not the unigram.
+  \item \textbf{Collapse level after training does not depend on depth.} The shared share of the final stream is
+        0.27--0.30 on validation text at every depth, and 0.65--0.80 on never-seen tokens from depth 4 (0.55 at depth 2)
+        with no trend. Training removes the initial collapse on familiar inputs equally at every depth; on unfamiliar
+        ones the level is set by the shrunk embeddings, not by depth.
+  \item \textbf{At initialization the shared share saturates.} 0.53 (depth 2), 0.74 (4), 0.85 (16), 0.88 (64), then
+        0.89--0.90 at depths 128, 256, 512, 1024, with participation-ratio rank 0.019 of the width. With branches
+        $L^{-1/2}$ the random part of the stream stays of order one, so about 11\% per-position signal survives at any
+        depth. At $\alpha=1$ the share falls instead (0.66, 0.47, 0.09 at depths 4, 16, 64).
+\end{itemize}
+Caveats: one seed, one LR per depth; single jumps (the depth-12 shared share on never-seen tokens, 0.80) are within
+what a second seed would have to confirm. Depths 24 and 48 and depth 64 at $10^{-2}$ are still on the cluster.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\linewidth]{../results/collapse_probe/collapse_alpha0.5.png}
+\caption{\textbf{Collapse probe at $\alpha=\frac12$ against depth (recipe 2, LR $10^{-2}$, seed 0; depth 64 at
+$1.41\times10^{-2}$).} (a) Next-token entropy of the trained networks per input set; dotted: $\alpha=1$ at the same LR.
+(b) KL from the prediction to the unigram distribution. (c) Shared share of the final residual stream, trained (solid)
+and at initialization (dashed); hollow circles in the grey band are fresh untrained networks of depths 128--1024.
+(d) Entropy against position in the sequence, depth 64.}\label{fig:collapsealpha}
+\end{figure}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\linewidth]{../results/collapse_probe/collapse_probe.png}
+\caption{\textbf{Collapse probe (recipe 2, depths 4 and 16, both $\alpha$).} (a) Share of the final residual stream that is one vector shared by all positions, trained (bars) and at initialization (black ticks), by input set. (b) Trained networks: next-token entropy (bars) and KL from the unigram distribution (dots). (c) Shared share through the depth of the $\alpha=1$, depth-16 network. (d) Embedding row size by token frequency: never-seen tokens shrink, used tokens grow.}\label{fig:collapse}
+\end{figure}
+
+\subsection{Token clustering across layers (24 November)}\label{sec:cluster}
+\textbf{The measure.} Geshkovski, Letrouit, Polyanskiy and Rigollet (\emph{A mathematical perspective on
+Transformers}, arXiv 2312.10794, Fig.~1) histogram the pairwise inner products $\langle x_i, x_j\rangle$ of the
+normalized tokens of one prompt at every layer of ALBERT; clustering shows as mass growing at 1. Karagodin, Ge,
+Polyanskiy and Rigollet (\emph{Normalization in attention dynamics}, arXiv 2510.22026) treat Pre-LN as particles
+$x_i = r_i\theta_i$ whose direction $\theta_i = x_i/|x_i|$ is what the attention sees; the angular speed is divided
+by $r_i$, so in their toy model ($Q=K=V=I$, one unit of time per layer) tokens synchronize polynomially,
+$\mathrm{Var} \sim t^{-2}$, against $e^{-2t}$ for Post-LN, with $\mathrm{Var} = 1 - |\bar\theta|^2$. Our networks are
+Pre-LN with RMSNorm, which does not centre, so $\theta_i = h_i/|h_i|$ is exactly the direction each block's norm
+sees, up to its gain. \file{cluster/clustering_probe.py} records, at the input of every block (layer 0 is the
+embedding, layer $L$ the stream before the final norm), per sequence of 256 tokens with position 0 (the attention
+sink) left out: the histogram of the pairwise cosines, their mean, Var, the effective number of clusters
+$T^2/\sum_{ij}\langle\theta_i,\theta_j\rangle^2$ (1 for one cluster, $K$ for $K$ equal orthogonal clusters) and the
+token RMS $|h_i|/\sqrt{W}$. Runs: recipe 2, seed 0, LR $10^{-2}$ (depth 64 at $\alpha=\frac12$: $1.41\times10^{-2}$),
+$\alpha=\frac12$ at depths 2--64 and $\alpha=1$ at 4, 8, 16, 64, trained and at their initialization; fresh untrained
+networks at depths 128--1024 ($\alpha=\frac12$) and 128--512 ($\alpha=1$). Figures~\ref{fig:clusterheat}
+and~\ref{fig:clustercurves}; data \file{results/clustering/clustering.json}, figures by
+\file{cluster/clustering_figure.py}.
+
+\begin{itemize}
+  \item \textbf{At initialization, $\alpha=\frac12$ clusters to one cluster with a floor.} The mean cosine of the
+        final stream rises with depth, 0.56 (depth 2), 0.76 (4), 0.86 (16), 0.89 (64), then 0.89--0.90 at depths
+        128--1024; the effective number of clusters falls to 1.2. Var does not go to 0: it ends at 0.10--0.11 at
+        every depth from 64 to 1024. The same holds for every input set, real or random tokens: random weights do
+        not distinguish them.
+  \item \textbf{The initial profile has a limit in $l/L$, not in $l$.} For depths 128--1024 the curves of
+        Var against $l/L$ coincide (at $l/L = 0.1$, 0.2, 0.5 and 1: within 0.07, 0.03, 0.01 and 0.004), and fall
+        roughly as $(l/L)^{-0.63}$ over the second half. This is the diffusive scaling of $\alpha=\frac12$: each block
+        adds a random write of size $L^{-1/2}$, so after $l$ blocks the stream has moved by about $\sqrt{l/L}$. Small
+        depths approach the limit from the slow side. The layer-count rate $t^{-2}$ of the toy model is not what
+        we see; its assumptions ($Q=K=V=I$, no MLP, unit time per layer) are not ours.
+  \item \textbf{At initialization, $\alpha=1$ stops moving as depth grows.} Each block writes $1/L$, so $l$ random
+        writes move the stream by $\sqrt{l}/L \to 0$: the final mean cosine falls from 0.68 (depth 4) to 0.48 (16),
+        0.08 (64) and 0.01 (512), and the token RMS stays at the embedding's 0.02 (Figure~\ref{fig:clustercurves}c,f).
+        At large depth the $\alpha=1$ network starts as the identity, the $\alpha=\frac12$ network starts collapsed.
+  \item \textbf{After training, familiar text does not cluster, at either $\alpha$ and any depth.} On validation
+        text the final mean cosine is 0.24--0.30, Var 0.70--0.75, 7--9 effective clusters, no pair above 0.9.
+        Training undoes the initial collapse completely. $\alpha=1$ ends slightly more spread as depth grows
+        (effective clusters 7.5 at depth 4, 9.4 at depth 64); $\alpha=\frac12$ stays at 7.1--7.8. Inside the
+        depth-64 $\alpha=\frac12$ network the mean cosine peaks at 0.31 near $l/L = 0.1$, falls to 0.16 in the middle
+        layers and comes back to 0.30 at the end: the middle layers keep the tokens most apart.
+  \item \textbf{Unfamiliar inputs do cluster after training.} Never-seen tokens: 1.4--2.1 effective clusters, mean
+        cosine 0.66--0.83, up to 41\% of pairs above 0.9; rare natural windows 3.5--4.1 and rare tokens in random
+        order 2.9--4.2 clusters. This is the collapse of Section~\ref{sec:new23} seen through the Rigollet measure:
+        the clustering of initialization survives only where training never pushed the tokens apart.
+  \item \textbf{The stream grows.} Trained, the RMS jumps from the embedding's 0.14 to 1--4 within the first blocks
+        and reaches 2.5--11 at the last layer, larger for shallow networks (at $\alpha=\frac12$: 11 at depth 8, 3.9
+        at depth 64). In the Pre-LN picture this divides the late layers' angular speed by 10--70 against the first
+        layer.
+\end{itemize}
+Caveats: one seed, one LR per configuration, 32 sequences per set.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\linewidth]{../results/clustering/clustering_heatmaps.png}
+\caption{\textbf{Pairwise cosines of the token directions at every layer, depth 64} (after Geshkovski et al., Fig.~1).
+Each row of a panel is the histogram (log colour scale) of $\langle\theta_i,\theta_j\rangle$ over the token pairs of
+32 sequences; dashed: the mean. Top: $\alpha=\frac12$ (trained at LR $1.41\times10^{-2}$); bottom: $\alpha=1$ (LR
+$10^{-2}$). Left: initialization, validation text; middle: trained, validation text; right: trained, never-seen
+tokens. The column at cosine 1 in layer 0 is repeated tokens, which share an embedding.}\label{fig:clusterheat}
+\end{figure}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\linewidth]{../results/clustering/clustering_curves.png}
+\caption{\textbf{Token clustering against layer and depth (recipe 2, seed 0, validation text unless stated).}
+(a, b) Mean pairwise cosine against $l/L$, trained (solid), at initialization (dashed), fresh untrained networks
+(dotted), for $\alpha=\frac12$ and $\alpha=1$. (c) Final-layer mean cosine against depth. (d) Var $=1-|\bar\theta|^2$
+at initialization against $l/L$, log-log: the $\alpha=\frac12$ curves converge as depth grows; $\alpha=1$ (dashed)
+stays near 1. (e) Effective number of clusters of the trained final stream, per input set. (f) Token RMS through the
+network, trained (upper bundle) and at initialization (lower).}\label{fig:clustercurves}
+\end{figure}
+
+%==========================================================================================================================
+\section{The impact of the seed}\label{sec:seed}
+
+Every run of the campaign uses one data order; ``seed'' means the initialization seed. A \emph{cell} is one
+configuration and LR; the \emph{deviation} of a run is its final validation loss minus the mean over the seeds of its
+cell. Recipe 1 has 8 seeds per cell (1,927 runs at width 128--512, depths 4--32, after merging identical runs across
+stages); recipe 2 has seeds 0--2 at depths 2--8 and the 5 central LRs. Script: \file{cluster/seed_effects.py}.
+
+\subsection{How large is it?}
+In recipe 1 the seed matters, but less than the LR (Figures~\ref{fig:seedland} and~\ref{fig:seedsize}): at each cell's
+best LR the sd over seeds is 0.026 nats (median over 31 cells) against an LR effect of 0.18 over the grid. The spread
+depends on where the LR sits: 0.013--0.03 below the optimum, 0.08 half an octave above it, where some seeds escape the
+early plateau and others do not (the ``cliff''). It does not fall with width or with the number of heads: 0.023, 0.025,
+0.041 at widths 128, 256, 512 with head dimension 16, and 0.024, 0.036, 0.033 with head dimension 64 (2 to 32
+heads). In recipe 2 the spread at the best LR is 0.012 (5 cells, 3 seeds each, so each value is uncertain by about
+50\%), between the two replicate floors (0.0045 for identical runs on one GPU model, 0.014 across GPU models); but the
+landscape is flat over the central LRs (0.02--0.04), so relative to the LR effect the seed is not negligible there.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\linewidth]{../results/seed_effects/fig_seed_landscapes.png}
+\caption{\textbf{Per-seed landscapes.} Final validation loss of every seed (thin lines) and the seed mean (thick) against the LR. Top: recipe 1, width 256, 8 seeds, depths 8 (shared by every $\alpha$), 16 and 24. Bottom: recipe 2, width 512, seeds 0--2 at the central LRs and seed 0 alone outside them. Recipe 1: seeds agree below the optimum and scatter above it. Recipe 2: the curves are flat and the seeds differ by about 0.01; at depth 2 seed 0's best point is a lucky run, 0.06 below seeds 1 and 2.}\label{fig:seedland}
+\end{figure}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\linewidth]{../results/seed_effects/fig_seed_size.png}
+\caption{\textbf{Size of the seed effect.} (a) sd over seeds of the final loss against the distance (in octaves) from the cell's best LR, median and interquartile range over cells: largest just above the optimum. (b) Recipe 1, width $\times$ head-dimension factorial, LRs $\times0.71$--$\times1.41$: median sd over cells against width; it does not fall with width or with the number of heads. Dotted: same-seed replicates (mixed GPU types). (c) One dot per cell: sd over seeds at the cell's best LR against the range of the seed-mean loss over the cell's LR grid; dotted: replicate floors.}\label{fig:seedsize}
+\end{figure}
+
+\subsection{Is the seed a property of the run?}
+No (Figure~\ref{fig:seedid}). The final deviation is largely set at the first evaluation (step 250 of 1,525; $r = 0.76$
+over 1,927 runs): it is made during warmup, by when the run escapes the early plateau. After that, nothing of the seed
+carries over. The same seed one LR step up: $r = 0.10$ (1,670 pairs). The same seed at depths 8 and 16, whose
+initializations share the embedding and the first 8 blocks bit for bit (Figure~\ref{fig:coupling}): $r = -0.01$ (294
+pairs). The same seed at $\alpha = \frac12$ and 1, with identical initial weights: $r = 0.12$ (621 pairs). Each seed's own
+best LR crosses the others' from one depth to the next. The formal tests agree (Figure~\ref{fig:noisetests}): the
+deviations have no per-seed shift, and the spread of per-seed optima is what pure noise produces in 6 of 7 cells.
+A seed is a fresh draw of a chaotic early phase, redrawn by any change of LR, depth, $\alpha$ or GPU.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\linewidth]{../results/seed_effects/fig_seed_identity.png}
+\caption{\textbf{Is the seed a property of the run?} Deviations from the seed mean of the cell, recipe 1. (a) First evaluation (step 250) against the end: the gap is set early. (b)--(d) The same seed in two related cells: one LR step apart, depth 8 against 16, $\alpha=\frac12$ against 1; correlations near zero. (e) Each seed's own best grid LR against depth at width 256: seeds cross.}\label{fig:seedid}
+\end{figure}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.85\linewidth]{../results/seed_transfer/stage_a/fig10_noise_tests.png}
+\caption{\textbf{Per-seed structure is noise (Stage A, recipe 1).} Grey bars: the 95\% range of each statistic when the seeds are shuffled within each LR (pure noise); dots: measured. Left: shares of a polynomial decomposition of each seed's deviation from the seed mean; a seed that shifts the landscape would raise the linear share. Right: spread of each seed's own optimal LR, inside or below the noise range in 6 of 7 cells.}\label{fig:noisetests}
+\end{figure}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.8\linewidth]{../results/seed_transfer/stage_a/fig11_init_coupling.png}
+\caption{\textbf{The ``uncoupled'' seeds were half-coupled.} Initial weights at one seed on a common depth axis. Top: depth 8. Middle: depth 16 as the code draws it: blocks 0--7 are the depth-8 blocks bit for bit but fill only the first half of the network. Bottom: the Brownian refinement the protocol planned (never built), where each depth-8 block splits into two children at the same place in depth.}\label{fig:coupling}
+\end{figure}
+
+\subsection{Does the seed effect disappear with training time?}
+Figure~\ref{fig:seedtime} plots the spread over init seeds
+(one data order) of the validation loss at every evaluation. In recipe 1 the spread is largest at step 250 (the
+plateau escape) and falls by steps 500--750; at the good LRs ($\times0.5$--$\times1$) it then rises again to
+0.015--0.05 by the end, and at $\times1.5$--$\times2$ it keeps falling but stays at 0.06--0.15. In recipe 2 it is
+0.002--0.02 from step 600 on, except depth 2 at $\times1.41$, where one seed separates late (0.005 at step 1,525,
+0.035 at the end). So within one schedule the seed effect does not vanish: the early differences are forgotten, but
+later phases can separate seeds again. The draft's theory predicts that at $\alpha=\frac12$ the seed variance converges to
+a nonzero limit with depth, and its toy example shows the variance vanishing on the fitted inputs but not elsewhere. A
+horizon ladder (same model, 25M to 400M tokens, 8 seeds) is proposed to test the time dependence; not run.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\linewidth]{../results/seed_spread/seed_spread_time.png}
+\caption{\textbf{Seed spread against training step.} Standard deviation over init seeds of the validation loss (log scale). Left: recipe 1, 8 seeds, depths 8 and 16, LR multipliers of $4\times10^{-3}$. Right: recipe 2, 3 seeds (each sd is uncertain by about $\pm50\%$), depths 2--8. Grey line: sd of same-seed replicates on one GPU model (recipe 1).}\label{fig:seedtime}
+\end{figure}
+
+\subsection{What it costs in transfer}
+Because per-seed optima are noise, the right object to transfer is the population optimum. With $k$ proxy seeds at
+depth 8 the regret at depth 16 falls from 0.054 ($k = 1$) to 0.015 ($k = 8$) on the grid at $\alpha = \frac12$ (fitted
+curves: 0.025 to 0.006); 2--4 seeds reach the floor, after which the drift of the optimum dominates, and at $\alpha = 1$
+the regret is bias-limited at 0.027--0.037 (Figure~\ref{fig:regretk}). In recipe 2 the optimum does not drift at
+$\alpha = 1$ and the seed spread is 0.01, so one proxy seed already sits within the 0.01--0.02 band. The draft's theory
+predicts that at $\alpha = \frac12$ the seed variance tends to a nonzero limit with depth and decays at $\alpha = 1$;
+this has not been measured (it needs several seeds at several depths in one recipe).
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.75\linewidth]{../results/seed_transfer/stage_a/fig7_regret_vs_k.png}
+\caption{\textbf{Regret against the number of proxy seeds} (recipe 1, depth 8 $\to$ 16, averaged over all subsets of the 8 seeds). Solid: from the grid; dashed: from fitted curves; dotted: the model $R(k)\approx\frac{c_t}{2}[b^2 + \sigma^2/(k c_0^2)\cdot\frac{N-k}{N-1}]$; grey: its bias part and the per-run floor.}\label{fig:regretk}
+\end{figure}
+
+%==========================================================================================================================
+\section{What we understand (synthesis)}\label{sec:understanding}
+
+\begin{enumerate}[leftmargin=14pt]
+  \item \textbf{The early plateau sets the LR landscape of the first recipe.} With base depth 8 the branches are
+        $4^\alpha$ times larger than with base depth 2 at the same depth, and the 0.02 embedding is swamped: the network
+        collapses to the unigram solution, and escaping it requires a low LR. The escape threshold rises with depth,
+        and the optimum follows it. This explains the drift, the cliff above the optimum, the large and early-made
+        noise, and why the papers (base depth 2) do not see the $\alpha=1$ drift. The second recipe confirms the
+        direction: with base depth 2 (and the other changes), $\alpha=1$ transfers.
+  \item \textbf{Seed effects at this scale are chaos, not structure.} Final-loss differences between seeds are made in
+        the first few hundred steps and redrawn by any change (LR $\times\sqrt2$, another GPU). Per-seed optima, seed
+        quality and seed ranks do not carry over. Distributions over seeds are measurable; pathwise statements need
+        identical arithmetic and an explicit coupling, which does not exist yet.
+  \item \textbf{$\alpha = 1$ against $\alpha = \frac12$.} At the same nominal LR, $\alpha=\frac12$ gives every hidden
+        matrix $m_L^{-1/2}$ less LR. That is why its optimum rises with depth, why it tolerates higher nominal LRs, and
+        (with CompleteP's ``lazy blocks'' argument) why it ends higher at every depth. $\alpha = 1$ uses its blocks
+        fully, transfers in LR, and has a sharp edge that also transfers.
+  \item \textbf{The theory's regime is not the trained regime.} Displacement exponents match the parametrization, but
+        every trained network is far from linear and from initialization; depth gaps at $5\times10^7$ tokens stop
+        shrinking beyond depth 6--8. Question B needs snapshots early in training, the theorem's own model (E1 bridge),
+        or compute-optimal horizons.
+  \item \textbf{Tolerance matters more than the point optimum.} The near-optimal band at 0.01 nats is 1--2 octaves
+        wide; a drift smaller than that is irrelevant in practice. Transfer statements should be made at a stated
+        tolerance.
+  \item \textbf{Measurement.} One GPU type per curve; replicates inside every stage; noise estimated from runs, not from
+        bitwise duplicates; grids dense above the optimum; label every number as measured, model or proposal.
+\end{enumerate}
+
+%==========================================================================================================================
+\section{Mistakes, bugs and things that did not work}\label{sec:mistakes}
+
+\subsection{Code bugs and operational failures}
+\begin{longtable}{@{}p{1.6cm}p{6.2cm}p{8.0cm}@{}}
+\toprule
+date & what & consequence and fix \\
+\midrule
+\endhead
+13--19 Nov. & The z-loss change held the logits (256 MiB) during backward. & All 196 depth-16 ablation runs OOMed at step 1 on the P4s; no depth-16 $\gamma$ for any arm. Fixed with \texttt{del logits} (19 Nov.); the unit tests could not catch it. \\
+15 Nov. & Depth-24 runs of \texttt{stage\_a\_ext} at microbatch 32 on 8 GB GPUs. & 97 runs OOMed at step 0; rerun on the A6000/T4. \\
+18--20 Nov. & Failed run folders without a checkpoint block the array. & 28 \texttt{abl\_wd0} directories must be deleted before a rerun; an OOM at step 1 is never retried. \\
+7--13 Nov. & \texttt{SBATCH\_EXCLUDE} set but not applied; \texttt{var} submitted to all nodes instead of the A6000 alone. & Stage A and \texttt{var} mix P4, T4, A6000 within series; part of the ``seed structure'' was cross-GPU chaos. \\
+19 Nov. & The A6000 stayed excluded after its benchmark. & About one hour idle. \\
+21 Nov. & \texttt{memory\_gb()} underestimated P4 activations by a factor 2 (and overestimated elsewhere). & Microbatches fixed by measurement. \\
+31 Oct. & Muon orthogonalization diverged for large updates (fixed); Muon ignores the preset's LR multipliers. & Earlier Muon runs not comparable; Muon unusable with depth/width scaling as is. \\
+-- & The code hash is recorded but not enforced on resume; the cluster copy is not a git checkout. & Editing \texttt{depthlab/} during a job chain changes later jobs silently. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Design and protocol errors}
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{A fixed $5\times10^7$-token budget} for every model: 0.5--9 tokens per parameter, under-trained
+        (identified as a major protocol error on 13 November). The optima measured there depend on the horizon.
+  \item \textbf{Grids too narrow}: the Stage A grid did not bracket the depth-4 optima nor $\alpha=1$ at depth 16; width
+        512 depth 8 was below the \texttt{var} grid; the base-depth-2 and emb$\times10$ ablations left the grid, so their
+        $\gamma$ is unbounded.
+  \item \textbf{Base depth 8} was never tuned, and turned out to be the main cause of the plateau; so was the init
+        $\sigma = 0.02$ and the small embedding.
+  \item \textbf{A one-seed width pilot} put the width-512 optimum at the centre; \texttt{var} found $\le\times0.71$.
+  \item \textbf{Ablations cancelled} on 20 November before their depth-16 halves: the main question (does base depth 2
+        remove the drift in the first recipe?) stayed unanswered there.
+  \item \textbf{45 of 75 \texttt{scale} runs} duplicated \texttt{var} runs (about 650 PFLOP spent on duplicates).
+  \item \textbf{Seed-conditioned transfer never tested}: the coupling (Brownian refinement, counter-based init) was
+        specified but never implemented, so H2--H9 have no data.
+\end{itemize}
+
+\subsection{Analysis errors corrected later}
+\begin{longtable}{@{}p{1.6cm}p{6.8cm}p{7.4cm}@{}}
+\toprule
+date & earlier claim & correction \\
+\midrule
+\endhead
+7--13 Nov. & ``The seed integer is shared but the draws are not aligned across depths.'' & Wrong (13 Nov.): the deeper model contains the shallower model's embedding and first blocks bit for bit. The docstring of \file{cluster/seed_transfer.py} still says ``not aligned''. \\
+13 Nov. & Noise floor from replicate runs (0.004--0.015). & 4.5--12 times too small (14 Nov.): P4 replicates are the same computation. The noise-corrected H10 variances in \file{var/analysis.json} should not be used; the code still computes them. \\
+7 Nov. & Smaller seed spread at $\alpha=1$. & 9 Nov.: it came from the top-LR tail; median spreads are similar. \\
+13 Nov. & A neighbour-LR correlation of $-0.06$ quoted as evidence. & Retracted as a weak statistic; replaced by the decomposition and shuffle tests. \\
+14 Nov. & Width-512 8$\to$16 shift of $+0.66/+0.80$ (in chat). & Only bounded below, $\ge+0.16/+0.30$: the depth-8 points were within one standard error. \\
+14 Nov. & NSF rate $p = 0.56$--$0.88$ and extrapolated $E_{16}-E_\infty$. & The $(6,12,24)$ chain (18 Nov.) gives $p\approx0$: the extrapolations do not hold. \\
+16 Nov. & Depth-24 optimum $\times1.51$ ($\alpha = \frac12$, 6--7 seeds); high-LR seed sd 0.07--0.10 (2 seeds). & $\ge\times2$ (edge) with 8 seeds; sd $\approx0.06$. \\
+18 Nov. & ``The horizon is not a difference with CompleteP.'' & CompleteP trains 6 times more tokens per non-embedding parameter (8 times the batch, similar steps). \\
+19 Nov. & ``The H2 arm is the only one that changes the picture.'' & True for the loss and the cliff; its $\gamma$ is unbounded because the optima left the grid. \\
+23 Nov. & Attention note v2: the $1/d$ logit scale derived from $d\to\infty$. & The code keeps $d$ fixed and adds heads; corrected in v3 (red passages kept). \\
+23 Nov. & ``$\alpha=1$ is riskier than $\alpha = \frac12$ when transferring a proxy's whole band'' (from a scratch fit). & With the analysis script's fit window, both $\alpha$ cost the same (0.008--0.024 at depths 12--32). \\
+23 Nov. & ``18 tokens per non-embedding parameter at depth 2'' (code docstring, protocol). & 15.6 (6.43M non-embedding parameters). \\
+\bottomrule
+\end{longtable}
+
+\subsection{Process mistakes in the work with the assistant}
+\begin{itemize}[leftmargin=12pt]
+  \item Cluster-command placeholders were filled with unrelated configurations, and five unwanted
+        $512\times16$ runs (about 18 GPU-days) were launched. Rule since then: commands follow the protocol, and the
+        GPU-hours are stated first.
+  \item The Jean-Zay protocol was first written around the NSF question only and dropped the campaign's core question
+        (the seed variance of the transfer estimator); it was rewritten to cover both (14 Nov.).
+  \item The first NSF design trained every depth for one shared length and used an ``annealed-branch'' scheme; corrected
+        to each depth at its own 20 tokens per parameter.
+  \item Numbers given in chat without a label (measured, model, proposal) confused the reading; reports now label them.
+  \item Report tables are shared files: recompiling the 7 November interim report now pairs its 3-seed text with
+        8-seed tables.
+\end{itemize}
+
+\subsection{Ideas that did not work}
+\begin{itemize}[leftmargin=12pt]
+  \item Logits $\times1/N$ (H4): the cliff moved by $\times1.27$, not $\times2$, and the loss got worse; in theory it
+        freezes attention as heads are added (attention note, Section 3).
+  \item Complete$^{(d)}$P's recipe (QK-norm, z-loss, LayerNorm) in our first recipe: worse by 0.08 at depth 4; at a
+        32k batch the \texttt{cdpm} runs stayed on the plateau.
+  \item No weight decay: no effect at depth 4 in the first recipe; worse by 0.02--0.05 in the second.
+  \item A final LayerNorm bias against the plateau: no change. A low LR avoids the visible plateau but costs more than
+        it saves.
+  \item Per-seed LR tuning: reusing a seed's own optimum costs 0.095 nats against 0.030 for the population optimum
+        ($\alpha=\frac12$, 8$\to$16).
+  \item The sub-network test at initialization in the practical model (blocked by the small embedding).
+  \item Reading depth convergence from end points at a fixed LR while the optimum moves.
+\end{itemize}
+
+%==========================================================================================================================
+\section{Open questions, pending runs, decisions}\label{sec:open}
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{Running on Ceremade (24 Nov.)}: 62800 (P4, $\alpha=\frac12$ $\times5.66$--$\times32$, depths 2--12),
+        the last E2 run, and \texttt{abl\_wd0} at depth 16 on the T4s (62380).
+  \item What sets the $\alpha=\frac12$ edge beyond depth 16, where it is below its block-LR prediction (embedding,
+        readout, gains)? Answered for depth 16 only: there the blocks set it.
+  \item What makes the $\alpha=\frac12$ optimum rise with depth, now that the decay rule is ruled out (E2)?
+  \item Does transfer hold at compute-optimal horizons (20 tokens per parameter), and with several seeds?
+  \item Is the $\alpha=1$ edge at $\approx3\times10^{-2}$ set by attention (logit growth) or the MLP? Needs per-block
+        diagnostics or snapshots (not fetched).
+  \item Question B: needs the E1 bridge model and early snapshots; not started.
+  \item Seed-conditioned transfer: needs the coupled initialization; not implemented.
+  \item Jean-Zay: pipeline built (\file{cluster/jeanzay/}), account, QoS and modules not configured; protocol decisions
+        D1, D3--D13, D15 open (D2, 20 tokens per parameter, and D14, E0, decided).
+  \item Attention scale: \texttt{inv\_head\_dim} kept; CompleteP's ``$Q^\top K/N$'' read as $N$ = base width would be
+        $\mu$P-consistent; not tested across widths.
+\end{itemize}
+
+%==========================================================================================================================
+\section{Inconsistencies in existing reports}\label{sec:inconsistencies}
+To fix before reusing numbers:
+\begin{itemize}[leftmargin=12pt]
+  \item Scale report: width-512 depth-32 $\alpha=\frac12$ optimum ``inside the grid, $\times2.36$'' (Section 2) against
+        ``$\ge\times2.83$, edge'' (Appendix A); depth-24 $\alpha=\frac12$ ``$\ge\times2$'' against ``$\ge\times2.83$'';
+        $\eta_c > \times2.83$ at depth 24 although its grid stops at $\times2$; \texttt{scale} displacement 1.7--3.2 times
+        (scale report) against 0.9--4.8 (theory report). The differences come from two vertex methods and two scripts.
+  \item Theory report: header run count (1,160 for the depth series against 1,327 checkpoints); the regret floor is
+        called ``drift of the optimum'' in one section and ``bias'' in another.
+  \item Stage A (9 Nov.): ``R pop'' 0.030 against the transfer regret 0.015 for the same cell (different averaging);
+        init exponents of $\mathrm{mean}(\mathrm{inc}_1)$ have intervals that exclude the predictions while the report
+        says ``supported''.
+  \item CompleteP comparison: H3 escape steps 190--285 (table) against 270--285 (text); bigram entropy 4.81 against 4.79
+        (audit).
+  \item Weight-decay naming: \file{depthlab/config.py} attributes \texttt{independent} to Kosson et al.; the LR-transfer
+        stage calls \texttt{relative} ``Kosson-style'' and \texttt{independent} ``Kosson's rule transposed''.
+  \item Stale documentation: \file{docs/iteration_testing_notice.tex} and \file{docs/USER_GUIDE.md} say fp16 is not
+        implemented and bf16 untested; \file{PROGRESS.md} says LayerNorm is rejected;
+        \file{docs/reuse_and_departures.md} says the tokenizer is not chosen; the campaign protocol gives a 12 GB
+        memory budget and a 7-point grid (the code uses 7 GB and 5 points).
+\end{itemize}
+
+%==========================================================================================================================
+\appendix
+\section{Files}\label{app:files}
+\begin{longtable}{@{}p{8.6cm}p{7.2cm}@{}}
+\toprule
+file & content \\
+\midrule
+\endhead
+\file{docs/seed_conditioned_transfer_campaign.md} & campaign protocol, H1--H10, stages A--G \\
+\file{docs/jean_zay_protocol.tex} & Jean-Zay protocol, questions A and B, where we stand, decisions D1--D15 \\
+\file{docs/parameterization_spec.md} & scaling rules per role and preset, departures from the papers \\
+\file{docs/attention_qk_scaling.tex} & attention scaling note (v4) \\
+\file{docs/cluster_operations_note.tex} & Ceremade GPUs, scheduling, failure modes \\
+\file{results/seed_transfer/report_2026-11-07_stage_a_interim.tex} & pilot and Stage A, 3 seeds \\
+\file{results/seed_transfer/report_2026-11-09_stage_a.tex} & Stage A complete, deep pilot, init MC \\
+\file{results/seed_transfer/report_2026-11-13_stage_a_followup.tex} & seed effects, prefix coupling, $R(k)$ \\
+\file{results/seed_transfer/report_2026-11-13_stage_s_setup.tex} & \texttt{var} and \texttt{scale} setup \\
+\file{results/seed_transfer/report_2026-11-14_scale_partial.tex} & Stage S results, noise, GPU numerics, pooled analysis \\
+\file{results/seed_transfer/report_2026-11-15_theory_checks.tex} & E0 and the width-256 depth series \\
+\file{results/nsf_convergence/report_2026-11-14_nsf_convergence.tex} & NSF convergence, experiment N \\
+\file{results/seed_transfer/report_2026-11-18_lr_transfer_vs_completep.tex} & drift mechanism, plateau, ablations \\
+\file{results/seed_transfer/report_2026-11-18_code_audit.tex} & audit, coordinate check, Complete$^{(d)}$P options \\
+\file{results/seed_transfer/report_2026-11-20_weight_decay_and_v2.tex} & Kosson reading, ablations at stop, noise floor, v2 \\
+\file{results/hp_transfer/xfer100m_w512/} & LR-transfer figure, analysis, bands, high-LR figure \\
+\file{cluster/seed_transfer.py}, \file{cluster/hp_transfer.py}, \file{cluster/seed_v2.py} & stage definitions \\
+\file{cluster/hp_transfer_analysis.py} & noise, bootstrap, drift, bands, high-LR diagnostics \\
+\bottomrule
+\end{longtable}
+
+\end{document}

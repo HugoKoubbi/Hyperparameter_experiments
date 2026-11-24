@@ -4,9 +4,9 @@
 # Every value can also be overridden from the environment (export JZ_QOS=... before the command).
 
 # --- edit me -------------------------------------------------------------------------------
-JZ_USER="${JZ_USER:-ujc36dv}"           # Jean-Zay login (e.g. uxx12ab)
+JZ_USER="${JZ_USER:-ujc36dv}"                 # Jean-Zay login (e.g. uxx12ab)
 JZ_HOST="${JZ_HOST:-jean-zay.idris.fr}"         # reachable only from IP addresses registered with IDRIS
-JZ_ACCOUNT="${JZ_ACCOUNT:-CHANGE_ME}"           # sbatch --account, the GPU allocation: <project>@a100 or <project>@h100 (idrproj)
+JZ_ACCOUNT="${JZ_ACCOUNT:-AD011018455@a100}"           # sbatch --account, the GPU allocation: <project>@a100 or <project>@h100 (idrproj)
 JZ_CONSTRAINT="${JZ_CONSTRAINT:-a100}"          # sbatch -C: a100 | h100 (must match the account's @ suffix)
 JZ_QOS="${JZ_QOS:-CHANGE_ME}"                   # production QoS for that partition (preflight lists yours)
 JZ_QOS_DEV="${JZ_QOS_DEV:-CHANGE_ME}"           # short development QoS, for the preflight smoke job

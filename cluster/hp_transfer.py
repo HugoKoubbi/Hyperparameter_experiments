@@ -10,7 +10,7 @@ Recipe: CompleteP's parametrization with Complete^(d)P's corrections, Kosson-sty
     hidden lambda x m_L^(alpha-1) (param.depth_weight_decay = relative): 1/sqrt(m_L) at alpha 1/2, constant at alpha 1.
   - CompleteP's schedule: 10% linear warmup, linear decay to 0. AdamW (0.9, 0.95), eps 1e-8.
   - Width 512 (8 heads of 64, SwiGLU 1,408), depths 2, 4, 8, 12, 16, 20, 24, 32, 48, 64 (32-64 added 21 Nov. while
-    waiting for the A6000); 100M tokens for every depth, i.e. 18 tokens per non-embedding parameter at depth 2, 1.3 at
+    waiting for the A6000); 100M tokens for every depth, i.e. 15.6 tokens per non-embedding parameter at depth 2 (6.43M), 1.3 at
     24 and 0.5 at 64
     (3,051 steps of 64 x 512 tokens); GPT-2's BPE cut to 32,768 ids (data/fineweb_2b_gpt2_32k).
   - Base LR 1e-2 x 2^(k/2), k = -3..4 (3.5e-3 .. 4e-2); seed 0.
@@ -34,6 +34,10 @@ above its best (alpha 1 already 0.7-0.9 above from depth 12), so its stability e
 (5.7e-2 .. 0.32), each depth on the GPU type and microbatch of its seed-0 curve, lowest LR first (the top ones can be
 cancelled once a curve has diverged). Divergence = non-finite loss (depthlab stops the run); a blown-up but finite
 run trains to the end.
+
+Lower LRs for alpha = 1 (24 Nov.; LOW_MULTS, classes p4_lo and a6000_lo): at x0.35 = 3.5e-3 alpha 1 is only 0.03-0.07
+above its best, so the left arm of the parabola is barely seen. x0.25, x0.177, x0.125 (2.5e-3 .. 1.25e-3; 2.5-3 octaves
+below the optimum), same GPU type and microbatch as the seed-0 curve, highest LR first (nearest the optimum).
 
 Jean-Zay (--cluster jeanzay, stage xfer100m_w512_jz; cluster/jeanzay/README.md): the same grid with every depth on
 one GPU type (A100 or H100, JZ_GPU), bf16 + compile, W&B offline (no internet on the compute nodes). No bridge, no
@@ -107,6 +111,9 @@ EXTENSIONS = (
 )
 HIGH_MULTS = tuple(2 ** (k / 2) for k in range(5, 11))  # x5.66 ... x32, alpha 1/2 only
 HIGH_ALPHAS = (0.5,)
+LOW_MULTS = tuple(2 ** (k / 2) for k in (-4, -5, -6))  # x0.25, x0.177, x0.125, alpha 1 only
+LOW_ALPHAS = (1.0,)
+EXTRA_LRS = {"high_lr": (HIGH_MULTS, HIGH_ALPHAS, "hiLR"), "low_lr": (LOW_MULTS, LOW_ALPHAS, "loLR")}
 GPU_CLASSES.update({
     "p4_hi": {"device": "p4", "precision": "fp32", "compile": False, "memory_gb": 5.0, "microbatch": {12: 4},
               "select": ["--exclude=clust1,clust2,clust11,clust12"], "depths": (2, 4, 8, 12), "time": "0-16:00:00",
@@ -115,6 +122,13 @@ GPU_CLASSES.update({
                  "select": ["--nodelist=clust12"], "depths": (16, 20, 24, 32, 48, 64),
                  "microbatch": {32: 16, 48: 16, 64: 8}, "time": "0-06:00:00", "tflops": 47.0, "parallel": 1,
                  "high_lr": True},
+    "p4_lo": {"device": "p4", "precision": "fp32", "compile": False, "memory_gb": 5.0, "microbatch": {12: 4},
+              "select": ["--exclude=clust1,clust2,clust11,clust12"], "depths": (2, 4, 8, 12), "time": "0-16:00:00",
+              "tflops": 2.0, "parallel": 6, "low_lr": True},
+    "a6000_lo": {"device": "a6000", "precision": "bf16_autocast", "compile": True, "memory_gb": 32.0,
+                 "select": ["--nodelist=clust12"], "depths": (16, 20, 24, 32, 48, 64),
+                 "microbatch": {32: 16, 48: 16, 64: 8}, "time": "0-06:00:00", "tflops": 47.0, "parallel": 1,
+                 "low_lr": True},
 })
 DEVICES = ("p4", "a6000")
 PRIMARY = {d: ("a6000" if d >= 16 else "p4") for d in DEPTHS}  # the curve the optimum panel uses when both exist
@@ -222,7 +236,7 @@ def design(seed: int = 0, cluster: str = "ceremade") -> list[dict]:
     runs = []
     for cls in CLUSTERS[cluster]["classes"]:
         c = ALL_CLASSES[cls]
-        if c.get("high_lr"):
+        if c.get("high_lr") or c.get("low_lr"):
             continue
         if c.get("depth_major"):
             order = [(depth, mult) for depth in c["depths"] for mult in lr_order()]
@@ -238,21 +252,23 @@ def design(seed: int = 0, cluster: str = "ceremade") -> list[dict]:
                              "raw": make_config(name, cls, g[0], depth, CENTER_LR * mult, seed)})
     if cluster != "ceremade":
         return runs
-    return runs + extensions() + high_lr()
+    return runs + extensions() + extra_lr("high_lr") + extra_lr("low_lr")
 
 
-def high_lr(seed: int = 0) -> list[dict]:
-    """HIGH_MULTS for HIGH_ALPHAS (depth 2 is alpha-free), one array per GPU type; LR ascending, deepest first."""
+def extra_lr(flag: str, seed: int = 0) -> list[dict]:
+    """EXTRA_LRS[flag]: LR multipliers for some alphas (depth 2 is alpha-free), one array per GPU type; from the LR
+    nearest the central grid outwards, deepest first."""
+    mults, alphas, ext_tag = EXTRA_LRS[flag]
     runs = []
     for cls, c in GPU_CLASSES.items():
-        if not c.get("high_lr"):
+        if not c.get(flag):
             continue
-        for mult in HIGH_MULTS:
+        for mult in sorted(mults, key=lambda m: abs(math.log2(m))):
             for depth in sorted(c["depths"], reverse=True):
-                for g in ([ALPHAS] if depth == BASE_DEPTH else [(a,) for a in HIGH_ALPHAS]):
+                for g in ([ALPHAS] if depth == BASE_DEPTH else [(a,) for a in alphas]):
                     tag = f"L{depth}" if depth == BASE_DEPTH else f"a{g[0]:g}_L{depth}"
                     name = f"{device(cls)}_{tag}_s{seed}_x{mult:.3g}"
-                    runs.append({"name": name, "gpu": device(cls), "array": cls, "variant": "base", "extension": "hiLR",
+                    runs.append({"name": name, "gpu": device(cls), "array": cls, "variant": "base", "extension": ext_tag,
                                  "alphas": list(g), "depth": depth, "seed": seed, "lr": CENTER_LR * mult,
                                  "lr_mult": mult, "raw": make_config(name, cls, g[0], depth, CENTER_LR * mult, seed)})
     return runs
@@ -457,7 +473,7 @@ def figure(cluster: str = "ceremade") -> None:
                 ax.plot(lrs, losses, "--" if bridge else "-", marker="o" if not bridge else "s", ms=3.5,
                         color=color, alpha=0.6 if bridge else 1.0,
                         label=f"L={depth}" + (f" ({gpu}, {'fp32' if gpu == 'p4' else 'bf16'})" if bridge else ""))
-                full = sum(1 for lr, _ in pts if lr <= CENTER_LR * max(MULTS) * 1.001) == len(MULTS)
+                full = {round(m, 6) for m in MULTS} <= {round(lr / CENTER_LR, 6) for lr, _ in pts}
                 v = vertex(np.array([p[0] for p in pts]), np.array([p[1] for p in pts])) if full else None
                 best = min(pts, key=lambda p: p[1])
                 summary["curves"].append({"alpha": alpha, "depth": depth, "gpu": gpu, "points": len(pts),
