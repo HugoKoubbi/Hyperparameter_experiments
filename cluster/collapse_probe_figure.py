@@ -21,6 +21,8 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
 
+from depthlab.init_state import load_init  # noqa: E402  (snapshot, or rebuilt from config + seed)
+
 ROOT = Path(__file__).resolve().parent.parent
 RES = ROOT / "results" / "collapse_probe"
 RUNS = ROOT / "runs" / "hp_transfer" / "xfer100m_w512"
@@ -101,9 +103,9 @@ def main() -> None:
     rows = []
     for k in finals:
         run = RUNS / k.split(":")[0]
-        for which, path in (("init", run / "snapshots" / "init"),
-                            ("trained", run / json.loads((run / "latest.json").read_text())["path"])):
-            E = torch.load(path / "state.pt", map_location="cpu", weights_only=False)["model"]["embedding.weight"]
+        for which, path in (("init", None), ("trained", run / json.loads((run / "latest.json").read_text())["path"])):
+            E = (load_init(run) if path is None else torch.load(path / "state.pt", map_location="cpu",
+                                                                weights_only=False))["model"]["embedding.weight"]
             rms = E.float().pow(2).mean(1).sqrt().numpy()
             rows.append((run_label(k, runs[k]["meta"]), which, {g: float(rms[m].mean()) for g, m in groups.items()}))
         break  # every model shows the same pattern (checked on all probed runs); one keeps the panel readable

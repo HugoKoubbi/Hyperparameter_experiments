@@ -42,6 +42,7 @@ from depthlab.model import build_model
 from dataclasses import replace
 
 from depthlab.parameterization import init_parameters, scaling_for
+from depthlab.init_state import load_init  # noqa: E402
 
 SETS = ("val", "rare_natural", "rare_iid", "unseen_iid", "unigram_iid", "repeat_rare")
 
@@ -56,11 +57,10 @@ def load_model(run_dir: Path, which: str, device: str):
     cfg = run_config(run_dir)
     validate(cfg)
     if which == "init":
-        path = run_dir / "snapshots" / "init" / "state.pt"
+        payload = load_init(run_dir)  # the snapshot, or rebuilt from config + seed (depthlab.init_state)
     else:
         pointer = json.loads((run_dir / "latest.json").read_text())
-        path = run_dir / pointer["path"] / "state.pt"
-    payload = torch.load(path, map_location="cpu", weights_only=False)
+        payload = torch.load(run_dir / pointer["path"] / "state.pt", map_location="cpu", weights_only=False)
     model = build_model(cfg.model, scaling_for(cfg))
     model.load_state_dict(payload["model"])
     return model.to(device).eval(), cfg

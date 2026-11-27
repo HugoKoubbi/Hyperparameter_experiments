@@ -34,10 +34,16 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 
+import transfer_style as ts  # noqa: E402  (cluster/, the house style of the transfer figures)
+
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "results" / "seed_effects"
 R1_STAGES = ("stage_a", "stage_a_ext", "stage_a_lr", "stage_a_lr24", "var", "scale")
 R1_CENTER, R2_CENTER = 4e-3, 1e-2
+# Colours shared by the figures of this script (categorical; the size ramp of transfer_style is for depth only).
+RECIPE_COLOR = {1: "#2a78d6", 2: "#eb6834"}
+HEAD_DIM_COLOR = {16: "#1baf7a", 64: "#7a4fc2"}
+SEED_COLORS = ("#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#7a4fc2", "#6b6b6b", "#17a2b8")
 
 
 def read_run(d: Path) -> dict | None:
@@ -125,8 +131,13 @@ def cell_label(c) -> str:
 def fig_landscapes(cs: dict, cs1: dict, res: dict) -> None:
     sel = [(1, 256, 64, None, 8), (1, 256, 64, 0.5, 16), (1, 256, 64, 1.0, 16), (1, 256, 64, 1.0, 24),
            (2, 512, 64, None, 2), (2, 512, 64, 0.5, 8), (2, 512, 64, 1.0, 4), (2, 512, 64, 1.0, 8)]
-    fig, axes = plt.subplots(2, 4, figsize=(18, 8))
-    cmap = plt.get_cmap("tab10")
+    # Complete^(d)P style (transfer_style): one colour per depth on the size ramp, every run a dot, each seed a thin
+    # faint line, the seed mean (LRs with >= 2 seeds) the thick smooth curve with a cross at its best LR.
+    from matplotlib.lines import Line2D
+
+    ts.apply_rc()
+    depth_color = dict(zip(sorted({c[4] for c in sel}), ts.size_colors(len({c[4] for c in sel}))))
+    fig, axes = plt.subplots(2, 4, figsize=(11, 6.2))
     for ax, c in zip(axes.flat, sel):
         v = cs1.get(c)  # every run, also LRs with one seed (recipe 2: seed 0 outside the 5 central LRs)
         if not v:
@@ -136,34 +147,57 @@ def fig_landscapes(cs: dict, cs1: dict, res: dict) -> None:
         multi = [m for m in mults if len(v[m]) >= 2]
         seeds = sorted({s for m in mults for s in v[m]})
         center = R1_CENTER if c[0] == 1 else R2_CENTER
+        color = depth_color[c[4]]
         for s in seeds:
             xs = [m for m in mults if s in v[m]]
-            ax.plot([m * center for m in xs], [v[m][s]["final"] for m in xs], "-", lw=0.9, alpha=0.75,
-                    color=cmap(s % 10), marker="o", ms=2.5, label=f"seed {s}")
+            ax.plot([m * center for m in xs], [v[m][s]["final"] for m in xs], "-", lw=0.6, alpha=0.3, color=color,
+                    zorder=1)
+            ax.scatter([m * center for m in xs], [v[m][s]["final"] for m in xs], s=7, color=color, linewidths=0,
+                       zorder=3)
         mean = [st.mean(r["final"] for r in v[m].values()) for m in multi]
-        ax.plot([m * center for m in multi], mean, "k-", lw=2.2, label="seed mean")
         sds = [st.stdev([r["final"] for r in v[m].values()]) for m in multi]
-        ax.set_xscale("log", base=2)
-        ax.set(title=cell_label(c) + f"\nseed sd {min(sds):.3f}-{max(sds):.3f}, LR effect {max(mean) - min(mean):.2f}",
-               xlabel="LR", ylabel="final validation loss")
-        ax.title.set_fontsize(9)
         lo = min(mean)
-        ax.set_ylim(lo - (0.08 if c[0] == 1 else 0.06), lo + (0.45 if c[0] == 1 else 0.14))
+        ts.transfer_panel(ax, [{"label": "seed mean", "color": color, "x": [m * center for m in multi for _ in v[m]],
+                                "y": [r["final"] for m in multi for r in v[m].values()]}],
+                          dots=False, ymin=lo - (0.08 if c[0] == 1 else 0.06), ymax=lo + (0.45 if c[0] == 1 else 0.14),
+                          ylabel="final validation loss" if c == sel[0] or c == sel[4] else None,
+                          title=_landscape_title(c) + f"\nseed sd {min(sds):.3f}-{max(sds):.3f}, "
+                                f"LR effect {max(mean) - min(mean):.2f}")
         res.setdefault("landscapes", {})[cell_label(c)] = {"mults": multi, "mean": mean, "sd": sds}
-    axes[0, 0].legend(fontsize=6, frameon=False, ncol=2)
-    axes[1, 0].legend(fontsize=6, frameon=False)
-    fig.suptitle("Per-seed landscapes. Top: recipe 1 (base depth 8, 5e7 tokens, 8 seeds). Bottom: recipe 2 (base depth"
-                 " 2, 1e8 tokens, seeds 0-2 at the 5 central LRs, seed 0 alone outside them)", fontsize=10)
+    from matplotlib.ticker import NullFormatter
+
+    for ax, c in zip(axes.flat, sel):
+        ax.xaxis.set_minor_formatter(NullFormatter())  # less than a decade: minor labels would collide
+        if c[0] == 2:
+            ax.set_xticks([5e-3, 1e-2, 2e-2, 4e-2],
+                          [r"$5{\times}10^{-3}$", r"$10^{-2}$", r"$2{\times}10^{-2}$", r"$4{\times}10^{-2}$"])
+    for ax, rec, c in ((axes[0, 0], 1, sel[0]), (axes[1, 0], 2, sel[4])):
+        col = depth_color[c[4]]
+        handles = [Line2D([], [], color=col, lw=0.6, alpha=0.5, marker="o", ms=2.5, mew=0, label="one seed"),
+                   Line2D([], [], color=col, lw=2.6, alpha=0.38, label="seed mean"),
+                   Line2D([], [], color=ts.INK, marker="x", ms=4, mew=1.1, ls="none", label="best LR of the mean")]
+        title = ("Recipe 1: base depth 8, 5e7 tokens,\n8 seeds" if rec == 1 else
+                 "Recipe 2: base depth 2, 1e8 tokens,\nseeds 0-2 (seed 0 alone outside\nthe 5 central LRs)")
+        ax.legend(handles=handles, title=title, loc="upper left", handletextpad=0.4, labelspacing=0.2,
+                  borderaxespad=0.2, alignment="left")
     fig.tight_layout()
     for ext in ("png", "pdf"):
-        fig.savefig(OUT / f"fig_seed_landscapes.{ext}", dpi=150)
+        fig.savefig(OUT / f"fig_seed_landscapes.{ext}")
     plt.close(fig)
 
 
+def _landscape_title(c) -> str:
+    """Panel title of fig_seed_landscapes: cell_label in the house notation (depth L, width D, head dim d)."""
+    rec, W, h, a, L = c
+    al = "all $\\alpha$" if a is None else f"$\\alpha = {'1/2' if a == 0.5 else f'{a:g}'}$"
+    return f"R{rec}: $L = {L}$, {al}, $D = {W}$, $d = {h}$"
+
+
 def fig_size(cs: dict, reps: list, runs_by_key: dict, res: dict) -> None:
+    ts.apply_rc()
     fig, axes = plt.subplots(1, 3, figsize=(18, 5))
     # (a) sd against grid steps from the cell's best LR
-    for rec, color, label in ((1, "C0", "recipe 1 (8 seeds)"), (2, "C1", "recipe 2 (3 seeds)")):
+    for rec, color, label in ((1, RECIPE_COLOR[1], "recipe 1 (8 seeds)"), (2, RECIPE_COLOR[2], "recipe 2 (3 seeds)")):
         by = defaultdict(list)
         for c, v in cs.items():
             if c[0] != rec:
@@ -184,7 +218,7 @@ def fig_size(cs: dict, reps: list, runs_by_key: dict, res: dict) -> None:
         axes[0].fill_between(ks, q1, q3, color=color, alpha=0.2)
         res.setdefault("sd_vs_position", {})[label] = {"octaves": ks, "median": med, "q1": q1, "q3": q3,
                                                         "n": [len(by[k]) for k in ks]}
-    axes[0].axvline(0, color="0.6", lw=0.8)
+    axes[0].axvline(0, color=ts.MUTED, lw=0.8)
     axes[0].set(xlabel="octaves from the cell's best LR (seed mean)", ylabel="sd over seeds of the final loss",
                 yscale="log", title="(a) the seed matters most just above the optimum\n(median and IQR over cells)")
     axes[0].legend(fontsize=8, frameon=False)
@@ -202,20 +236,20 @@ def fig_size(cs: dict, reps: list, runs_by_key: dict, res: dict) -> None:
             lo.append(float(np.percentile(vals, 25)) if vals else np.nan)
             hi.append(float(np.percentile(vals, 75)) if vals else np.nan)
         axes[1].errorbar(W_list, med, yerr=[np.subtract(med, lo), np.subtract(hi, med)], marker=mk, capsize=3,
-                         label=f"head dim {h} (heads = W/{h})")
+                         color=HEAD_DIM_COLOR[h], label=f"head dim {h} (heads = W/{h})")
         res.setdefault("sd_vs_width", {})[f"head_dim_{h}"] = {"widths": W_list, "median": med, "q1": lo, "q3": hi}
     rep_d = [abs(r["final"] - runs_by_key[k]["final"]) / math.sqrt(2) for k, r in reps if k in runs_by_key]
     if rep_d:
-        axes[1].axhline(float(np.sqrt(np.mean(np.square(rep_d)))), color="0.5", ls=":", lw=1)
+        axes[1].axhline(float(np.sqrt(np.mean(np.square(rep_d)))), color=ts.MUTED, ls=":", lw=1)
         axes[1].text(130, float(np.sqrt(np.mean(np.square(rep_d)))) * 1.08, "same-seed replicates (mixed GPUs)",
-                     fontsize=7, color="0.4")
+                     fontsize=7, color=ts.MUTED)
     axes[1].set_xscale("log", base=2)
     axes[1].set(xlabel="width", ylabel="sd over 8 seeds of the final loss", yscale="log",
                 title="(b) recipe 1, width x head-dim factorial (var):\nthe seed spread does not fall with width or heads")
     axes[1].legend(fontsize=8, frameon=False)
 
     # (c) seed sd near the optimum vs LR effect, per cell
-    for rec, color, label in ((1, "C0", "recipe 1"), (2, "C1", "recipe 2")):
+    for rec, color, label in ((1, RECIPE_COLOR[1], "recipe 1"), (2, RECIPE_COLOR[2], "recipe 2")):
         xs, ys = [], []
         for c, v in cs.items():
             if c[0] != rec:
@@ -230,9 +264,9 @@ def fig_size(cs: dict, reps: list, runs_by_key: dict, res: dict) -> None:
         axes[2].scatter(xs, ys, color=color, s=18, label=f"{label}: median sd {np.median(ys):.3f}")
         res.setdefault("sd_vs_lr_effect", {})[label] = {"lr_effect": xs, "sd_at_best": ys}
     for y, t in ((0.0045, "same GPU model replicate sd (0.0045)"), (0.014, "different GPU models (0.014)")):
-        axes[2].axhline(y, color="0.5", ls=":", lw=1)
-        axes[2].text(0.005, y * 1.1, t, fontsize=7, color="0.4")
-    axes[2].plot([0.005, 1], [0.005, 1], color="0.8", lw=0.8)
+        axes[2].axhline(y, color=ts.MUTED, ls=":", lw=1)
+        axes[2].text(0.005, y * 1.1, t, fontsize=7, color=ts.MUTED)
+    axes[2].plot([0.005, 1], [0.005, 1], color=ts.MUTED, lw=0.6, alpha=0.5)
     axes[2].set(xscale="log", yscale="log", xlabel="LR effect: range of the seed-mean loss over the cell's LR grid",
                 ylabel="sd over seeds at the cell's best LR",
                 title="(c) seed effect against LR effect, one dot per cell")
@@ -244,9 +278,10 @@ def fig_size(cs: dict, reps: list, runs_by_key: dict, res: dict) -> None:
 
 
 def fig_identity(cs: dict, runs: list, res: dict) -> None:
+    ts.apply_rc()
     fig, axes = plt.subplots(1, 5, figsize=(22, 4.6))
     # (a) first evaluation vs final deviation
-    for rec, color in ((1, "C0"),):  # recipe 2 has 3 seeds per cell: a deviation from a 3-run mean says little
+    for rec, color in ((1, RECIPE_COLOR[1]),):  # recipe 2 has 3 seeds per cell: a deviation from a 3-run mean says little
         rr = [r for r in runs if r["recipe"] == rec and "dev" in r]
         x, y = [r["dev_first"] for r in rr], [r["dev"] for r in rr]
         axes[0].scatter(x, y, s=4, alpha=0.4, color=color,
@@ -287,18 +322,17 @@ def fig_identity(cs: dict, runs: list, res: dict) -> None:
     ]
     for ax, (title, xl, yl, match) in zip(axes[1:4], panels):
         x, y = pairs(match)
-        ax.scatter(x, y, s=4, alpha=0.4, color="C0")
+        ax.scatter(x, y, s=4, alpha=0.4, color=RECIPE_COLOR[1])
         lim = float(np.percentile(np.abs(x + y), 99)) if x else 0.1
         ax.set(xlim=(-lim, lim), ylim=(-lim, lim), xlabel=xl, ylabel=yl, title=f"{title}\nr = {corr(x, y):.2f}, "
                f"n = {len(x)} pairs (recipe 1)")
         ax.title.set_fontsize(9)
-        ax.axhline(0, color="0.8", lw=0.6)
-        ax.axvline(0, color="0.8", lw=0.6)
+        ax.axhline(0, color=ts.MUTED, lw=0.5, alpha=0.5)
+        ax.axvline(0, color=ts.MUTED, lw=0.5, alpha=0.5)
         res.setdefault("same_seed_correlations", {})[title.split("\n")[0]] = {"r": corr(x, y), "n": len(x)}
 
     # (e) each seed's best grid LR against depth, width 256, alpha 1/2 and 1 (recipe 1, 8 seeds)
     ax = axes[4]
-    cmap = plt.get_cmap("tab10")
     for a, ls in ((0.5, "--"), (1.0, "-")):
         for s in range(8):
             xs, ys = [], []
@@ -311,10 +345,10 @@ def fig_identity(cs: dict, runs: list, res: dict) -> None:
                 if len(own) >= 5:
                     xs.append(L)
                     ys.append(min(own, key=own.get) * R1_CENTER)
-            ax.plot(xs, ys, ls, color=cmap(s), marker="o", ms=3, lw=1,
+            ax.plot(xs, ys, ls, color=SEED_COLORS[s], marker="o", ms=3, lw=1,
                     label=f"seed {s}" if a == 1.0 else None)
-    ax.plot([], [], "k--", label="$\\alpha$ = 1/2")
-    ax.plot([], [], "k-", label="$\\alpha$ = 1")
+    ax.plot([], [], "--", color=ts.INK, label="$\\alpha$ = 1/2")
+    ax.plot([], [], "-", color=ts.INK, label="$\\alpha$ = 1")
     ax.set(xscale="log", yscale="log", xlabel="depth", ylabel="the seed's own best grid LR",
            title="(e) each seed's best LR against depth\n(recipe 1, width 256): seeds cross")
     ax.set_xscale("log", base=2)

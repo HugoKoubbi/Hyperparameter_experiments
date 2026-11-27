@@ -11,4 +11,7 @@ jz_modules
 export WANDB_DIR="$PWD/runs/wandb_offline"   # on $SCRATCH; cluster/jeanzay/wandb_sync.sh uploads it from a login node
 mkdir -p "$WANDB_DIR"
 export CLUSTER_CPUS="${SLURM_CPUS_PER_TASK:-$JZ_CPUS}"
+# Read the training split into memory once (3.6 GB, about 1-2 min): random reads from Lustre cost 0.2-0.6 s per batch
+# and made every pilot of 25 Nov run at about 0.55 s per step whatever the model size (depthlab.data.TokenStream).
+export DEPTHLAB_DATA_IN_RAM=1
 exec bash cluster/sbatch/seed_transfer_array.sbatch

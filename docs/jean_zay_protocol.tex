@@ -123,10 +123,13 @@ result that meets neither is reported as inconclusive, with the number of seeds 
         E1: the draft's own model (the ``bridge''), thousands of seeds, LR scans and couplings along the same Brownian
         path: questions A and B in the theory's setting. E3: LR centres at the compute-optimal horizon. E4: seed
         variance of LR transfer in the language model at 20 tokens per parameter (heads slice, width slice, chaos,
-        data-order and precision blocks). E2: depth convergence of the language model at one LR, depths 4--128.
+        data-order and precision blocks). E2: depth convergence of the language model at one LR, depths 4--128. E5 (24
+        November): seed variance in recipe 2. Phase 1 at width 512: 16 seeds at depths 8--32 and a horizon ladder
+        (25--400M tokens) for the question whether the seed effect fades with training time. Phase 2: the width
+        effect, starting with a width-transfer check. H2/H4 are deferred to E1.
   \item \textbf{Budget} \model: core plan about 1,265 A100-hours, plus a 300-hour reserve; options up to about 1,850 of
         the 2,000.
-  \item \textbf{Decisions}: D1--D15 (Section~\ref{sec:decisions}); two taken (20 tokens per parameter; E0 run). D11's
+  \item \textbf{Decisions}: D1--D16 (Section~\ref{sec:decisions}); two taken (20 tokens per parameter; E0 run). D11's
         recommendation changed on 16 November (three LRs per depth in E2).
 \end{enumerate}
 \end{infobox}
@@ -296,6 +299,10 @@ Linearization (B4) & End of training: displacement 0.9--10 times the initial RMS
 Sub-networks (B9) & At initialization the error does not decrease with $L'$ (the embedding, std 0.02, is no larger than
 the early increments); after training it falls about as $L'^{-0.7}$ to $L'^{-0.9}$. \\
 Adam $\epsilon$ & $\sqrt{\hat v}$ is 1,100--9,900 times $\epsilon$; no coordinate below it. \\
+Adam's step and decay (26 Nov., 477 runs) & rms of Adam's normalized update $0.21$ (pure-noise value 0.229 for
+$\beta_1=0.9$); displacement $=0.92\,f(S_T)\times$ the no-decay walk, $S_T = \sum\eta_k\lambda$; decay negligible
+($<5\%$) for $S_T < 0.09$, i.e.\ beyond depth $34\,\eta_\text{base}/10^{-2}$ at $\alpha=\frac12$ (our rule); none at
+$\alpha=1$ (same $S_T = 1.53$ at every depth). \\
 \multicolumn{2}{@{}l}{\emph{Protocol}} \\
 Training length & $5\times10^7$ tokens is 0.5--9 tokens per parameter: under-trained. \\
 \bottomrule
@@ -659,6 +666,134 @@ Schedule & Warmup, constant, linear decay over the last 20\% (D9). \\
 \model\ Cost at 40 TFLOP/s: heads slice 210 A100-hours, $\alpha = 1$ at the anchor 42, width 128 5, width 512 242, chaos
 12, data order 23, precision 6: about 540. The width-512 cell is the most expensive single item (D7).
 
+\subsection{E5: seed variance in recipe 2 (24 November)}\label{sec:e5}
+
+\proposal\ \decided\ This block complements E4. It addresses campaign H1 and H10 and question A, at the second recipe's
+horizon. It also asks a further question: does the dependence on the initialization seed shrink, vanish or persist with
+training time?
+
+It differs from E4 in three ways:
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{Recipe.} Recipe 2 exactly (\code{cluster/hp\_transfer.py}), where the learning rate transfers across
+        depth. Recipe 1's base depth 8 made the seed effect a warmup-plateau artefact.
+  \item \textbf{Randomness.} Only the initialization seed varies; the data order is seed 0's everywhere. Randomness is
+        read directly from independent runs: no $\varepsilon$-perturbation (A2 is not tested here, by your decision of
+        24 November).
+  \item \textbf{Phases.} Phase 1 at a fixed width comes first; the width effect (phase 2) comes afterwards, on your go.
+\end{itemize}
+H2 and H4 (coupled initializations) are deferred to E1.
+
+Common settings: A100, bf16 and compile, the \texttt{jz} class of \code{hp\_transfer.py} (its microbatches and summation
+order), 50 evaluations per run. Generator \code{cluster/seed\_xfer.py}; analysis \code{cluster/seed\_xfer\_analysis.py}.
+\textbf{Ceremade arm} (\texttt{sx\_depth\_cm}, submitted 24 November as array 64625). This is the depth-8 and depth-16 part
+of \texttt{sx\_depth}, with the same seeds, LRs and recipe. It runs on Ceremade's A6000 (clust12), one run at a time:
+384 runs, about 84 A6000-hours. Its seed-0 runs repeat the A6000 LR-transfer curves configuration for configuration,
+which gives a bitwise-reproducibility check for free. Its results are not pooled with the A100 runs (one GPU type per
+comparison).
+
+\measured\ \textbf{First results (25 November; 41 of 384 runs: seeds 0--3 at the three central LRs).}
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{No bitwise reproducibility under bf16 and compile.} Seed 0 was rerun with the identical configuration, the
+        same GPU (clust12) and the same PyTorch version (2.5.1). The training loss of the two copies differs from step
+        10 on, by about $10^{-6}$. The final validation loss then differs with an rms of 0.009 over 11 pairs, i.e.\ a
+        per-run sd of 0.0064 nats. On the P4 in fp32, identical runs were bitwise equal (49/49).
+  \item \textbf{Seed-to-seed spread.} The sd of the final loss over seeds 0--3 is 0.004--0.013 per cell, 0.009 pooled
+        over 10 cells.
+  \item \textbf{About half of it is run-to-run noise.} The same-seed share of that variance is 0.47 at the end of
+        training. Along training it is 0.6 at 10\%, 0.3 at 50--70\% and 0.5 at the end. With 11 pairs and 4 seeds per
+        cell, this is uncertain by about a factor 2.
+  \item \textbf{What this does to the analysis.} Unless replicate reruns are added, the per-seed estimands of E5 measure
+        the seed plus that noise. This is the quantity A2 was meant to separate; A2 was not pre-registered for E5.
+  \item \textbf{Seed spread over training.} At $\eta = 10^{-2}$ the sd over seeds falls from 0.03--0.09 in the first
+        tenth to 0.005--0.011 at mid-training. It then stays flat to the end.
+\end{itemize}
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lXr@{}}
+\toprule
+Stage & Design & A100-h \model \\
+\midrule
+\multicolumn{3}{@{}l}{\textit{Phase 1: width 512, $d_\text{head}$ 64 (8 heads)}} \\
+\texttt{sx\_depth} & Depths 8, 16, 24, 32; $\alpha \in \{\frac12, 1\}$; seeds 0--15; 6 LRs $10^{-2}\times2^{k/2}$, $k = -2..3$
+($5\times10^{-3}$ to $2.83\times10^{-2}$, below $\alpha = 1$'s edge at $3\times10^{-2}$); $10^8$ tokens. 768 runs. & 234 \\
+\texttt{sx\_ladder} & Depths 8 and 32; both $\alpha$; seeds 0--7; separate full schedules at 25, 50, 200, $400\times10^6$
+tokens (the $10^8$ rung is \texttt{sx\_depth}). 5 LRs centred by the duration rule $\eta^* \propto T^{-1/2}$, capped at
+$k = 3$ for $\alpha = 1$. 640 runs. & 329 \\
+\multicolumn{3}{@{}l}{\textit{Phase 2: the width effect (after phase 1)}} \\
+\texttt{sx\_w0} & Width transfer at shallow depth: depths 4, 8; widths 128--1024 at $d_\text{head}$ 64; both $\alpha$;
+the 8 LRs of the LR-transfer figure; seeds 0--1. Gate: the optimal $\eta_\text{base}$ moves by less than $\frac12$
+octave over widths, at both depths. It sets the LR centre of each width. & 38 \\
+\texttt{sx\_width} & $d_\text{head}$ 64: width 256 (both $\alpha$, depths 8--32), width 1024 ($\alpha = \frac12$,
+depths 8, 16); seeds 0--15; 6 LRs. & $\approx$205 \\
+\texttt{sx\_heads} & Width 512, $d_\text{head} \in \{32, 128\}$, $\alpha = \frac12$, depths 8, 16; seeds 0--15. & 79 \\
+\midrule
+Total & Phase 1: 563; phase 2: about 320 & $\approx$885 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\paragraph{Added 25 November (phase 3, Jean-Zay)}
+\begin{itemize}[leftmargin=12pt]
+  \item \texttt{sx\_epsqk} --- \textbf{why does $\alpha = \frac12$ drift here and not in Complete$^{(d)}$P?} A $2\times2$
+        factorial on recipe 2: Adam $\epsilon \in \{10^{-8}, 10^{-16}\}$ (CompleteP uses $10^{-16}$) $\times$ QK-norm off/on
+        (Complete$^{(d)}$P's rules for its gains). Both $\alpha$, depths 8, 16, 32, 64, seeds 0--1, 9 LRs at
+        $\alpha = \frac12$ ($\times0.35$--$\times5.66$) and 8 at $\alpha = 1$: 544 runs, about 195 A100-hours at 60
+        TFLOP/s. The base arm repeats recipe 2 on the A100. \emph{Rule:} an arm removes the drift if its $\gamma$
+        (95\% interval) at $\alpha = \frac12$ contains 0 and excludes the base arm's value.
+  \item \texttt{sx\_depth\_rep} --- \textbf{the rerun-noise floor on the A100.} Seeds 0--3 of \texttt{sx\_depth} run a
+        second time with identical configurations: 192 runs, about 49 A100-hours. It gives the share of the seed
+        variance that is run-to-run noise, per depth and $\alpha$. The A6000 gave 0.47 at depths 8--16.
+\end{itemize}
+
+\paragraph{Ceremade, 25 November}
+\begin{itemize}[leftmargin=12pt]
+  \item The A6000 arm (\texttt{sx\_depth\_cm}, array 64625) is cut after its first seed block, seeds 0--3, which gives
+        96 runs. That is enough for an A6000-against-A100 comparison of the seed spread and the rerun noise. Jean-Zay
+        runs depths 8--32 with 16 seeds.
+  \item New: \texttt{sx\_depth\_p4} (array 65162). Fp32 on the P4s is bitwise reproducible (49/49), so the spread
+        over its seeds contains no GPU-arithmetic noise. It is the clean measure of the seed's own effect.
+        \begin{itemize}[leftmargin=12pt]
+          \item Design: depths 4 and 8, both $\alpha$, seeds 0--15, \texttt{sx\_depth}'s 6 LRs.
+          \item Reuse: the 64 recipe-2 runs that already exist on the P4 (seed 0 at every LR, seeds 1--2 at the
+                central ones) are not run again.
+          \item Size: 320 new runs, about 1,019 P4-hours, i.e.\ 7--11 days on the free P4s.
+          \item The runs are ordered by blocks of 4 seeds, so the stage can be stopped after any block.
+        \end{itemize}
+  \item On Jean-Zay, the width check and the recipe checks run first: \texttt{sx\_w0}, \texttt{sx\_epsqk} and
+        \texttt{sx\_wd}, 1,080 runs, about 326 A100-hours at 60 TFLOP/s.
+        \begin{itemize}[leftmargin=12pt]
+          \item \texttt{sx\_epsqk} carries its own full baseline arm (seeds 0--1).
+          \item If the checks leave the recipe unchanged, \texttt{sx\_depth} reuses that arm; otherwise the seed stages
+                are regenerated with the new recipe.
+          \item Seed stages: 1,528 runs, about 501 A100-hours.
+        \end{itemize}
+\end{itemize}
+
+\paragraph{Estimands and rules} The rules are written before the runs.
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{Per seed.} The per-seed optimum $x^*_s$ is the parabola vertex of that seed's own curve. Its spread
+        $\operatorname{sd}_s(x^*)$ is reported next to the fitting noise (a parametric bootstrap of the residuals).
+  \item \textbf{Population.} The population optimum is the vertex of the seed-mean curve. A1 uses it, with a joint seed
+        bootstrap.
+  \item \textbf{A4.} $\operatorname{sd}_s$ of the final loss at the best LR, against depth and $\alpha$.
+  \item \textbf{A6 and A7.} A6 is $R(k)$, with proxy seeds 8--15 at depth 8 and fresh target seeds 0--7. A7 is
+        $R(1) - R(8)$.
+  \item \textbf{A10.} The slope noise over the curvature.
+  \item \textbf{Same-integer control of H2/H5.} The regret matrix and the Spearman correlation of seed quality,
+        proxy depth 8.
+  \item \textbf{Time question.} Per $(\alpha, L)$, the quantity is $\operatorname{sd}_s$ of the final loss at the best
+        LR, against the horizon $T$. The fit is $\operatorname{sd}^2 = V_\infty + cT^{-\beta}$. Possible outcomes:
+        \begin{itemize}[leftmargin=12pt]
+          \item \emph{Diminishes}: the bootstrap interval of the slope of $\log\operatorname{sd}$ against $\log T$ lies
+                below 0.
+          \item \emph{Compatible with zero}: the interval of $V_\infty$ reaches 0. Vanishing is then not excluded, but
+                not shown either.
+          \item \emph{Persists}: the interval of $V_\infty$ lies above 0.
+        \end{itemize}
+        The theory predicts $V_\infty > 0$ at $\alpha = \frac12$ and a decay at $\alpha = 1$. As a secondary analysis,
+        $\operatorname{sd}_s$ is also reported along every run.
+\end{itemize}
+
 \subsection{E2: depth convergence of the language model}
 
 \proposal\ Width 256, $d_\text{head}$ 64, $\alpha = \frac12$, depths 4, 8, 16, 32, 64, 128, each to
@@ -687,6 +822,173 @@ Campaign H6--H8 & Modulewise LRs, separate branch exponents & later \\
 \bottomrule
 \end{tabularx}
 \end{center}
+
+\section{Weight decay and architecture: principles and checks (25 November)}\label{sec:wdarch}
+
+\subsection{Weight decay: the principles}
+\begin{enumerate}[leftmargin=14pt]
+  \item \textbf{Decoupled AdamW} (PyTorch form, ours). Each step $\theta \leftarrow \theta(1-\eta\lambda) - \eta\,u$, where $u$
+        is Adam's normalized update. The quantity that acts is $\eta\lambda$ per step, not $\lambda$.
+  \item \textbf{Equilibrium} (Kosson et al., arXiv:2510.19093, ICLR 2026). For weights followed by a normalization (or
+        any rescaling symmetry), shrinking and update growth balance at an rms of about $\sqrt{\eta/2\lambda}$. There
+        the relative update per step is $\|\Delta W\|/\|W\| \approx \sqrt{2\eta\lambda}$. The equilibrium is reached after
+        about $1/(\eta\lambda)$ steps.
+  \item \textbf{Timescale} (Wang \& Aitchison 2024). The weights are an EMA of the updates over $\tau_\text{iter} =
+        1/(\eta\lambda)$ steps. One should keep $\tau = 1/(\eta\lambda T)$, the fraction of training it spans, fixed as
+        models and data grow. CompleteP fixes $\tau = 0.14$ ($\eta\lambda T = 7.1$ at the peak LR).
+  \item \textbf{Width} (Kosson et al.; CompleteP and Complete$^{(d)}$P Table 1). The hidden LR goes as $m_N^{-1}$, so
+        $\lambda \propto m_N$ keeps $\eta\lambda$, and hence the equilibrium relative update and $\tau$, width-free.
+        Kosson et al.\ find that this ``independent'' decay, more than $\mu$P's LR rule, is what makes the LR transfer
+        late in training. \textbf{Ours: yes} (hidden and readout $\lambda \times m_N$).
+  \item \textbf{Depth} (no consensus). Three rules, all equal at $\alpha = 1$:
+        \begin{itemize}[leftmargin=12pt]
+          \item \emph{coupled} (CompleteP Table 1): $\lambda$ has no depth factor, so $\eta\lambda \propto m_L^{\alpha-1}$;
+          \item \emph{independent} (Kosson's logic carried over to depth): $\eta\lambda$ is depth-free;
+          \item \emph{relative} (\textbf{ours}): $\lambda \times m_L^{\alpha-1}$, so $\eta/\lambda$ (the equilibrium
+                rms) is depth-free and $\eta\lambda \propto m_L^{2(\alpha-1)}$.
+        \end{itemize}
+  \item \textbf{Batch and horizon} (Complete$^{(d)}$P, SDE argument). $\eta$ and $\lambda$ both scale as
+        $\sqrt{m_B/m_D}$, with iterations $\propto m_D/m_B$, so $\eta\lambda T$ is invariant. Recipe 2 has the same batch
+        and $T$ at every depth, so no factor is needed. In the horizon ladder $\lambda$ is fixed while $\eta \propto
+        T^{-1/2}$, so $\eta\lambda T \propto \sqrt T$ (a factor 4 from 25M to 400M tokens). That is a confound the
+        ladder report must state.
+  \item \textbf{Which parameters.} Matrices are decayed (embedding $\lambda$, hidden and readout $\lambda m_N$), gains
+        and norms are not: as in Complete$^{(d)}$P. \textbf{Ours: yes.}
+\end{enumerate}
+
+\measured\ \textbf{Recipe 2's decay strength.} $\eta\lambda T$ of the hidden matrices, averaged over the schedule (mean
+LR $= \frac12$ peak), at $\eta_\text{base} = 10^{-2}$, $\lambda = 0.1$, width 512, 3,051 steps:
+\begin{center}\small
+\begin{tabular}{lcccccc}
+\toprule
+rule, $\alpha$ & L2 & L4 & L8 & L16 & L32 & L64 \\
+\midrule
+relative (ours), $\frac12$ & 1.53 & 0.76 & 0.38 & 0.19 & 0.10 & 0.05 \\
+coupled (CompleteP), $\frac12$ & 1.53 & 1.08 & 0.76 & 0.54 & 0.38 & 0.27 \\
+independent, $\frac12$ & 1.53 & 1.53 & 1.53 & 1.53 & 1.53 & 1.53 \\
+every rule, $\alpha = 1$ & 1.53 & 1.53 & 1.53 & 1.53 & 1.53 & 1.53 \\
+\bottomrule
+\end{tabular}
+\end{center}
+At $\alpha = \frac12$ the hidden matrices of depths 16--64 are essentially not decayed: they shrink by 5--17\% over the
+run. At $\alpha = 1$ all depths get 1.53, which is half of CompleteP's equivalent (3.55). Two consequences:
+\begin{itemize}[leftmargin=12pt]
+  \item The $\alpha = \frac12$ against $\alpha = 1$ comparison is confounded by decay strength.
+  \item The $\alpha = \frac12$ drift may partly be a decay effect.
+\end{itemize}
+Existing evidence:
+\begin{itemize}[leftmargin=12pt]
+  \item E2: the independent rule at $\alpha = \frac12$ (4--6$\times$ more decay at depths 8--12) moved the optimum
+        \emph{up}, by $+0.19$ and $+0.48$ octave.
+  \item E3: no decay at $\alpha = 1$ breaks $\times4$ at depths 4--8 (loss $+0.9$).
+\end{itemize}
+
+\measured\ \textbf{Measured on every run (26 November, \texttt{cluster/wd\_shrinkage.py}; displacement report,
+section ``Measured on every run'').}
+\begin{itemize}[leftmargin=12pt]
+  \item Adam's normalized update has rms $0.21$ (hidden 0.20--0.22, V 0.17--0.19, embedding and readout 0.19--0.20;
+        intermediate checkpoints at depths 4, 8, 64, both $\alpha$). That is the pure-noise value
+        $\sqrt{(1-\beta_1)/(1+\beta_1)} = 0.229$: per coordinate the gradient is noise-dominated. One step moves a hidden
+        matrix by $0.21\,\eta/\sigma_0$ of its init: 0.075 at $\alpha = 1$ (every depth) and from 0.075 (depth 2) to
+        0.013 (depth 64) at $\alpha = \frac12$, peak LR, $\eta_\text{base} = 10^{-2}$.
+  \item The decayed init $p_T W_0$ is negligible: $\|W_T - p_TW_0\| = \|W_T - W_0\|$ to 1\%. Decay caps the walk of
+        the updates.
+  \item The effect of decay on the displacement is a function of $S_T = \sum_k\eta_k\lambda$ alone: all 477 finished
+        runs lie on $0.92\,f(S_T)$, where $0.92 = 0.21\sqrt{19}$ is the measured step with its momentum correlation.
+        It is below 5\% for $S_T < 0.09$ and below 10\% for $S_T < 0.19$.
+  \item \textbf{Depth threshold}: with our rule at $\alpha = \frac12$, decay is negligible (5\%) beyond
+        $L^* = 34\,\eta_\text{base}/10^{-2}$ and minor (10\%) beyond $16\,\eta_\text{base}/10^{-2}$; at the optimum
+        $1.45\times10^{-2}$, $L^* \approx 50$ and 24. Beyond it every depth shares the free-walk regime; below it decay
+        compresses the shallow models, base depth 2 included (by up to a factor 0.49). At $\alpha = 1$ every depth has
+        the same $S_T$, so the same regime. WD5's model is therefore validated in advance on the base arm; the
+        \texttt{sx\_wd} arms test it at other $S_T$.
+\end{itemize}
+
+\proposal\ \textbf{\texttt{sx\_wd}: pre-registered hypotheses (25 November).}
+
+\emph{Design.} Jean-Zay, 280 runs, about 100 A100-hours at 60 TFLOP/s; recipe 2 at $10^8$ tokens; depths 8, 16, 32, 64;
+seeds 0--1; 9 LRs at $\alpha = \frac12$ ($\times0.35$--$\times5.66$), 8 at $\alpha = 1$ ($\times0.35$--$\times4$). The
+baseline is \texttt{sx\_epsqk}'s base arm (same GPU, seeds and grid). Only the hidden matrices' decay changes between the
+depth-rule arms; $\lambda = 0.25$ changes every decayed matrix (embedding, hidden, readout).
+\begin{center}\small
+\begin{tabular}{llcccc}
+\toprule
+arm & hidden $\lambda_h$ & \multicolumn{4}{c}{$\eta\lambda T$ of the hidden matrices at $\eta_\text{base}=10^{-2}$, depths 8 / 16 / 32 / 64} \\
+\midrule
+base, relative, $\lambda = 0.1$ & $\lambda\, m_N m_L^{\alpha-1}$ & \multicolumn{4}{c}{$\alpha=\frac12$: 0.38 / 0.19 / 0.10 / 0.05; \quad $\alpha=1$: 1.53 at every depth} \\
+\texttt{wdcoup} (CompleteP), $\alpha=\frac12$ & $\lambda\, m_N$ & \multicolumn{4}{c}{0.76 / 0.54 / 0.38 / 0.27} \\
+\texttt{wdind} (Kosson), $\alpha=\frac12$ & $\lambda\, m_N m_L^{1-\alpha}$ & \multicolumn{4}{c}{1.53 at every depth} \\
+\texttt{wd025}, both $\alpha$ & relative, $\lambda = 0.25$ & \multicolumn{4}{c}{$\alpha=\frac12$: 0.95 / 0.48 / 0.24 / 0.12; \quad $\alpha=1$: 3.82 at every depth} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lXXX@{}}
+\toprule
+ & Hypothesis & Accept if & Refute / otherwise \\
+\midrule
+WD1a & The $\alpha=\frac12$ drift ($\gamma = +0.19$) is caused by decay vanishing with depth. & $\gamma_\texttt{wdind}$
+(95\% interval) contains 0 and lies below $\gamma_\text{base}$. & $\gamma_\texttt{wdind} \ge \gamma_\text{base}$. \\
+WD1b & The optimum tracks the decay strength (E2: 4--6$\times$ more decay at depths 8--12 moved $\eta^*$ up 0.2--0.5
+octave), so more decay at depth \emph{increases} the drift. & $\gamma_\texttt{wdind} > \gamma_\texttt{wdcoup} >
+\gamma_\text{base}$, with $\gamma_\texttt{wdind} - \gamma_\text{base} > 0$ beyond the intervals. & No order, or
+WD1a. \\
+WD2 & Part of $\alpha=\frac12$'s loss deficit to $\alpha=1$ (0.006--0.034 nats) is missing decay at depth. & The best
+fitted loss of \texttt{wdcoup} or \texttt{wdind} is below the base by more than 0.01 at depths 32 and 64. & Differences
+within 0.01 at every depth. \\
+WD3 & At $\alpha=1$ the decay strength moves the optimum but not its transfer (all rules coincide there). &
+$\gamma_\texttt{wd025}$ at $\alpha = 1$ within $\pm0.1$ of the base, with $\eta^*$ shifted by about the same amount at
+every depth. & $|\gamma_\texttt{wd025} - \gamma_\text{base}| > 0.2$. \\
+WD4 & Decay bounds the Q/K growth that makes the $\alpha=1$ edge (attention-logit blow-up at $4\times10^{-2}$). &
+\texttt{wd025} at $\alpha=1$, $\times4$: final loss within 0.3 of its best, or largest attention logit below
+$10^3$, at depths 16--64 (base: $2.6$--$5.3\times10^3$). & Blow-up as in the base. ($\alpha=\frac12$'s edges,
+0.08--0.12, are above the grid.) \\
+WD5 & The displacement follows the random walk capped by decay (report of 25 November), arm by arm. & The model is
+within 15\% of $\|W_T - W_0\|/\|W_0\|$ of the hidden matrices at 3 of the 4 depths in every arm. Model at depths 8 / 64,
+$\eta_\text{base}=10^{-2}$: $\alpha=\frac12$ base 4.58 / 1.94, \texttt{wdcoup} 3.80 / 1.73, \texttt{wdind} 2.83 / 1.24,
+\texttt{wd025} 3.50 / 1.87; $\alpha=1$ base 5.49, \texttt{wd025} 3.07 at every depth. & Off by more than 25\%. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+\emph{Measurements.} The optima and $\gamma$ come from \texttt{seed\_xfer\_analysis.py --stage sx\_wd} (window parabola,
+parametric bootstrap). The displacement comes from the final checkpoints against the initialization snapshots
+(\texttt{displacement\_modules.py}). The run-time monitor gives the per-step update ratio (\texttt{mon/hidden/upd\_ratio},
+equilibrium value $\sqrt{2\eta\lambda}$) and the logits.
+
+\emph{Resolution.} With 2 seeds the optimum of one depth is known to about $\pm0.2$ octave (68\%), so $\gamma$ to about
+$\pm0.18$ (95\%) over depths 8--64. A change of the drift smaller than about 0.25 is not resolved. WD1b's predicted
+increase is resolvable; WD1a (drift removed) is at the limit, and two more seeds of the base and \texttt{wdind} arms at
+$\alpha = \frac12$ (about 50 A100-hours) would make it resolvable. The displacement exponents of the arms differ
+little (model: $-0.38$ to $-0.41$ over depths 8--64; \texttt{wd025} $-0.30$), so WD5 tests absolute values, not
+exponents.
+
+\subsection{Architecture: what could matter for transfer}
+None of the following enters the parametrization except QK-norm, which has its own rules. They change the loss level
+and possibly stability, and can change transfer only through the optimization dynamics.
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lllX@{}}
+\toprule
+ & Ours & CompleteP / Complete$^{(d)}$P & Expected role \\
+\midrule
+Pre-norm & yes & yes / yes & Required by depth-$\mu$P (branch $m_L^{-\alpha}F(\mathrm{norm}(x))$); post-norm would break the depth rules. No change. \\
+Norm type & RMSNorm & LayerNorm? / not stated & Minor. Recipe 1's LayerNorm+bias arm (\texttt{cdpm}) changed nothing that was attributable. \\
+QK-norm & no & no / \textbf{yes} & Caps the growth of attention logits, a stability gain at high LR. It is one of the two setup differences that could explain why $\alpha = \frac12$ transfers in Complete$^{(d)}$P. \textbf{Tested (\texttt{sx\_epsqk}).} \\
+Adam $\epsilon$ & $10^{-8}$ & $10^{-16}$ / scaled & At depth, $\epsilon\,m_N^{-1}m_L^{-\alpha}$ can reach the size of $\sqrt v$ and freeze updates. \textbf{Tested (\texttt{sx\_epsqk}).} \\
+z-loss & no & no / yes & Keeps the softmax normalizer near 0. It acts on the readout and on stability at high LR, not on the location of the optimum. Low priority: a one-arm check at the edge LRs if QK-norm matters. \\
+Positions & RoPE & ALiBi / not stated & No trainable parameters, so no parametrization effect. Expected to move the loss level only. \\
+MLP & SwiGLU & ReLU$^2$ / not stated & Both are products of hidden maps of size $O(1)$ under $\mu$P, and both transfer in the literature. A gated MLP has a different rescaling symmetry, which can change where the decay equilibrium lies (Kosson). Low priority. \\
+Attention scale & $1/d_\text{head}$ & $1/d$ variants & Constant at fixed $d_\text{head}$; no effect on depth transfer. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+\textbf{Order on Jean-Zay.}
+\begin{enumerate}[leftmargin=14pt]
+  \item The width check \texttt{sx\_w0}.
+  \item $\epsilon$ and QK-norm (\texttt{sx\_epsqk}) and weight decay (\texttt{sx\_wd}): they settle the recipe.
+  \item The seed stages (\texttt{sx\_depth}, \texttt{sx\_ladder}, \texttt{sx\_depth\_rep}). If 2 changes the recipe,
+        these stages are regenerated with the new recipe before they are submitted.
+\end{enumerate}
 
 \section{Methodology}\label{sec:method}
 
@@ -742,11 +1044,17 @@ E2 depth convergence, width 256, three LRs & 127 & 1,265 \\
 Reserve (failures, extra seeds, edge extensions) & 300 & 1,565 \\
 \midrule
 Options (E2 width 512; E1b rule A; E4 $\alpha = 1$ heads slice) & 551 & 2,116 \\
+\midrule
+E5 phase 1, recipe 2 seeds and horizon ladder (24 Nov.; at 50 TFLOP/s) & 563 & \\
+E5 phase 2, width effect (after phase 1) & 322 & \\
 \bottomrule
 \end{tabular}
 \end{center}
 The core plan is about 1,265 A100-hours plus the reserve. The options do not all fit: choosing them is D13. In pure fp32 the
-language-model part costs about 3.3 times more (D10).
+language-model part costs about 3.3 times more (D10). E5 (Section~\ref{sec:e5}, decided 24 November, about 885 hours with
+both phases) does not fit next to the whole core plan: core, reserve and E5 come to about 2,450. E5 asks E4's questions in
+the recipe where the LR transfers, so the two overlap (D16). All costs are recomputed once the smoke job has measured the
+A100 throughput.
 
 \section{Decisions}\label{sec:decisions}
 
@@ -824,6 +1132,18 @@ depth-24 reruns and the last 6 \texttt{scale} runs remain)
 $\tau_\text{tol}$ defining ``enough proxy seeds'' (A6, A7): \textbf{recommended $0.005$ nats}, about half the
 cross-GPU difference between identical runs; alternatively a fraction of the run-to-run sd measured at $\tau = 1$.
 \hfill \open
+\end{decision}
+
+\begin{decision}{D16 --- E4 and E5}
+E5 (24 November) measures the seed variance of LR transfer in recipe 2 at $10^8$ tokens. Its horizon ladder covers the
+dependence on training time. E4 asks the same questions at 20 tokens per parameter, in the Stage A shape. Together with
+the rest of the core plan they exceed the 2,000 hours. The options are:
+\begin{itemize}[leftmargin=12pt]
+  \item[(a)] E5 replaces E4's language-model seed blocks;
+  \item[(b)] E4 shrinks to its anchor cell at 20 tokens per parameter, as a horizon check;
+  \item[(c)] E1 or E2 shrink instead.
+\end{itemize}
+\textbf{Recommended: (b), decided after E5's phase 1.} \hfill \open
 \end{decision}
 
 \appendix

@@ -451,61 +451,86 @@ def figure(cluster: str = "ceremade") -> None:
     print(f"{len(done)} of {len(rows)} runs finished; " + ", ".join(
         f"{g}: median {np.median([r['tflops'] for r in rows if r['gpu'] == g and r['tflops']]):.1f} TFLOP/s"
         for g in DEVICES if any(r["gpu"] == g and r["tflops"] for r in rows)))
-    colors = plt.cm.viridis(np.linspace(0, 0.92, len(DEPTHS)))
-    fig, axes = plt.subplots(1, 3, figsize=(15, 4.6), gridspec_kw={"width_ratios": [1, 1, 0.8]})
+    import transfer_style as ts
+    from hp_transfer_analysis import window_fit
+
+    ts.apply_rc()
+    colors = dict(zip(DEPTHS, ts.size_colors(len(DEPTHS))))
     summary = {"stage": stage, "curves": []}
-    for ax, alpha in zip(axes[:2], ALPHAS):
-        for color, depth in zip(colors, DEPTHS):
+    for alpha in ALPHAS:  # the summary keeps every curve, the bridge included
+        for depth in DEPTHS:
             for gpu in DEVICES:
                 if depth not in device_depths(gpu):
                     continue
-                sel = [r for r in done if r["gpu"] == gpu and r["depth"] == depth and alpha in r["alphas"]]
-                pts = sorted((r["lr"], r["final_val_loss"]) for r in sel if math.isfinite(r["final_val_loss"]))
+                pts = sorted((r["lr"], r["final_val_loss"]) for r in done
+                             if r["gpu"] == gpu and r["depth"] == depth and alpha in r["alphas"]
+                             and math.isfinite(r["final_val_loss"]))
                 if not pts:
                     continue
-                off = [lr for lr, y in pts if y > YMAX]
-                diverged = [r["lr"] for r in sel if not math.isfinite(r["final_val_loss"])]
-                if (off or diverged) and not bridge_of(gpu, depth):
-                    ax.plot(off, [YMAX] * len(off), "^", color=color, ms=4)
-                    ax.plot(diverged, [YMAX] * len(diverged), "x", color=color, ms=6, mew=1.5)
-                bridge = gpu != PRIMARY[depth]
-                lrs, losses = zip(*pts)
-                ax.plot(lrs, losses, "--" if bridge else "-", marker="o" if not bridge else "s", ms=3.5,
-                        color=color, alpha=0.6 if bridge else 1.0,
-                        label=f"L={depth}" + (f" ({gpu}, {'fp32' if gpu == 'p4' else 'bf16'})" if bridge else ""))
                 full = {round(m, 6) for m in MULTS} <= {round(lr / CENTER_LR, 6) for lr, _ in pts}
                 v = vertex(np.array([p[0] for p in pts]), np.array([p[1] for p in pts])) if full else None
                 best = min(pts, key=lambda p: p[1])
                 summary["curves"].append({"alpha": alpha, "depth": depth, "gpu": gpu, "points": len(pts),
                                           "best_lr": best[0], "best_loss": best[1], "vertex_lr": v})
-                if v is not None and not bridge:
-                    ax.axvline(v, color=color, lw=0.6, alpha=0.5)
-        ax.set_ylim(top=YMAX + 0.02)
-        ax.set_xscale("log", base=2)
-        ax.set_xlabel("$\\eta_{base}$")
-        ax.set_ylabel("final validation loss")
-        ax.set_title(f"$\\alpha$ = {alpha:g}")
-        ax.legend(fontsize=7, ncol=2, frameon=False)
-    ax = axes[2]
-    for alpha, marker in zip(ALPHAS, ("o", "s")):
-        full = [c for c in summary["curves"] if c["alpha"] == alpha and c["vertex_lr"] is not None]
-        # one point per depth: the primary GPU type's curve, else the other one's
-        cs = sorted({c["depth"]: c for c in sorted(full, key=lambda c: c["gpu"] == PRIMARY[c["depth"]])}.values(),
-                    key=lambda c: c["depth"])
+    # Complete^(d)P style (transfer_style): every run of the primary GPU type as a dot (seed 0, and seeds 1-2 of
+    # extension E1 at depths 2-8), the smooth curve through the per-LR means, a cross at the window-parabola vertex.
+    every = [r for r in rows if r["final_val_loss"] is not None and r["variant"] == "base"]
+
+    def depth_panel(ax, alpha, depths, ymax, span, legend_loc="upper right"):
+        groups = []
+        for depth in depths:
+            sel = [r for r in every if r["gpu"] == PRIMARY[depth] and r["depth"] == depth and alpha in r["alphas"]]
+            if not sel:
+                continue
+            s0 = sorted((r["lr"], r["final_val_loss"]) for r in sel if r["seed"] == 0 and math.isfinite(r["final_val_loss"]))
+            opt = None
+            if len(s0) >= 4:
+                lr0, y0 = map(np.array, zip(*s0))
+                _, C = window_fit(lr0, y0)
+                opt = 2 ** (-C[1] / (2 * C[0])) if C[0] > 0 else None
+            groups.append({"label": str(depth), "color": colors[depth], "x": [r["lr"] for r in sel],
+                           "y": [r["final_val_loss"] for r in sel], "opt": opt})
+        ts.transfer_panel(ax, groups, legend_title="Depth", ymax=ymax, span=span, legend_loc=legend_loc,
+                          ylabel="final validation loss" if alpha == ALPHAS[0] else None,
+                          title=f"Depth transfer ($\\alpha = {'1/2' if alpha == 0.5 else '1'}$)")
+        if legend_loc == "upper right":
+            ax.legend_.set_bbox_to_anchor((1.02, 1.0))
+
+    # figX2: the depth transfer alone, depths 8-64 (depths 2 and 4 sit 0.1-0.4 above and set the y-range otherwise)
+    deep = [d for d in DEPTHS if d >= 8]
+    fig2, axes2 = plt.subplots(1, 2, figsize=(7.4, 3.2), sharey=True, sharex=True)
+    for ax, alpha in zip(axes2, ALPHAS):
+        depth_panel(ax, alpha, deep, ymax=4.25, span=0.3, legend_loc="upper left" if alpha == 0.5 else "upper center")
+    axes2[0].set_xlim(1.0e-3, 0.2)
+    fig2.tight_layout()
+    for ext in ("png", "pdf"):
+        fig2.savefig(out / f"figX2_depth_transfer.{ext}")
+    plt.close(fig2)
+
+    fig, axes = plt.subplots(1, 3, figsize=(10.5, 3.3), gridspec_kw={"width_ratios": [1, 1, 0.78]})
+    for ax, alpha in zip(axes[:2], ALPHAS):
+        depth_panel(ax, alpha, DEPTHS, ymax=YMAX - 0.1, span=0.6)
+    ax = axes[2]  # bootstrap optimum and 68% interval from hp_transfer_analysis.py (its last run), primary GPU type
+    an = out / "analysis.json"
+    boot = json.loads(an.read_text())["curves"] if an.exists() else []
+    for alpha, marker, dx in zip(ALPHAS, ("o", "s"), (0.97, 1.03)):
+        cs = sorted((c for c in boot if c["alpha"] == alpha and c["gpu"] == PRIMARY.get(c["depth"])
+                     and c.get("vertex_lr_boot_median")), key=lambda c: c["depth"])
         if cs:
-            ax.plot([c["depth"] for c in cs], [c["vertex_lr"] for c in cs], marker=marker, label=f"$\\alpha$ = {alpha:g}")
+            L = np.array([c["depth"] for c in cs]) * dx
+            m = np.array([c["vertex_lr_boot_median"] for c in cs])
+            lo, hi = (np.array([c["vertex_lr_16_84"][i] for c in cs]) for i in (0, 1))
+            ax.errorbar(L, m, yerr=[m - lo, hi - m], marker=marker, ms=4, lw=1.2, capsize=2,
+                        color=ts.ALPHA_COLOR[alpha], label=f"$\\alpha = {'1/2' if alpha == 0.5 else '1'}$")
     ax.set_xscale("log", base=2)
-    ax.set_yscale("log", base=2)
-    ax.set_xlabel("depth L")
-    ax.set_ylabel("optimal $\\eta_{base}$ (parabola vertex)")
-    ax.set_title("optimum against depth")
-    ax.legend(frameon=False)
-    fig.suptitle(f"LR transfer across depth, width 512, 100M tokens, GPT-2 32k vocabulary "
-                 f"(CompleteP + Complete$^{{(d)}}$P corrections, base depth 2, Kosson-style decay), seed 0"
-                 + ("" if cluster == "ceremade" else f", {cluster} {'/'.join(DEVICES)}"), fontsize=10)
+    ax.set_yscale("log")
+    ax.set_xlabel("depth $L$")
+    ax.set_ylabel(r"optimal $\eta_{base}$ (68% interval)")
+    ax.set_title("Optimum against depth")
+    ax.legend(loc="upper left")
     fig.tight_layout()
     for ext in ("png", "pdf"):
-        fig.savefig(out / f"figX1_lr_transfer.{ext}", dpi=160)
+        fig.savefig(out / f"figX1_lr_transfer.{ext}")
     (out / "summary.json").write_text(json.dumps({**summary, "runs": rows}, indent=1) + "\n")
     print(f"wrote {out.relative_to(ROOT)}/figX1_lr_transfer.png")
     for c in summary["curves"]:

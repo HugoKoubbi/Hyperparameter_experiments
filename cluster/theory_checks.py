@@ -49,6 +49,7 @@ from depthlab.config import from_dict, validate  # noqa: E402
 from depthlab.data import fixed_windows  # noqa: E402
 from depthlab.model import build_model, lm_loss  # noqa: E402
 from depthlab.parameterization import role_of, scaling_for  # noqa: E402
+from depthlab.init_state import load_init  # noqa: E402
 
 OUT = ROOT / "results" / "seed_transfer" / "theory_checks"
 SCHEMA = 1
@@ -76,7 +77,8 @@ def load_mapped(path: Path, kind: str) -> dict:
 
 def load_run(run_dir: Path):
     tgt = load_mapped(ckpt.latest_full(run_dir), "full")
-    ref = load_mapped(run_dir / "snapshots" / "init", "weights")
+    snap = run_dir / "snapshots" / "init"
+    ref = load_mapped(snap, "weights") if (snap / "state.pt").exists() else load_init(run_dir)
     if ref["config_hash"] != tgt["config_hash"]:
         raise ValueError(f"{run_dir}: init snapshot and checkpoint come from different configurations")
     cfg = from_dict(tgt["config"])

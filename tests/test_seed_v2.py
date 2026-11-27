@@ -67,6 +67,19 @@ def test_gpt2_shards_are_uint16_and_feed_the_stream(tmp_path):
     assert x.shape == (2, 16) and torch.equal(x[:, 1:], y[:, :-1])
 
 
+def test_stream_in_memory_gives_the_same_batches(tmp_path, monkeypatch):
+    rng = np.random.default_rng(0)
+    (tmp_path / "train.bin").write_bytes(rng.integers(0, 32768, 5000, dtype=np.uint16).tobytes())
+    (tmp_path / "manifest.json").write_text(json.dumps({"dtype": "uint16", "splits": {"train": {"file": "train.bin"}}}))
+    mapped = TokenStream(tmp_path / "manifest.json", 32, 3)
+    monkeypatch.setenv("DEPTHLAB_DATA_IN_RAM", "1")
+    loaded = TokenStream(tmp_path / "manifest.json", 32, 3)
+    assert isinstance(mapped.tokens, np.memmap) and not isinstance(loaded.tokens, np.memmap)
+    for cursor in (0, 7, 150, 400):  # 400 crosses into the second pass
+        for a, b in zip(mapped.batch(cursor, 5), loaded.batch(cursor, 5)):
+            assert torch.equal(a, b)
+
+
 def _hidden(cfg):
     return scaling_for(cfg).rules["hidden_matrix"]
 

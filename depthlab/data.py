@@ -287,6 +287,10 @@ class TokenStream:
 
     def __init__(self, manifest_path: str | Path, context_length: int, data_seed: int):
         self.tokens = _open_split(manifest_path, "train")
+        if os.environ.get("DEPTHLAB_DATA_IN_RAM") == "1":
+            # One sequential read instead of a random 1 KB read per window: on Lustre (Jean-Zay $SCRATCH) the random
+            # reads cost 0.2-0.6 s per batch, more than the step itself. Same tokens, same batches.
+            self.tokens = np.fromfile(self.tokens.filename, dtype=self.tokens.dtype)
         self.T = context_length
         self.data_seed = data_seed
         self.n_windows = (len(self.tokens) - 1) // context_length

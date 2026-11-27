@@ -15,8 +15,30 @@ The task logic is the same as on Ceremade (`cluster/sbatch/seed_transfer_array.s
 
 Resubmitting an array therefore continues it.
 
+## Day to day: everything from the laptop
+
+`jz.sh` runs the commands below on Jean-Zay from the laptop, so there is no need to log in.
+
+Every laptop script shares one SSH connection. You type the password once, and the connection stays open until it has been idle for 8 hours (`JZ_PERSIST` in `config.sh`).
+
+```bash
+bash cluster/jeanzay/jz.sh open                  # password once
+bash cluster/jeanzay/jz.sh status                # squeue --me + the jobs of the last 24 h
+bash cluster/jeanzay/jz.sh smoke                 # sync + submit the smoke job
+bash cluster/jeanzay/jz.sh log [job id | name]   # end of the newest matching log (follow: live)
+bash cluster/jeanzay/jz.sh xfer                  # sync + LR-transfer dry run: configs, manifest, GPU-hours
+bash cluster/jeanzay/jz.sh xfer --submit         # ... and submit the arrays
+bash cluster/jeanzay/jz.sh fetch                 # results back to the laptop
+bash cluster/jeanzay/jz.sh hours                 # GPU-hours used on the allocation (idracct)
+bash cluster/jeanzay/jz.sh run '<command>'       # anything, in $WORK/Hyperparameter_transfer, modules + .venv
+bash cluster/jeanzay/jz.sh close                 # end the connection now
+```
+
+Claude Code on the laptop reuses the same connection once it is open. It can then check jobs and fetch results on Jean-Zay as it does on Ceremade.
+
 | where | script | what |
 |---|---|---|
+| laptop | `jz.sh` | The commands above. |
 | laptop | `config.sh` | login, account, QoS, modules. The scripts refuse to run while a value is `CHANGE_ME`. |
 | laptop | `sync.sh` | Copies the code to `$WORK/Hyperparameter_transfer`. |
 | laptop | `stage_data.sh` | Streams the corpus Ceremade → laptop → Jean-Zay (nothing stored locally), then checks SHA-256 on both sides. |
@@ -81,6 +103,26 @@ bash cluster/jeanzay/fetch.sh
 ```
 
 Generate the configs on Jean-Zay, not on the laptop: run names contain `JZ_GPU`. If you change `JZ_GPU` before submitting, delete `configs/hp_transfer/xfer100m_w512_jz` and generate it again.
+
+## Seed variance in recipe 2 (E5, `cluster/seed_xfer.py`)
+
+Protocol section E5. Phase 1 runs at width 512:
+
+- `sx_depth`: 16 seeds, depths 8–32;
+- `sx_ladder`: horizons from 25 to 400M tokens.
+
+Phase 2 (`sx_w0`, `sx_width`, `sx_heads`) covers the width effect. It runs only after phase 1.
+
+From the laptop, with the connection open:
+
+```bash
+bash cluster/jeanzay/jz.sh sync
+bash cluster/jeanzay/jz.sh run 'python cluster/seed_xfer.py'                   # dry run: run counts, A100-hours
+bash cluster/jeanzay/jz.sh run 'python cluster/seed_xfer.py --pilot --submit'  # one run per shape (about 4.4 h)
+bash cluster/jeanzay/jz.sh run 'python cluster/seed_xfer.py --submit'          # phase 1, once the pilot is fine
+bash cluster/jeanzay/jz.sh fetch seed_xfer
+.venv/bin/python cluster/seed_xfer_analysis.py --plot                         # results/seed_xfer/<stage>/
+```
 
 ## Other campaigns
 

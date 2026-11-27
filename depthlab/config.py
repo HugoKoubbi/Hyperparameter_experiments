@@ -143,6 +143,9 @@ class TrainConfig:
     # False: the final checkpoint of a completed run keeps the weights, RNG and cursor but not the Adam moments (two
     # thirds of the file; a completed run is never resumed). Intermediate checkpoints always keep them.
     final_optimizer_state: bool = True
+    # Every N optimizer steps, per-module gradient norm, weight RMS, update/weight ratio and distance from the
+    # initialization (depthlab/monitor.py) in metrics.jsonl and W&B; 0 = off. Logging only: training is unchanged.
+    log_module_stats: int = 0
 
 
 @dataclass
@@ -246,6 +249,7 @@ _LATER_KEYS = {
     ("optim", "module_lr_mults"): None,
     ("param", "depth_weight_decay"): "coupled",
     ("train", "final_optimizer_state"): True,
+    ("train", "log_module_stats"): 0,
 }
 
 
@@ -329,6 +333,7 @@ def validate(cfg: RunConfig) -> None:
     need(p.depth_weight_decay in DEPTH_WEIGHT_DECAY, f"depth_weight_decay must be one of {DEPTH_WEIGHT_DECAY}")
     need(t.world_size == 1, "only world_size=1 is implemented")
     need(not t.log_grad_noise or d.accumulation_steps >= 2, "log_grad_noise needs accumulation_steps >= 2")
+    need(t.log_module_stats >= 0, "log_module_stats must be >= 0 (0 = off)")
     need(t.keep_full_checkpoints >= 1, "keep_full_checkpoints must be >= 1")
     need(min(t.log_interval_steps, t.eval_interval_steps, t.checkpoint_interval_steps) >= 1, "intervals must be >= 1")
     need(t.train_tokens > 0, "train.train_tokens must be set")

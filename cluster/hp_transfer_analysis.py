@@ -227,6 +227,9 @@ def main() -> None:
 
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
+    import transfer_style as ts
+
+    ts.apply_rc()  # Complete^(d)P-style figures (cluster/transfer_style.py)
 
     config_dir, _, out = hx.paths(stage)
     manifest = json.loads((config_dir / "manifest.json").read_text())
@@ -305,7 +308,7 @@ def main() -> None:
     high_lr_figure(res, cs, tr, PRIMARY, out, stage, plt)
 
     # figure: optimum with intervals, best loss against depth, bridge
-    fig, axes = plt.subplots(1, 3, figsize=(15, 4.4))
+    fig, axes = plt.subplots(1, 3, figsize=(12, 3.5))
     for alpha, m, off in zip(hx.ALPHAS, ("o", "s"), (-0.04, 0.04)):
         cc = sorted((c for c in res["curves"] if c["alpha"] == alpha and c["gpu"] == PRIMARY[c["depth"]]),
                     key=lambda c: c["depth"])
@@ -316,10 +319,13 @@ def main() -> None:
         hi = np.array([c["vertex_lr_16_84"][1] for c in with_ci]) - med
         g = res["gamma"].get(f"{alpha:g}")
         lab = f"$\\alpha$ = {alpha:g}" + (f", $\\gamma$ = {g['slope']:+.2f} [{g['ci95'][0]:+.2f}, {g['ci95'][1]:+.2f}]" if g else "")
-        axes[0].errorbar(x, med, yerr=[lo, hi], marker=m, capsize=3, label=lab)
-        axes[1].plot([c["depth"] for c in cc], [c["best_loss"] for c in cc], marker=m, label=f"$\\alpha$ = {alpha:g}")
+        col = ts.ALPHA_COLOR[alpha]
+        axes[0].errorbar(x, med, yerr=[lo, hi], marker=m, ms=4, capsize=2, color=col, label=lab)
+        axes[1].plot([c["depth"] for c in cc], [c["best_loss"] for c in cc], marker=m, ms=4, color=col,
+                     label=f"$\\alpha$ = {alpha:g}")
         if f"{alpha:g}" in res["bridge"]:
             axes[2].plot(sorted(dict(cs[(alpha, 8, "a6000")])), res["bridge"][f"{alpha:g}"]["a6000_minus_p4"], marker=m,
+                         ms=4, color=col,
                          label=f"$\\alpha$ = {alpha:g}: mean {res['bridge'][f'{alpha:g}']['mean']:+.4f}")
     axes[0].axhline(hx.CENTER_LR, color="0.6", lw=0.8)
     axes[0].set(xscale="log", yscale="log", xlabel="depth L", ylabel="optimal $\\eta_{base}$ (vertex, 16-84%)",
@@ -333,11 +339,10 @@ def main() -> None:
     axes[2].set_xscale("log", base=2)
     axes[2].set(xlabel="$\\eta_{base}$", ylabel="A6000 bf16 $-$ P4 fp32", title="depth-8 bridge (grey: $\\pm$ noise sd)")
     for ax in axes:
-        ax.legend(fontsize=8, frameon=False)
-    fig.suptitle(f"{stage}: LR transfer analysis, seed 0", fontsize=10)
+        ax.legend()
     fig.tight_layout()
     for ext in ("png", "pdf"):
-        fig.savefig(out / f"analysis.{ext}", dpi=160)
+        fig.savefig(out / f"analysis.{ext}")
 
     print(f"pooled noise sd {sigma:.4f} ({dof} dof)")
     for c in sorted(res["curves"], key=lambda c: (c["alpha"], c["depth"], c["gpu"])):
@@ -377,8 +382,10 @@ def main() -> None:
 
 def band_figure(res: dict, sigma: float, out: Path, stage: str, plt) -> None:
     no = res["near_optimal"]["alphas"]
-    fig, axes = plt.subplots(1, 4, figsize=(19, 4.8))
-    colors = {"0.5": "C0", "1": "C1"}
+    import transfer_style as ts
+
+    fig, axes = plt.subplots(1, 4, figsize=(16, 4.0))
+    colors = {"0.5": ts.ALPHA_COLOR[0.5], "1": ts.ALPHA_COLOR[1.0]}
     for ax, (a, A) in zip(axes[:2], no.items()):
         rows01, rows02 = A["bands"]["0.01"], A["bands"]["0.02"]
         for i, (r1, r2) in enumerate(zip(rows01, rows02)):
@@ -412,7 +419,7 @@ def band_figure(res: dict, sigma: float, out: Path, stage: str, plt) -> None:
     ax.set(xlabel="target depth", ylabel="worst regret (fitted)",
            title="any LR within 0.01 at the proxy:\nworst regret at the target (dotted: noise sd)")
     ax.title.set_fontsize(9)
-    ax.legend(fontsize=8, frameon=False)
+    ax.legend()
     ax = axes[3]
     for a, A in no.items():
         m = np.array([float(k) for k in A["minimax"]]) * hx.CENTER_LR
@@ -424,19 +431,18 @@ def band_figure(res: dict, sigma: float, out: Path, stage: str, plt) -> None:
     ax.set(xlabel="$\\eta_{base}$ used at every depth", ylabel="largest regret over depths (grid)", ylim=(0, 0.21),
            title=f"one LR at every depth {MINIMAX_MIN_DEPTH}-64: worst grid regret\n(triangles: > 0.2; dotted: noise sd)")
     ax.title.set_fontsize(9)
-    ax.legend(fontsize=8, frameon=False)
-    fig.suptitle(f"{stage}: near-optimal LR bands (local parabola fits, seed 0; bootstrap 16-84% on the band ends)",
-                 fontsize=10)
+    ax.legend()
     fig.tight_layout()
     for ext in ("png", "pdf"):
-        fig.savefig(out / f"lr_bands.{ext}", dpi=160)
+        fig.savefig(out / f"lr_bands.{ext}")
     plt.close(fig)
 
 
 def high_lr_figure(res: dict, cs: dict, tr: dict, primary: dict, out: Path, stage: str, plt) -> None:
-    fig, axes = plt.subplots(1, 3, figsize=(20, 5.0))
-    cmap = plt.get_cmap("viridis")
-    col = {L: cmap(i / (len(hx.DEPTHS) - 1)) for i, L in enumerate(hx.DEPTHS)}
+    import transfer_style as ts
+
+    fig, axes = plt.subplots(1, 3, figsize=(16, 4.3))
+    col = dict(zip(hx.DEPTHS, ts.size_colors(len(hx.DEPTHS))))
     ax = axes[0]
     for (a, L, m), (s, y, lr, gn) in sorted(tr.items()):
         if L not in (16, 32, 64) or not ((a == 1 and m == 4.0) or (a == 0.5 and math.isclose(m, HIGH_TRACE, rel_tol=1e-3))):
@@ -447,7 +453,7 @@ def high_lr_figure(res: dict, cs: dict, tr: dict, primary: dict, out: Path, stag
            title="past the edge: $\\alpha$ = 1 at 4e-2 (solid) stalls with normal gradients;\n"
                  "$\\alpha$ = 1/2 at 0.113 (dashed) stalls (L32) or spikes (L16, L64), recovers in the decay")
     ax.title.set_fontsize(9)
-    ax.legend(fontsize=6.5, frameon=False, loc="upper right")
+    ax.legend(fontsize=6, loc="upper right")
     ax = axes[1]
     YMAX = 4.6
     for (a, L, g), pts in sorted(cs.items()):
@@ -456,7 +462,7 @@ def high_lr_figure(res: dict, cs: dict, tr: dict, primary: dict, out: Path, stag
         lrs, y = map(np.array, zip(*pts))
         x = lrs * (L / hx.BASE_DEPTH) ** (a - 1)
         ax.plot(x, np.minimum(y, YMAX), "-" if a == 1 else "--", marker="s" if a == 1 else "o", ms=3, color=col[L],
-                lw=1, label=f"L={L}" if a != 1 else None)
+                lw=1, label=f"{L}" if a != 1 else None)
         ax.plot(x[y > YMAX], [YMAX] * int((y > YMAX).sum()), "^", color=col[L], ms=7)
     ax.axvspan(*STALL, color="0.9", zorder=0)
     ax.set_xscale("log", base=2)
@@ -465,13 +471,13 @@ def high_lr_figure(res: dict, cs: dict, tr: dict, primary: dict, out: Path, stag
            title="against the LR the blocks get (grey: where $\\alpha$ = 1 stalls);\n"
                  "$\\alpha$ = 1/2 (dashed) breaks at 0.017-0.03, $\\alpha$ = 1 (solid) at 0.03 (triangles: > 4.6)")
     ax.title.set_fontsize(9)
-    ax.legend(fontsize=7, frameon=False, ncol=2)
+    ax.legend(title="Depth", ncol=2)
     ax = axes[2]
     Ls = np.array(hx.DEPTHS, dtype=float)
     mL = Ls / hx.BASE_DEPTH
-    ax.fill_between(Ls, STALL[0] * np.sqrt(mL), STALL[1] * np.sqrt(mL), color="C0", alpha=0.12,
+    ax.fill_between(Ls, STALL[0] * np.sqrt(mL), STALL[1] * np.sqrt(mL), color=ts.ALPHA_COLOR[0.5], alpha=0.12,
                     label="$\\alpha$ = 1/2 predicted if set by the blocks: (2.8-4)e-2 $\\sqrt{m_L}$")
-    for a, c, mk, off in ((0.5, "C0", "o", -0.03), (1.0, "C1", "s", 0.03)):
+    for a, c, mk, off in ((0.5, ts.ALPHA_COLOR[0.5], "o", -0.03), (1.0, ts.ALPHA_COLOR[1.0], "s", 0.03)):
         rows = [r for r in res["high_lr"]["edge"] if r["alpha"] == a and r["edge_0.3"] is not None]
         if not rows:
             continue
@@ -487,11 +493,10 @@ def high_lr_figure(res: dict, cs: dict, tr: dict, primary: dict, out: Path, stag
     ax.set(xlabel="depth L", ylabel="$\\eta_{base}$",
            title="stability edge against depth (open symbols: best grid LR)")
     ax.title.set_fontsize(9)
-    ax.legend(fontsize=7, frameon=False, loc="upper left")
-    fig.suptitle(f"{stage}: behaviour at the highest LRs (seed 0; no run is non-finite)", fontsize=10)
+    ax.legend(loc="upper left")
     fig.tight_layout()
     for ext in ("png", "pdf"):
-        fig.savefig(out / f"high_lr.{ext}", dpi=160)
+        fig.savefig(out / f"high_lr.{ext}")
     plt.close(fig)
 
 

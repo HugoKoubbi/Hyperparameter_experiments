@@ -1,0 +1,572 @@
+% Register of observations, conclusions and hypotheses of the depth-transfer campaign (living document).
+% Sources: docs/synthesis_2026-11-23.tex, docs/jean_zay_protocol.tex, results/hp_transfer/report_2026-11-25_displacement.tex,
+% results/seed_transfer/report_*.tex, results/wd_shrinkage/ (26 Nov.). Every number is copied from those documents.
+% Build from this directory:
+%   latexmk -pdf -interaction=nonstopmode -halt-on-error hypotheses_register.tex && latexmk -c
+
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[english]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[a4paper,margin=1.8cm,headheight=15pt,footskip=28pt]{geometry}
+\usepackage[dvipsnames,table]{xcolor}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{longtable}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage[most]{tcolorbox}
+\usepackage{fancyhdr}
+\usepackage{lastpage}
+\usepackage{titlesec}
+\usepackage{parskip}
+\usepackage{xurl}
+\usepackage{needspace}
+\usepackage{hyperref}
+
+\definecolor{DepthNavy}{HTML}{17324D}
+\definecolor{DepthBlue}{HTML}{276A9C}
+\definecolor{DepthCyan}{HTML}{DDEFF7}
+\definecolor{DepthGray}{HTML}{52514E}
+\definecolor{DepthGrayLight}{HTML}{EEEEEC}
+\definecolor{DepthGreen}{HTML}{2E6B34}
+\definecolor{DepthGreenLight}{HTML}{E3F2E1}
+\definecolor{DepthOrange}{HTML}{A95920}
+\definecolor{DepthOrangeLight}{HTML}{FFF0E4}
+\definecolor{DepthRed}{HTML}{9B2C2C}
+\definecolor{DepthRedLight}{HTML}{FBE5E5}
+\definecolor{DepthPurple}{HTML}{5B3A8C}
+\definecolor{DepthPurpleLight}{HTML}{EEE7F7}
+
+\hypersetup{colorlinks=true, linkcolor=DepthBlue, urlcolor=DepthBlue}
+\titleformat{\section}{\large\bfseries\color{DepthNavy}}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\normalsize\bfseries\color{DepthNavy}}{\thesubsection}{0.6em}{}
+\setlist{itemsep=2pt, topsep=3pt}
+\setlength{\LTpre}{4pt}\setlength{\LTpost}{4pt}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\small\color{DepthGray}Depth-transfer campaign --- register of observations and hypotheses}
+\rhead{\small\color{DepthGray}26 November 2026}
+\cfoot{\small\color{DepthGray}\thepage\ / \pageref*{LastPage}}
+\renewcommand{\headrulewidth}{0.3pt}
+
+\newcommand{\lab}[3]{{\setlength{\fboxsep}{1.2pt}\colorbox{#2}{\textcolor{#1}{\scriptsize\textbf{#3}}}}}
+\newcommand{\est}{\lab{DepthGreen}{DepthGreenLight}{ESTABLISHED}}
+\newcommand{\supp}{\lab{DepthBlue}{DepthCyan}{SUPPORTED}}
+\newcommand{\opn}{\lab{DepthRed}{DepthRedLight}{OPEN}}
+\newcommand{\rej}{\lab{DepthGray}{DepthGrayLight}{ELIMINATED}}
+\newcommand{\rev}{\lab{DepthOrange}{DepthOrangeLight}{REVISED}}
+\newcommand{\model}{\lab{DepthOrange}{DepthOrangeLight}{MODEL}}
+\newcommand{\run}{\lab{DepthPurple}{DepthPurpleLight}{RUNNING}}
+\newcommand{\code}[1]{\texttt{#1}}
+\newtcolorbox{keybox}{colback=DepthCyan, colframe=DepthBlue, boxrule=0.5pt, arc=2pt, left=6pt, right=6pt, top=4pt, bottom=4pt}
+
+\begin{document}
+
+\begin{center}
+{\LARGE\bfseries\color{DepthNavy} What we know, what we think, what we test}\\[3pt]
+{\large Register of observations, conclusions and hypotheses of the depth-transfer campaign}\\[2pt]
+{\small State on 26 November 2026. Recipe 1 = seed-transfer stages (7--20 Nov., base depth 8, BPE-4096, width 256,
+$5\times10^7$ tokens). Recipe 2 = CompleteP + Complete$^{(d)}$P corrections (base depth 2, GPT-2 32k, width 512,
+$10^8$ tokens, decay ``relative''), stage \texttt{xfer100m\_w512} and the seed stages built on it.}
+\end{center}
+
+\begin{keybox}
+\textbf{How to read.} Each item carries a status:
+\est\ several independent measurements agree, or a no-parameter model fits;
+\supp\ consistent evidence, but a single seed, one recipe or a confound remains;
+\rev\ an earlier conclusion replaced by a better one;
+\rej\ tested and refuted;
+\opn\ not yet tested, or the test is inconclusive;
+\run\ an experiment is running.
+Items are numbered: O (observations and conclusions), X (eliminated or revised), and for open hypotheses the
+protocol's own labels (A1--A10, B1--B11, WD1--WD5) plus new ones (T: transfer and recipe, D: dynamics of the weights,
+N: batch and noise, R: representations). Section~\ref{sec:scaling} lists every scaling factor, with the doubtful ones
+coloured; Section~\ref{sec:map} maps every experiment to the hypotheses it tests.
+\end{keybox}
+
+\begin{keybox}
+\textbf{The picture in eight lines.}
+\begin{enumerate}[leftmargin=14pt, itemsep=1pt]
+  \item In recipe 2 the optimal LR transfers across depth 2--64 at $\alpha=1$ ($\gamma=-0.04$), and nearly at
+        $\alpha=\frac12$ ($\gamma=+0.19$); recipe 1's drift was a warmup-plateau artefact of base depth 8.
+  \item $\alpha=1$ has the lower loss at every depth, but a sharp, depth-independent stability edge at
+        $\eta_\text{base}\approx0.03$, which is an attention-logit blow-up.
+  \item Seed effects at this scale are chaos: made early, redrawn by any change, not a property of the seed.
+  \item The weights end 2--20 initial norms away from the initialization, as a random walk of Adam steps capped by
+        weight decay; Adam's step is pure minibatch noise per coordinate (rms 0.21).
+  \item Decay acts only through $S_T=\sum_k\eta_k\lambda$; with our rule it vanishes with depth at $\alpha=\frac12$
+        (negligible beyond depth $\approx34\,\eta_\text{base}/10^{-2}$), which confounds every $\alpha$ comparison.
+  \item Q and K are the exception: they grow coherently to a depth-independent attention-logit size.
+  \item The trained networks are far from the theory's regime (linearization error $\approx1$), so question B (NSF
+        convergence) needs the bridge model or early snapshots.
+  \item Open and running: the decay rule (\texttt{sx\_wd}), $\epsilon$ and QK-norm (\texttt{sx\_epsqk}), the horizon
+        ladder, seed variance over depth and time (E5), and whether the batch should grow with depth
+        (\texttt{batch\_depth}, running).
+\end{enumerate}
+\end{keybox}
+
+%==========================================================================================================================
+\section{The scaling rules, and where we doubt them}\label{sec:scaling}
+
+Recipe 2 (preset \code{complete\_d\_p}, \code{depthlab/parameterization.py}). Ratios to the base model:
+$m_w = D/D_0$ (width, $D_0=256$; all runs so far at $D=512$, $m_w=2$), $m_L=L/L_0$ (depth, $L_0=2$), and, only when
+\code{param.base\_batch\_tokens} is set, $m_B=B/B_0$, $m_D=T_\text{tokens}/T_0$ (Complete$^{(d)}$P's SDE rules; off in
+recipe 2, on in the \texttt{b4sde} arm). Base values: $\sigma=0.02$, $\eta_\text{base}$ swept ($10^{-2}$ central),
+$\epsilon=10^{-8}$, $\lambda=0.1$, $(\beta_1,\beta_2)=(0.9,0.95)$, $B_0=32{,}768$ tokens, $10^8$ tokens, $d_\text{head}=64$.
+
+\begin{center}
+\setlength{\fboxsep}{2pt}
+\colorbox{DepthRedLight}{\footnotesize\strut\ doubted: our data questions it\ }\quad
+\colorbox{DepthOrangeLight}{\footnotesize\strut\ untested at our scale: taken from the papers\ }\quad
+\colorbox{white}{\footnotesize\strut\ supported by our measurements\ }
+\end{center}
+
+\begin{center}\footnotesize
+\renewcommand{\arraystretch}{1.15}
+\begin{longtable}{@{}p{2.9cm}p{1.5cm}p{1.9cm}p{2.0cm}p{1.3cm}p{1.7cm}p{4.0cm}@{}}
+\toprule
+Quantity & Width & Depth & Batch / horizon & Base & Recipe 1 & Doubt and test \\
+\midrule
+\endhead
+\multicolumn{7}{@{}l}{\emph{Forward pass}} \\
+Branch multiplier (attention out, MLP down) & 1 & $m_L^{-\alpha}$ & 1 & \cellcolor{DepthRedLight}$L_0=2$ &
+$L_0=8$ & $L_0$ sets a constant $L_0^{\alpha}$ on every branch; $L_0=8$ caused the plateau (O2); $L_0=1$ ($m_L=L$) never
+run (T3). \\
+Attention logit scale & $1/d_\text{head}$, constant & 1 & 1 & \cellcolor{DepthRedLight}no QK-norm & same & Logits grow to
+$\approx20$ and blow up at the edges (O5, O16): QK-norm should move the edges (D4, \texttt{sx\_epsqk}). The width factor
+itself is untested across widths (T4, \texttt{sx\_w0}). \\
+Readout multiplier & \cellcolor{DepthOrangeLight}1 & 1 & 1 & 1 & $1/m_w$ & Complete$^{(d)}$P's unembedding rule replaces
+$\mu$P's $1/m_w$; never compared across widths (T4). \\
+Embedding multiplier & 1 & 1 & 1 & 1 & 1 & \\
+\midrule
+\multicolumn{7}{@{}l}{\emph{Initialization (standard deviation)}} \\
+Embedding & 1 & 1 & --- & \cellcolor{DepthRedLight}$\sigma=0.02$ & same & Small next to the blocks: the plateau at
+$L_0=8$ (O2) and the collapse on never-seen tokens (O18, R1); embedding $\times10$ fixed recipe 1. \\
+Hidden matrices & $m_w^{-1/2}$ & 1 & --- & $\sigma$ & same & \\
+Readout & \cellcolor{DepthOrangeLight}$m_w^{-1}$ & 1 & --- & $\sigma$ & $\sigma$ & Complete$^{(d)}$P; width untested
+(T4). \\
+Norm gains & 1 & 1 & --- & 1 & same & \\
+\midrule
+\multicolumn{7}{@{}l}{\emph{Adam learning rate (multiplies the scheduled $\eta_\text{base}$)}} \\
+Embedding & 1 & \cellcolor{DepthOrangeLight}1 & $\sqrt{m_B/m_D}$ & $\eta_\text{base}$ & same & No depth factor, so the
+block-to-embedding LR ratio moves with $L_0$ and $\alpha$; never swept separately (protocol open choice; recent
+literature points at the embedding LR). \\
+Hidden matrices & $m_w^{-1}$ & \cellcolor{DepthRedLight}$m_L^{\alpha-1}$ & $\sqrt{m_B/m_D}$ & $\eta_\text{base}$ & same &
+Exact at $\alpha=1$ ($\gamma=-0.04$, O3); at $\alpha=\frac12$ a residual drift $\gamma=+0.19$ (T1, WD1). Per step the
+rule holds (O11). \\
+Block norm gains & 1 & $m_L^{\alpha-1}$ & $\sqrt{m_B/m_D}$ & $\eta_\text{base}$ & same & \\
+Final norm & 1 & 1 & $\sqrt{m_B/m_D}$ & $\eta_\text{base}$ & same & \\
+Readout & \cellcolor{DepthOrangeLight}$m_w^{-1}$ & 1 & $\sqrt{m_B/m_D}$ & $\eta_\text{base}$ & 1 & Width untested
+(T4). \\
+\midrule
+\multicolumn{7}{@{}l}{\emph{Adam $\epsilon$}} \\
+Base value & --- & --- & --- & \cellcolor{DepthRedLight}$10^{-8}$ & same & CompleteP uses $10^{-16}$; candidate cause of
+the $\alpha=\frac12$ drift (T1, \texttt{sx\_epsqk}). \\
+Embedding & $m_w^{-1}$ & 1 & $\sqrt{m_D/m_B}$ & $\epsilon$ & same & \\
+Hidden matrices, block norms & $m_w^{-1}$ & $m_L^{-\alpha}$ & $\sqrt{m_D/m_B}$ & $\epsilon$ & same & Follows the
+gradient's branch factor; rms $U$ is the pure-noise value at every depth (O12), so $\epsilon$ is not active at
+$10^{-8}$ in practice. \\
+Final norm, readout & \cellcolor{DepthOrangeLight}1 & 1 & $\sqrt{m_D/m_B}$ & $\epsilon$ & $m_w^{-1}$ & Complete$^{(d)}$P
+B.3; width untested. \\
+\midrule
+\multicolumn{7}{@{}l}{\emph{Decoupled weight decay $\lambda$ (the step multiplies by $1-\eta\lambda$)}} \\
+Embedding & 1 & 1 & $\sqrt{m_B/m_D}$ & \cellcolor{DepthOrangeLight}$\lambda=0.1$ & 0 & Decays rows of never-seen tokens
+toward 0 (O18); $S_T=1.53$ at every depth. \\
+Hidden matrices & $m_w$ & \cellcolor{DepthRedLight}$m_L^{\alpha-1}$ (``relative'') & $\sqrt{m_B/m_D}$ & $\lambda$ & 1
+(``coupled'') & At $\alpha=\frac12$, $S_T\propto m_L^{2(\alpha-1)}=L^{-1}$: decay vanishes with depth (O14), confounds
+every $\alpha$ comparison. Alternatives: coupled (1, CompleteP), independent ($m_L^{1-\alpha}$, Kosson). Test: WD1--WD5,
+D2 (\texttt{sx\_wd}). Identical at $\alpha=1$. \\
+Readout & \cellcolor{DepthOrangeLight}$m_w$ & 1 & $\sqrt{m_B/m_D}$ & $\lambda$ & 0 & Width untested. \\
+Norm gains & --- & --- & --- & 0 & 0 & \\
+Strength overall & --- & --- & --- & \cellcolor{DepthOrangeLight}$S_T=1.53$ & 0.2--0.5 & Half of CompleteP's 3.55;
+\texttt{wd025} ($\lambda=0.25$) tests it (WD3, WD4). \\
+\midrule
+\multicolumn{7}{@{}l}{\emph{Optimizer state, batch and horizon}} \\
+$1-\beta_1$, $1-\beta_2$ & 1 & 1 & \cellcolor{DepthOrangeLight}$\times m_B/m_D$ & $(0.9, 0.95)$ & same & Only with the SDE
+rule; \texttt{b4sde} tests that it leaves the dynamics unchanged (N2). \\
+Batch size & 1 & \cellcolor{DepthRedLight}1 & --- & $B_0$ & same & Should it grow with depth? Theory: no, $r_1$ is
+depth-free (N1); test \texttt{batch\_depth} (N1--N5). \\
+Training tokens & 1 & \cellcolor{DepthRedLight}1 & --- & $10^8$ & $5\times10^7$ & Same tokens at every depth: 15.6
+tokens per parameter at depth 2, 0.5 at depth 64; transfer at compute-optimal horizons is A1 (E3, E4). \\
+LR across horizons & --- & --- & \cellcolor{DepthRedLight}$\eta\propto T^{-1/2}$, $\lambda$ fixed & --- & --- & The ladder
+then has $S_T\propto\sqrt T$; Complete$^{(d)}$P also scales $\lambda\propto T^{-1/2}$ (keeps $S_T$). Undecided
+(D1, \texttt{sx\_ladder}). \\
+\bottomrule
+\end{longtable}
+\end{center}
+
+\needspace{9\baselineskip}
+\textbf{What the rules imply (derived, recipe 2).}
+\begin{itemize}[leftmargin=12pt]
+  \item One Adam step of a hidden matrix, relative to its init: $\eta_\text{base}\,m_L^{\alpha-1}\,\text{rms}(U)/\sigma$
+        $\times m_w^{-1/2}$; with rms $U=0.21$: 0.075 at $\alpha=1$, 0.013 at $\alpha=\frac12$ and depth 64 (O12).
+  \item What one block adds to the residual stream per step: branch $\times$ update $= m_L^{-\alpha}\cdot m_L^{\alpha-1}=
+        m_L^{-1}$ at both $\alpha$ (the depth-$\mu$P condition; the end-of-training version is $L^{-0.88}$ and
+        $L^{-1.08}$, O11).
+  \item Decay timescales in the run: $S_T\propto\eta\lambda T\propto m_L^{2(\alpha-1)}$ for the hidden matrices with the
+        relative rule, $m_L^{\alpha-1}$ coupled, 1 independent (O14).
+  \item Equilibrium size of a hidden entry under decay: $\sqrt{\eta/2\lambda}\propto m_w^{-1}$ (width) and depth-free
+        with the relative rule; reached only where $S_T\gtrsim1$.
+\end{itemize}
+
+%==========================================================================================================================
+\section{Observations and conclusions}\label{sec:obs}
+
+\subsection{Learning-rate transfer}
+\begin{description}[leftmargin=0pt, style=nextline, itemsep=3pt]
+  \item[O1 \est\ Recipe 1 drifts.] The optimum rises with depth at every $\alpha$: $\eta^*\propto L^\gamma$ with
+        $\gamma=0.45$ $[0.28,0.65]$ ($\alpha=\frac12$), $0.53$ ($\frac34$), $0.65$ $[0.58,0.72]$ ($\alpha=1$), depths 4--16.
+        The code audit and the coordinate check found no bug. (Synthesis \S5.)
+  \item[O2 \est\ Its mechanism is a warmup plateau.] With base depth 8 the branches are $4^\alpha$ times larger than with
+        base depth 2 and swamp the 0.02 embedding: within 20 steps every position carries one common vector (300 times the
+        embedding RMS), the loss sits at the unigram value $\approx7$, and escaping it needs $\eta<\eta_c$, a threshold that
+        rises with depth. The optimum sits at $\eta_c/(1.2$--$2.0)$ (correlation 0.96 over 29 cells). Base depth 2 or an
+        embedding $\times10$ removes the plateau and the cliff and lowers the loss by 0.14--0.21. (Plateau probe, ablations.)
+  \item[O3 \supp\ Recipe 2 transfers.] $\gamma=-0.04$ $[-0.16,0.10]$ at $\alpha=1$ (depths 2--64), $+0.19$ $[0.05,0.33]$ at
+        $\alpha=\frac12$; the $\alpha=\frac12$ optimum is flat at $1.3$--$1.5\times10^{-2}$ over depths 12--32 (the drift is
+        between depths 2 and 12). One LR is within 0.01 nats of optimal at every depth at $\alpha=1$. One seed, two GPU types.
+  \item[O4 \supp\ $\alpha=1$ is better.] Lower loss at all 9 depths by 0.006--0.034 nats (same nominal LR grid).
+  \item[O5 \est\ Stability edges.] $\alpha=1$ stalls at $\eta_\text{base}\approx0.03$--$0.04$ at every depth 12--64 (plateau
+        $\approx5.5$, normal gradient); $\alpha=\frac12$ breaks only at 0.08--0.12, rising slowly with depth. Past the edges
+        the largest attention logit reaches $10^3$--$5\times10^4$ and attention entropy 0--1.7 nats (below: 30--90 and
+        2.3--4.3). Without decay $\alpha=1$ breaks at $\times4$ already at depths 4--8 (loss $+0.9$, E3).
+  \item[O6 \est\ Tolerance.] The band within 0.01 nats of the optimum is 1--2 octaves wide; single-seed optima are known
+        to $\pm0.3$--$0.5$ octave (noise sd 0.0185 against the curvature). Transfer claims are stated at a tolerance.
+\end{description}
+
+\subsection{Seeds, noise and numerics}
+\begin{description}[leftmargin=0pt, style=nextline, itemsep=3pt]
+  \item[O7 \est\ Seed effects are chaos at this scale.] Recipe 1: final-loss sd $\approx0.06$ at fixed configuration,
+        made during warmup (step-250 loss predicts the deviation, $r=0.85$), redrawn by an LR change of $\sqrt2$ or another
+        GPU; per-seed optima are noise in 6 of 7 Stage A cells and all 12 \texttt{var} cells; no seed main effect.
+  \item[O8 \est\ Recipe 2 is 6 times less noisy.] Seed sd 0.007--0.010 (depths 4--8, P4); on the A6000 0.009 pooled
+        (seeds 0--3). The seed spread falls from 0.03--0.09 in the first tenth of training to 0.005--0.011 at
+        mid-training, then stays flat.
+  \item[O9 \est\ Numerics.] Fp32 on one GPU model is bitwise reproducible (P4: 49/49); different models never agree
+        (sd 0.014, copies diverge at steps 40--110). Bf16 + compile on the A6000 is not reproducible: same-seed sd 0.0064,
+        i.e.\ 47\% of the seed variance. One GPU type per comparison; replicates inside a stage.
+\end{description}
+
+\subsection{Where the weights go (recipe 1 and 2)}
+\begin{description}[leftmargin=0pt, style=nextline, itemsep=3pt]
+  \item[O10 \est\ Far from the linear regime.] Weights move 0.9--10 times their initial RMS (recipe 1) and 2--20 initial
+        norms (recipe 2); per-block linearization error 0.93--1.04; tangent kernel changed by 2--190; at $5\times10^7$
+        tokens the depth gaps stop shrinking beyond depth 6--8.
+  \item[O11 \est\ The displacement is a random walk capped by decay.] Measured $\|W_T-W_0\|/\|W_0\|$ of the hidden matrices
+        against the zero-parameter model $\mathrm{Var}=\sum_t\eta_t^2\prod_{s>t}(1-\eta_s\lambda)^2$: recipe 2 exponent
+        $-0.38$ measured and modelled ($\alpha=\frac12$), $-0.08$ vs $0$ ($\alpha=1$); recipe 1, 1,327 runs, log-correlation
+        0.996. An aligned sum would give 95--540 initial norms; the measurement is 1.8--5.5 (at $10^{-2}$).
+  \item[O12 \est\ Adam's step is noise.] rms of Adam's normalized update $U=\hat m/(\sqrt{\hat v}+\epsilon)$: 0.21
+        (0.20--0.215 hidden, V 0.17--0.19, embedding and readout 0.19--0.20) at depths 4, 8, 64, both $\alpha$, steps
+        500--2,500. The pure-noise value for $\beta_1=0.9$ is 0.229 (simulated with our $\beta_2$: 0.226). Its
+        momentum-correlated diffusion equals unit uncorrelated steps of size $0.21\sqrt{19}=0.92$, the measured ratio to the
+        walk model (0.88--0.93). Per coordinate, the persistent signal-to-noise ratio is $\lesssim0.01$.
+  \item[O13 \est\ Decay acts through $S_T$ alone.] With $S_T=\sum_k\eta_k\lambda$ and $p_T=\prod_k(1-\eta_k\lambda)$: all 477
+        finished runs fall on $0.92\,f(S_T)$ times the no-decay walk. The decayed init is negligible
+        ($\|W_T-p_TW_0\|=\|W_T-W_0\|$ to 1\%). Decay changes the displacement by $<5\%$ for $S_T<0.09$, $<10\%$ for
+        $S_T<0.19$.
+  \item[O14 \est\ Decay strength per rule.] $S_T$ of the hidden matrices at $\eta_\text{base}=10^{-2}$: 1.53 at every depth
+        at $\alpha=1$ (any rule) and for embedding and readout; at $\alpha=\frac12$ our relative rule gives
+        $1.53\cdot2/L$ (0.048 at depth 64, $p_T=0.95$), coupled 0.27, independent 1.53. Depth threshold of negligible decay
+        at $\alpha=\frac12$: $L^*=34\,\eta_\text{base}/10^{-2}$ (5\%), $16\,\eta_\text{base}/10^{-2}$ (10\%); at the optimum,
+        50 and 24. CompleteP's choice corresponds to 3.55.
+  \item[O15 \supp\ Per module.] MLP matrices follow the walk (0.80--0.93 of the model); V and attention output fall below
+        (0.64--0.85); Q and K exceed it (up to 2.4 at low LR and depth, $\alpha=\frac12$), with a low-rank displacement
+        (stable rank 4--17 against 128; 24--61\% of $\|\Delta W\|^2$ in 8 directions). Near the $\alpha=1$ edge the MLP
+        falls to 0.5--0.6 (steps cancel).
+  \item[O16 \supp\ Attention logits have a depth-independent size.] Largest logit per layer 17.5--20.7 at $10^{-2}$, every
+        depth and both $\alpha$ (0.08 at initialization). Attention sinks stay small (0.007--0.024).
+  \item[O17 \est\ The late gradient norm is set by the LR] ($\propto\eta^{-0.4}$), the same at every depth up to the edge:
+        not a test of the tuning.
+\end{description}
+
+\subsection{Representations}
+\begin{description}[leftmargin=0pt, style=nextline, itemsep=3pt]
+  \item[O18 \est\ Collapse on never-seen tokens.] Trained networks handle rare real text normally but collapse on the 269
+        never-seen tokens (residual stream 0.7--0.8 one shared vector, predictions near the unigram): their embedding rows
+        were only shrunk by decay. At $\alpha=\frac12$ familiar text sharpens with depth while unseen tokens flatten.
+  \item[O19 \est\ Token clustering.] At initialization $\alpha=\frac12$ collapses tokens to about one cluster (mean cosine
+        0.89--0.90, depths 64--1024); $\alpha=1$ does not. After training validation text never clusters (7--9 effective
+        clusters), unseen tokens do (1.4--2.1).
+\end{description}
+
+%==========================================================================================================================
+\section{Hypotheses eliminated or revised}\label{sec:elim}
+
+\begin{center}\footnotesize
+\begin{longtable}{@{}p{0.6cm}p{5.4cm}p{9.6cm}@{}}
+\toprule
+& Hypothesis or earlier conclusion & Fate and evidence \\
+\midrule
+\endhead
+X1 & Recipe 1's drift is a code bug. & \rej\ Code audit and coordinate check clean; the drift has a mechanism (O2). \\
+X2 & Depth-$\mu$P fails to transfer the LR at every $\alpha$ (recipe 1). & \rev\ Base depth 2 (recipe 2) transfers at
+$\alpha=1$ (O3); the failure was the plateau (O2). \\
+X3 & A seed's own optimal LR, quality or rank is a property of the seed. & \rej\ Per-seed optima are noise in 18 of 19
+cells; seed ranks do not carry over between LRs or depths (O7). \\
+X4 & The noise floor is the spread of bitwise duplicates. & \rej\ 4.5--12 times too small; the floor is run-to-run
+noise across runs and GPU types (O9). \\
+X5 & Seed draws are not aligned across depths. & \rej\ Wrong claim (synthesis, mistakes); the depth-16 model starts from
+the depth-8 model's first 8 blocks, and still no same-seed correlation (0.01). \\
+X6 & The end-of-training displacement follows the parametrization ($L^{\alpha-1}$; E0, B10). & \rev\ True only in the
+free-walk regime of recipe 1 ($\eta\lambda T$ 0.2--0.5). In general the exponent is that of a capped walk and depends on
+$S_T$, the horizon and the decay rule (O11, O13). The per-step rule holds. \\
+X7 & The random walk is a convenient approximation (``unit, uncorrelated steps''). & \rev\ It is what Adam does with
+noise-dominated gradients: measured rms 0.21, diffusion 0.92 (O12). \\
+X8 & The decay rule causes the $\alpha=\frac12$ drift. & \rej\ in part: Kosson's independent rule at $\alpha=\frac12$
+(E2, depths 8 and 12) moved the optimum \emph{up} (+0.19 and +0.48 octave) and improved the loss at depth 12 by 0.017; it
+does not remove the drift. Full test across depth: WD1a/WD1b. \\
+X9 & Weight decay is not needed in recipe 2. & \rej\ E3: no decay is worse by 0.02--0.05 and breaks $\times4$ at depths
+4--8 (O5). \\
+X10 & A uniform gradient norm across depths shows good tuning. & \rej\ It is set by the LR (O17). \\
+X11 & Decay acts by shrinking the initialization away. & \rej\ $p_TW_0$ is negligible next to the accumulated updates;
+decay acts by capping their walk (O13). \\
+X12 & A larger batch at fixed tokens reduces the noise of the displacement. & \rev\ (model, under test) In the
+noise-dominated regime the coherent/noise ratio is $r_1\sqrt D$, whatever $B$; a batch change is equivalent to a change of
+$(\eta,\lambda,\beta)$. Test: N1--N5, \texttt{batch\_depth}. \\
+\bottomrule
+\end{longtable}
+\end{center}
+
+%==========================================================================================================================
+\section{Open hypotheses and propositions}\label{sec:open}
+
+Accept and refute rules of A, B and WD are those of the protocol (\code{docs/jean\_zay\_protocol.tex}, \S``Hypotheses and
+decision rules'' and \S``Weight decay and architecture''); they are abbreviated here.
+
+\subsection{Transfer and recipe (question A, population level)}
+\begin{center}\footnotesize
+\begin{longtable}{@{}p{0.7cm}p{5.0cm}p{5.6cm}p{2.2cm}p{2.1cm}@{}}
+\toprule
+& Hypothesis & Prediction / rule & Experiment & Status \\
+\midrule
+\endhead
+A1 & At compute-optimal horizons the population optimum transfers across depth. & $|b|<0.25$ in $\eta^*\propto L^b$ over
+$8\to16\to32$; refute $|b|\ge0.5$. & E3, E4, \texttt{sx\_depth}, ladder & \supp\ in recipe 2 at $10^8$ tokens (O3) \\
+T1 & The $\alpha=\frac12$ residual drift ($\gamma=0.19$) comes from Adam's $\epsilon$ ($10^{-8}$ vs CompleteP's
+$10^{-16}$) or from the missing QK-norm. & An arm removes it if its $\gamma$ interval contains 0 and excludes the base. &
+\texttt{sx\_epsqk} (JZ) & \opn \\
+WD1a & The drift is caused by decay vanishing with depth. & $\gamma_\texttt{wdind}$ contains 0 and lies below the base. &
+\texttt{sx\_wd} (JZ) & \opn; E2 against it (X8) \\
+WD1b & The optimum tracks the decay strength, so more decay at depth increases the drift. &
+$\gamma_\texttt{wdind}>\gamma_\texttt{wdcoup}>\gamma_\text{base}$. & \texttt{sx\_wd} & \opn; E2 for it \\
+WD2 & Part of $\alpha=\frac12$'s loss deficit (0.006--0.034) is missing decay at depth. & \texttt{wdcoup} or
+\texttt{wdind} below the base by $>0.01$ at depths 32 and 64. & \texttt{sx\_wd} & \opn \\
+WD3 & At $\alpha=1$ the decay strength moves the optimum but not its transfer. & $\gamma_\texttt{wd025}$ within
+$\pm0.1$ of the base. & \texttt{sx\_wd} & \opn \\
+T2 & $\alpha=1$'s lower loss is the lazy-blocks effect (each $\alpha=\frac12$ block gets $m_L^{-1/2}$ less LR), not the
+decay confound. & Gap to $\alpha=1$ persists under the independent rule at $\alpha=\frac12$. & \texttt{sx\_wd} & \opn \\
+T3 & Base depth $L_0=1$ ($m_L=L$, the theory's convention) differs from $L_0=2$. & Branches halved at $\alpha=1$; effect
+on loss and edge unknown. & proposed arm, 48 runs, $\approx$22 A6000-h & \opn, not scheduled \\
+T4 & The width transfer holds at fixed head dimension (more heads), with a constant logit scale. & Optimum moves by
+$<\frac12$ octave over widths 128--1024 at depths 4 and 8 (gate). & \texttt{sx\_w0} (JZ) & \opn \\
+T5 & Transfer holds at a stated tolerance even where the point optimum drifts. & Near-optimal bands (0.01 nats) overlap
+across depths. & every stage & \supp\ (O6) \\
+\bottomrule
+\end{longtable}
+\end{center}
+
+\subsection{Seeds and variance (question A, per seed)}
+\begin{center}\footnotesize
+\begin{longtable}{@{}p{0.7cm}p{5.0cm}p{5.6cm}p{2.2cm}p{2.1cm}@{}}
+\toprule
+& Hypothesis & Prediction / rule & Experiment & Status \\
+\midrule
+\endhead
+A2 & Training is chaotic: a tiny perturbation redraws most of the seed spread. & $\phi\ge0.5$ at
+$\varepsilon=10^{-6}$. & E4, E1 (not in E5) & \supp\ indirectly (O7, O9) \\
+A3 & The seed variance of the optimum shrinks with width and with the number of heads. & Exponent interval below 0. &
+\texttt{sx\_width}, \texttt{sx\_heads} & \opn \\
+A4 & Depth noise: the seed variance tends to a non-zero limit at $\alpha=\frac12$, vanishes at $\alpha=1$. &
+$V_\infty>0$ at $\frac12$, compatible with 0 at 1. & \texttt{sx\_depth}, \texttt{sx\_depth\_p4}, \texttt{sx\_depth\_cm\_all} &
+\run\ (Ceremade) \\
+A5 & Seed-conditioned transfer works under a same-path coupling. & Matched advantage $D<0$ under depth regrouping. & E1 &
+\opn; no coupled init exists \\
+A6 & A few proxy seeds suffice. & $k_\text{tol}\le4$. & E4, E5 & \supp\ (recipe 1, $k=4$ within 0.004) \\
+A7 & Large optimum spread without regret is flatness. & Cells with sd$(x^*)>\frac12$ have small regret. & E4, E5 &
+\opn \\
+A8 & The initialization dominates the run-to-run variance at compute-optimal horizons. & Init share $\ge0.5$. & E4 blocks
+& \opn \\
+A9 & At compute-optimal horizons per-seed optima become identifiable. & $\phi$ and $\mathrm{Var}_s(x^*)$ lower than at
+$5\times10^7$. & E4 & \opn \\
+A10 & Slope noise over curvature explains the optimum spread. & Slope of $\log\mathrm{Var}(x^*)$ contains 1, $R^2>0.5$. &
+E4, E5 & \opn \\
+S1 & The seed effect does not vanish with training time. & $\mathrm{sd}^2=V_\infty+cT^{-\beta}$: $V_\infty>0$ at
+$\alpha=\frac12$, decay at $\alpha=1$. & \texttt{sx\_ladder} (JZ) & \opn; O8: flat from mid-training \\
+S2 & Bf16 rerun noise is about half the seed variance on the A100 too. & Same-seed share $\approx0.5$. &
+\texttt{sx\_depth\_rep} (JZ) & \opn; 0.47 on A6000 \\
+\bottomrule
+\end{longtable}
+\end{center}
+
+\subsection{Dynamics of the weights and weight decay}
+\begin{center}\footnotesize
+\begin{longtable}{@{}p{0.7cm}p{5.0cm}p{5.6cm}p{2.2cm}p{2.1cm}@{}}
+\toprule
+& Hypothesis & Prediction / rule & Experiment & Status \\
+\midrule
+\endhead
+WD5 & The displacement follows the capped random walk, arm by arm. & Model within 15\% at 3 of 4 depths per arm; model at
+depths 8 / 64: $\alpha=\frac12$ base 4.58 / 1.94, \texttt{wdcoup} 3.80 / 1.73, \texttt{wdind} 2.83 / 1.24. &
+\texttt{sx\_wd} & \supp\ on the base arm (O13) \\
+D1 & The displacement exponent depends on the horizon through $S_T$. & $\alpha=\frac12$ exponent $-0.44$ (25M), $-0.41$
+(50M), $-0.38$ (100M), $-0.33$ (200M), $-0.28$ (400M tokens); $\alpha=1$ near 0. & \texttt{sx\_ladder} & \opn \\
+D2 & The decay rule sets the capped exponent: relative 0, coupled $(\alpha-1)/2$, independent $\alpha-1$. & At
+$10^{-2}$: $-0.36$ (coupled), $-0.42$ (independent) at $\alpha=\frac12$. & \texttt{sx\_wd} & \opn \\
+D3 & Q and K grow coherently toward a depth-independent attention-logit target. & Their excess over the walk and their low
+stable rank grow where the walk is small (low LR, depth); with QK-norm the excess disappears. & \texttt{sx\_epsqk}, spectra
+& \supp\ (O15, O16) \\
+WD4 & Decay bounds the Q/K growth that makes the $\alpha=1$ edge. & \texttt{wd025}, $\alpha=1$, $\times4$: logit $<10^3$ or
+loss within 0.3 of best. & \texttt{sx\_wd} & \opn \\
+D4 & QK-norm moves the stability edges, not the optimum. & Edges rise; optimum and drift nearly unchanged. &
+\texttt{sx\_epsqk} & \opn \\
+D5 & Step-to-step structure of $U$: noise (flat coherence at 19 beyond the momentum time), drift ($\propto$ window) and
+oscillation ($<19$) are separable per module and in the top singular directions. & MLP noise-like, Q/K drift, V/O and
+high-LR oscillation. & window-coherence probe (proposed) & \opn \\
+D6 & The walk dominates $\|\Delta W\|_F$ but not the function: the coherent low-rank part carries what the network
+computes. & Alignment $\|\Delta W h\|/(\|\Delta W\|\|h\|)$ much larger in the top directions than in the bulk. & not
+designed & \opn \\
+\bottomrule
+\end{longtable}
+\end{center}
+
+\subsection{Batch size and gradient noise (26 November)}
+Question (user): should the batch grow with depth to reduce the variance, since a block's gradient shrinks with depth?
+Model: per coordinate $g=\mu+\sigma_1\xi/\sqrt B$, $r=r_1\sqrt B$; in the noise-dominated regime the dynamics depend on $B$
+only through $\eta/\sqrt B$, $S=\eta\lambda D/B$ and $B/(1-\beta)$. Stage \texttt{batch\_depth} (A6000, 49.8M tokens,
+$\eta_\text{base}=10^{-2}$, depths 8--64, both $\alpha$, batch $\times1,\times4,\times16$ at fixed LR and $\times4$ with the
+SDE rule; 28 runs, $\approx7.5$ A6000-h) tests:
+\begin{center}\footnotesize
+\begin{longtable}{@{}p{0.7cm}p{5.0cm}p{5.6cm}p{2.2cm}p{2.1cm}@{}}
+\toprule
+& Hypothesis & Prediction / rule & Experiment & Status \\
+\midrule
+\endhead
+N1 & The per-token signal-to-noise ratio $r_1$ does not depend on depth ($\gamma_r=0$ in $r_1\propto L^{-\gamma_r}$): the
+branch factor scales the gradient's mean and noise alike, and Adam and the scaled $\epsilon$ absorb the scale. & rms $U$ at
+each batch is the same at depths 8--64 and both $\alpha$. Already: 0.21 at depths 4, 8, 64. & \texttt{batch\_depth} &
+\run; \supp\ at $\times1$ \\
+N2 & Batch is a gauge: Complete$^{(d)}$P's SDE rule leaves the dynamics unchanged. & \texttt{b4sde}: same displacement
+and loss as \texttt{b1} (model 3.59 vs 3.58 at depth 8, $\alpha=\frac12$); rms $U\approx0.46$ (pure noise at
+$\beta_1=0.6$). & \texttt{batch\_depth} & \run \\
+N3 & At a fixed LR a larger batch only shortens the walk (fewer steps). & \texttt{b4fix}: displacement = model with $T/4$
+steps, rms $U\approx0.21$. Model (walk, $\times0.92$ expected): $\alpha=\frac12$ depth 8: \texttt{b1} 3.58,
+\texttt{b4fix} 1.94, \texttt{b16fix} 1.00; depth 64: 1.39, 0.70, 0.36; $\alpha=1$ (every depth): 5.33, 3.59, 1.97. & \texttt{batch\_depth} & \run \\
+N4 & Adam leaves the noise-dominated regime only at $r\gtrsim0.3$ (rms $U\ge0.35$), far above the current batch. &
+\texttt{b16fix}: rms $U\le0.25$. Critical batch $B_\text{simple}$ from the logged gradient noise. & \texttt{batch\_depth} &
+\run \\
+N5 & Rule: if N1 fails with exponent $\gamma_r$, keep the per-step signal-to-noise ratio by $B\propto L^{2\gamma_r}$ at a
+fixed number of steps (tokens grow with $B$); if N1 holds, $B$ constant. & --- & follows N1 & \opn \\
+N6 & With our relative decay rule, the batch rule that equalizes $S_T$ across depth while keeping depth-$\mu$P is
+$B\propto L^{4(\alpha-1)}$, $\eta\propto L^{3(\alpha-1)}$, i.e.\ the independent decay rule at constant batch in disguise.
+& Derivation; impractical ($B=32$ tokens at depth 64). & none needed & \model \\
+\bottomrule
+\end{longtable}
+\end{center}
+
+\subsection{Convergence to the depth limit (question B)}
+\begin{center}\footnotesize
+\begin{longtable}{@{}p{0.7cm}p{6.4cm}p{4.6cm}p{1.7cm}p{2.1cm}@{}}
+\toprule
+& Hypothesis & Rule (abbreviated) & Experiment & Status \\
+\midrule
+\endhead
+B1 & At initialization the weak error is $a/L+b/\sqrt{LH}$. & Rates 1 and $\frac12$ for 4 of 5 observables. & E1 &
+\opn \\
+B2 & The same rates hold at every step until the breakdown. & B1's rule per step. & E1 & \opn \\
+B3 & Depth convergence breaks at a step $k^*(L,H)$ growing with $LH$. & Positive slope of $\log k^*$. & E1 & \opn \\
+B4 & The breakdown happens when units leave the neighbourhood of $\theta_0$. & Displacement at $k^*$ agrees within 2. &
+E1, E2 & \supp: every trained net is past it (O10) \\
+B5 & The AdamW version converges at the same rates; unscaled $\epsilon$ freezes training. & --- & E1 & \opn \\
+B6 & The limit is random at $\alpha=\frac12$, deterministic at $\alpha=1$. & $V_\infty>0$ only at $\frac12$. & E1 &
+\opn \\
+B7 & Pathwise agreement of coupled networks survives training. & Distance $\propto L'^{-1/2}$. & E1 & \opn \\
+B8 & Depth gaps keep shrinking through compute-optimal training. & Gaps shrink on every triple. & E2 & \opn; preview
+against (recipe 1) \\
+B9 & The trained deepest network stays a discretization of a flow. & Sub-network error $\propto L'^{-1/2}$. & E2 &
+\opn \\
+B10 & Weight displacement scales as the parametrization predicts. & $L^{-1/2}$, $L^0$ at fixed step. & E0, E2 & \rev\
+(X6): per step yes, end of training through $S_T$ \\
+B11 & Weight decay is absent from the leading NSF drift. & Loss difference with/without decay shrinks with $L$. & E1 &
+\opn; note O14: with our rule decay does vanish with depth at $\alpha=\frac12$ \\
+\bottomrule
+\end{longtable}
+\end{center}
+
+\subsection{Representations}
+\begin{center}\footnotesize
+\begin{longtable}{@{}p{0.7cm}p{6.4cm}p{4.6cm}p{1.7cm}p{2.1cm}@{}}
+\toprule
+& Hypothesis & Prediction & Experiment & Status \\
+\midrule
+\endhead
+R1 & The collapse on unseen tokens and the early plateau are one mechanism: an embedding too small next to the blocks. &
+A larger or protected embedding (no decay on rows never seen) removes both. & not designed & \supp \\
+R2 & At $\alpha=\frac12$ the initialization's token collapse has a depth limit in $l/L$; $\alpha=1$ has none. & Already
+measured to depth 1024. & clustering probe & \supp\ (O19) \\
+\bottomrule
+\end{longtable}
+\end{center}
+
+%==========================================================================================================================
+\section{Experiments and what they test}\label{sec:map}
+
+\begin{center}\footnotesize
+\begin{longtable}{@{}p{3.0cm}p{6.6cm}p{3.6cm}p{2.6cm}@{}}
+\toprule
+Experiment & Design & Tests & Status \\
+\midrule
+\endhead
+\multicolumn{4}{@{}l}{\emph{Done}} \\
+Stage A, \texttt{var}, \texttt{scale} (recipe 1) & LR sweeps, depths 4--24, 8 seeds & O1, O7, X3, A6 & done \\
+Plateau probe, ablations & Base depth 2, embedding $\times10$, decay 0, batch $\times4$ (cancelled) & O2, X1, X2 & done
+(depth-4 halves) \\
+E0 theory checks & Displacement, linearization, sub-networks on 1,327 checkpoints & O10, B4, B10 & done \\
+\texttt{xfer100m\_w512} & Recipe 2, depths 2--64, both $\alpha$, 8 LRs + high/low LRs, E1--E3 extensions & O3--O6, X8, X9 &
+done (seed 0) \\
+Displacement analyses & \code{weight\_displacement}, \code{displacement\_model/\_modules/\_spectra},
+\code{attn\_logit\_check}, \code{wd\_recipes} & O11, O15--O17, X6 & done \\
+\code{wd\_shrinkage} (26 Nov.) & $S_T$, $p_T$, rms $U$, $\|W_T-p_TW_0\|$ on 477 runs + moments of running runs & O12--O14,
+X7, X11 & done; rescan 65277 adds rms $U$ \\
+\multicolumn{4}{@{}l}{\emph{Running on Ceremade}} \\
+\texttt{sx\_depth\_p4} (65162) & Fp32 P4, depths 4, 8, both $\alpha$, seeds 0--15, 6 LRs (bitwise: no GPU noise) & A4, A6,
+A7, A10, N1 (rms $U$) & running, 320 runs \\
+\texttt{sx\_depth\_cm(\_deep)} (64625, 65245) & A6000, depths 8--64, seeds 0--3 & A4, S2 & 65245 on hold until
+\texttt{batch\_depth} ends \\
+\texttt{batch\_depth} (65285) & A6000, batch ladder, depths 8--64, both $\alpha$, 49.8M tokens & N1--N5 & next on the A6000,
+$\approx7.5$ h \\
+\multicolumn{4}{@{}l}{\emph{Planned on Jean-Zay (protocol E5; about 830 A100-h)}} \\
+\texttt{sx\_w0} & Width gate, widths 128--1024 & T4 & phase 1 \\
+\texttt{sx\_epsqk} & $\epsilon\times$QK-norm factorial, depths 8--64 & T1, D3, D4 & phase 1 \\
+\texttt{sx\_wd} & Coupled and independent decay at $\alpha=\frac12$; $\lambda=0.25$ & WD1--WD5, D2, T2 & phase 1 \\
+\texttt{sx\_depth}, \texttt{sx\_ladder}, \texttt{sx\_depth\_rep} & Seeds 0--15 over depth; horizons 25--400M; reruns & A1,
+A4, A6, A7, A10, S1, S2, D1 & phase 2 \\
+\texttt{sx\_width}, \texttt{sx\_heads} & Width and head slices & A3 & after phase 1, on your go \\
+\multicolumn{4}{@{}l}{\emph{Proposed, not scheduled}} \\
+E1 bridge model & The theorem's own model, coupled initializations & A5, B1--B7, B11 & not started \\
+E2 depth series & Width 256, depths 4--128 at 20 tokens per parameter, snapshots & B4, B8, B9 & not started \\
+Window-coherence probe & Log rms $U_k$ and $\|\sum_{k\in w}U_k\|^2/\sum\|U_k\|^2$ per module & D5 & $\approx$12 GPU-h \\
+$L_0=1$ arm & Recipe 2 with $m_L=L$ & T3 & $\approx$22 A6000-h \\
+\bottomrule
+\end{longtable}
+\end{center}
+
+\section{Decisions this register depends on}
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{Decay rule at $\alpha=\frac12$.} Ours (relative) makes decay vanish with depth (O14); \texttt{sx\_wd} decides
+        between relative, coupled and independent. Until then every $\alpha=\frac12$ against $\alpha=1$ comparison carries the
+        confound.
+  \item \textbf{Horizon ladder.} $\lambda$ fixed while $\eta\propto T^{-1/2}$ makes $S_T\propto\sqrt T$; Complete$^{(d)}$P would
+        scale $\lambda\propto T^{-1/2}$ too (keeps $S_T$). Not decided.
+  \item \textbf{Batch with depth.} Depends on N1; constant unless \texttt{batch\_depth} shows $r_1$ falling with depth.
+  \item \textbf{Protocol decisions D1--D16} (\code{docs/jean\_zay\_protocol.tex}, \S Decisions), including D16 (E4 and E5
+        overlap; budget above 2,000 A100-h).
+\end{itemize}
+
+\end{document}

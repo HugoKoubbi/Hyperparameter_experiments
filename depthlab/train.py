@@ -17,11 +17,13 @@ from pathlib import Path
 import torch
 
 from . import checkpoint as ckpt
+from .init_state import load_init
 from .config import RunConfig, config_hash, from_dict, to_dict, validate
 from .data import TokenStream, fixed_windows, load_manifest
 from .model import build_model, lm_loss, z_loss_term
 from .optim import build_optimizer, check_groups, lr_scale, set_lr
 from .parameterization import format_report, init_parameters, parameterization_report, scaling_for
+from .monitor import ModuleMonitor
 from .probe import attention_sinks
 
 
@@ -68,15 +70,22 @@ def evaluate(model: torch.nn.Module, cfg: RunConfig) -> dict:
     was_training = model.training
     model.eval()
     total, count = 0.0, 0
+    lse_sum, lse_sq, out_max = 0.0, 0.0, 0.0  # output (LM-head) logits: their log-sum-exp is what z-loss penalises
     for i in range(0, len(x), cfg.data.microbatch_sequences):
         xb, yb = x[i : i + cfg.data.microbatch_sequences].to(device), y[i : i + cfg.data.microbatch_sequences].to(device)
         with precision_context(cfg):
-            total += lm_loss(model(xb), yb, reduction="sum").item()
+            logits = model(xb)
+            total += lm_loss(logits, yb, reduction="sum").item()
+        lse = torch.logsumexp(logits.float(), dim=-1)
+        lse_sum += lse.sum().item()
+        lse_sq += lse.pow(2).sum().item()
+        out_max = max(out_max, logits.float().abs().max().item())
         count += yb.numel()
     with precision_context(cfg):
         sinks = attention_sinks(model, cfg)
     model.train(was_training)
-    return {"val_loss": total / count, "val_tokens": count, **sinks}
+    return {"val_loss": total / count, "val_tokens": count, "out_logit_max": out_max,
+            "out_logsumexp": lse_sum / count, "out_logsumexp_sq": lse_sq / count, **sinks}
 
 
 class _StopRequest:
@@ -195,6 +204,10 @@ def train(cfg: RunConfig | None, run_dir: Path, resume: bool = False, overrides:
     skips = {"run": 0, "total": 0, "since_log": 0}
 
     wandb_run = _wandb_run(cfg, run_id, run_dir, manifest_sha, report)
+    monitor = None
+    if cfg.train.log_module_stats:
+        init_state = load_init(run_dir)["model"] if resume else None
+        monitor = ModuleMonitor(model, cfg.train.log_module_stats, init_state)
 
     def save(final: bool = False):
         optimizer_state = optimizer.state_dict()
@@ -262,8 +275,15 @@ def train(cfg: RunConfig | None, run_dir: Path, resume: bool = False, overrides:
             if t.log_grad_noise and not skipped:
                 noise["full"] += float(grad_norm) ** 2
                 noise["n"] += 1
+            watch = monitor is not None and not skipped and monitor.due(step + 1)
+            if watch:
+                monitor.before_step()
             scaler.step(optimizer)  # skips the update if fp16 gradients overflowed
             scaler.update()
+            if watch:
+                mon_record = monitor.after_step(step + 1)
+                _append(metrics, mon_record)
+                _wandb_log(wandb_run, mon_record)
             optimizer.zero_grad(set_to_none=True)
             if skipped:
                 skips["run"] += 1

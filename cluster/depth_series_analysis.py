@@ -133,27 +133,47 @@ def analyse(runs):
     return out
 
 
-def figure(out, path):
+BASE_LR = 4e-3  # the LR multipliers are relative to eta_base = 4e-3
+
+
+def alpha_tex(a):
+    return {0.5: "1/2", 0.75: "3/4", 1.0: "1"}.get(a, f"{a:g}")
+
+
+def figure(out, c, path):
+    """Complete^(d)P house style (transfer_style): one panel per alpha, every finished seed of a cell a dot coloured by
+    depth, the smooth curve through the seed means, a cross at the parabola vertex (best grid point at an edge)."""
     import sys
     sys.path.insert(0, str(ROOT / "cluster"))
     import seed_transfer_stage_s as S
-    import seed_transfer_analysis as sta
+    import transfer_style as ts
     plt = S._plt()
-    ramp = ["#86b6ef", "#6da7ec", "#3987e5", "#256abf", "#184f95", "#0d366b"]
-    fig, axes = plt.subplots(1, 3, figsize=(12, 3.6), sharey=True)
+    ts.apply_rc()
+    colors = dict(zip(DEPTHS, ts.size_colors(len(DEPTHS))))
+    ys = [y for res in out["alphas"] for pd in res["per_depth"] for m in pd["mults"]
+          for y in c[(res["alpha"], pd["depth"], m)].values()]
+    ymin, ymax = min(ys) - 0.015, min(ys) + 0.6  # one range for the three panels; high-LR blow-ups leave the top
+    fig, axes = plt.subplots(1, 3, figsize=(10.5, 3.4))
     for ax, res in zip(axes, out["alphas"]):
-        for i, pd in enumerate(res["per_depth"]):
-            col = ramp[min(i, len(ramp) - 1)]
-            ax.plot(pd["mults"], pd["mean"], "-o", ms=3.5, lw=1.4, color=col, label=f"L = {pd['depth']}")
-            ax.plot(pd["best_mult"], pd["best"], "*", ms=9, color=col, markeredgecolor="white")
-        ax.set_xscale("log", base=2)
-        ax.grid(True, color=sta.GRID, linewidth=0.6)
+        a = res["alpha"]
+        groups = []
+        for pd in res["per_depth"]:
+            x, y = [], []
+            for m in pd["mults"]:
+                v = list(c[(a, pd["depth"], m)].values())
+                x += [m * BASE_LR] * len(v)
+                y += v
+            groups.append({"label": str(pd["depth"]), "color": colors.get(pd["depth"], ts.INK), "x": x, "y": y,
+                           "opt": None if pd["vertex_mult"] is None else pd["vertex_mult"] * BASE_LR})
+        ts.transfer_panel(ax, groups, legend_title="Depth", ymin=ymin, ymax=ymax,
+                          ylabel="final validation loss" if ax is axes[0] else None,
+                          title=f"Depth transfer ($\\alpha = {alpha_tex(a)}$)")
+        xs = [x for g in groups for x in g["x"]]
+        ax.set_xlim(min(xs) / 1.25, max(xs) * 2.6)  # room on the right for the legend, clear of the high-LR dots
         pf = res.get("power_fit")
-        ax.set_title(f"α = {res['alpha']:g}" + (f"   fit p = {pf['p']:.2f} [{pf['ci'][0]:.2f}, {pf['ci'][1]:.2f}]"
-                                                 if pf else ""), fontsize=9)
-        ax.set_xlabel("LR multiplier (× 4e-3)")
-    axes[0].set_ylabel("final val loss, mean over seeds")
-    axes[0].legend(frameon=False, fontsize=7)
+        if pf:
+            ax.text(0.03, 0.97, f"fit $p$ = {pf['p']:.2f} [{pf['ci'][0]:.2f}, {pf['ci'][1]:.2f}]",
+                    transform=ax.transAxes, ha="left", va="top", fontsize=6.5, color=ts.MUTED)
     fig.tight_layout()
     for ext in ("png", "pdf"):
         fig.savefig(path.with_suffix("." + ext), dpi=200, bbox_inches="tight")
@@ -305,9 +325,10 @@ def figure_extras(ex, path):
     import sys
     sys.path.insert(0, str(ROOT / "cluster"))
     import seed_transfer_stage_s as S
-    import seed_transfer_analysis as sta
+    import transfer_style as ts
     plt = S._plt()
-    fig, axes = plt.subplots(1, 3, figsize=(12, 3.6))
+    ts.apply_rc()
+    fig, axes = plt.subplots(1, 3, figsize=(10.5, 3.2))
     ax = axes[0]
     for i, a in enumerate(ALPHAS):
         vs = [v for v in ex["vertex"] if v["alpha"] == a]
@@ -315,42 +336,42 @@ def figure_extras(ex, path):
         for v in vs:
             if v["vertex"] is not None:
                 lo, hi = 2 ** v["ci_log2"][0], 2 ** v["ci_log2"][1]
-                ax.errorbar(v["depth"] * dx, v["vertex"], yerr=[[v["vertex"] - lo], [hi - v["vertex"]]], fmt="o", ms=5,
-                            capsize=3, lw=1.2, color=sta.ALPHA_COLOR[a])
+                ax.errorbar(v["depth"] * dx, v["vertex"], yerr=[[v["vertex"] - lo], [hi - v["vertex"]]], fmt="o", ms=4,
+                            capsize=2, lw=1.2, color=ts.ALPHA_COLOR[a])
             else:
-                ax.plot(v["depth"] * dx, v["mults"][-1], "^", ms=7, color=sta.ALPHA_COLOR[a])
+                ax.plot(v["depth"] * dx, v["mults"][-1], "^", ms=6, color=ts.ALPHA_COLOR[a])
         xs = [v["depth"] * dx for v in vs if v["vertex"] is not None]
-        ax.plot(xs, [v["vertex"] for v in vs if v["vertex"] is not None], "-", lw=1.5, color=sta.ALPHA_COLOR[a],
-                label=f"α = {a:g}")
+        ax.plot(xs, [v["vertex"] for v in vs if v["vertex"] is not None], "-", lw=1.2, color=ts.ALPHA_COLOR[a],
+                label=f"$\\alpha = {alpha_tex(a)}$")
     ax.set_xscale("log", base=2)
     ax.set_yscale("log", base=2)
     ax.set_xticks(DEPTHS, [str(L) for L in DEPTHS])
-    ax.set_xlabel("depth L")
+    ax.minorticks_off()
+    ax.set_xlabel("depth $L$")
     ax.set_ylabel("optimal LR multiplier (vertex, 95%)")
-    ax.set_title("optimum against depth (▲: at the grid edge)", fontsize=9)
-    ax.legend(frameon=False, fontsize=7)
+    ax.set_title("Optimum against depth (▲: grid edge)")
+    ax.legend(loc="upper left")
     ax = axes[1]
     rel = sorted((int(d), v["median"], v["n"]) for d, v in ex["sd_by_rel"].items() if v["n"] >= 8)
-    ax.plot([r[0] for r in rel], [r[1] for r in rel], "-o", ms=5, lw=1.5, color=sta.INK)
-    ax.axvline(0, color=sta.MUTED, lw=0.8, ls=":")
-    ax.set_xlabel("grid steps from the best LR of the cell (factor √2 each)")
+    ax.plot([r[0] for r in rel], [r[1] for r in rel], "-o", ms=4, lw=1.2, color=ts.INK)
+    ax.axvline(0, color=ts.MUTED, lw=0.8, ls=":")
+    ax.set_xlabel("grid steps from the cell's best LR (factor $\\sqrt{2}$ each)")
     ax.set_ylabel("seed sd of the final loss (median over cells)")
-    ax.set_title("seed spread peaks just above the optimum", fontsize=9)
+    ax.set_title("Seed spread peaks just above the optimum")
     ax = axes[2]
     for a in ALPHAS:
         for P, ls in ((8, "-"), (4, ":")):
             rs = [r for r in ex["regret"] if r["alpha"] == a and r["proxy"] == P and r["target"] == 16]
             if rs:
-                ax.plot([r["k"] for r in rs], [r["mean"] for r in rs], ls, marker="o", ms=4, lw=1.5,
-                        color=sta.ALPHA_COLOR[a], label=f"α = {a:g}, proxy L = {P}")
+                ax.plot([r["k"] for r in rs], [r["mean"] for r in rs], ls, marker="o", ms=3.5, lw=1.2,
+                        color=ts.ALPHA_COLOR[a], label=f"$\\alpha = {alpha_tex(a)}$, proxy $L = {P}$")
     ax.set_xscale("log", base=2)
     ax.set_xticks([1, 2, 4, 8], ["1", "2", "4", "8"])
-    ax.set_xlabel("proxy seeds k")
+    ax.minorticks_off()
+    ax.set_xlabel("proxy seeds $k$")
     ax.set_ylabel("regret at depth 16 (nats)")
-    ax.set_title("regret of the proxy's best LR at depth 16", fontsize=9)
-    ax.legend(frameon=False, fontsize=6.5, ncol=2)
-    for ax in axes:
-        ax.grid(True, color=sta.GRID, linewidth=0.6)
+    ax.set_title("Regret of the proxy's best LR at depth 16")
+    ax.legend(ncol=2, loc="center", columnspacing=0.8, handlelength=1.8)  # between the two bands of curves
     fig.tight_layout()
     for ext in ("png", "pdf"):
         fig.savefig(path.with_suffix("." + ext), dpi=200, bbox_inches="tight")
@@ -379,7 +400,7 @@ def main():
         for ch in res.get("chains", []):
             print(f"  chain {ch['chain']}: d1 {ch['d1']:.3f} d2 {ch['d2']:.3f} R {ch['R']:.2f} p {ch['p']} "
                   f"CI {np.round(ch['p_ci'], 2).tolist()}")
-    figure(out, OUT / "figD1_landscapes_by_depth")
+    figure(out, cells(runs), OUT / "figD1_landscapes_by_depth")
     if "extras" in out:
         print_extras(out["extras"])
         figure_extras(out["extras"], OUT / "figD2_optimum_noise_regret")
