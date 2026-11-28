@@ -17,7 +17,7 @@ fi
 
 ssh "$DEST" "mkdir -p ${REMOTE_DIR}/data ${REMOTE_DIR}/configs ${REMOTE_DIR}/runs ${REMOTE_DIR}/logs/cluster"
 PATHS=()
-for p in depthlab tests configs cluster pyproject.toml docs PROGRESS.md; do
+for p in depthlab tests configs cluster assets pyproject.toml docs PROGRESS.md; do
   [ -e "$p" ] && PATHS+=("$p")                 # training/ only once you have added it
 done
 if [ "$WITH_DATA" = "1" ] && [ -e data ]; then

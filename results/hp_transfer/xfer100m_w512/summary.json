@@ -1,0 +1,6012 @@
+{
+ "stage": "xfer100m_w512",
+ "curves": [
+  {
+   "alpha": 0.5,
+   "depth": 2,
+   "gpu": "p4",
+   "points": 17,
+   "best_lr": 0.014142135623730952,
+   "best_loss": 4.345869451761246,
+   "vertex_lr": 0.0124136082994025
+  },
+  {
+   "alpha": 0.5,
+   "depth": 4,
+   "gpu": "p4",
+   "points": 14,
+   "best_lr": 0.01,
+   "best_loss": 4.175511837005615,
+   "vertex_lr": 0.011715570674169614
+  },
+  {
+   "alpha": 0.5,
+   "depth": 8,
+   "gpu": "p4",
+   "points": 14,
+   "best_lr": 0.01,
+   "best_loss": 4.094249591231346,
+   "vertex_lr": 0.015190647143190858
+  },
+  {
+   "alpha": 0.5,
+   "depth": 8,
+   "gpu": "a6000",
+   "points": 8,
+   "best_lr": 0.01,
+   "best_loss": 4.098125696182251,
+   "vertex_lr": 0.01521562852473375
+  },
+  {
+   "alpha": 0.5,
+   "depth": 12,
+   "gpu": "p4",
+   "points": 14,
+   "best_lr": 0.02,
+   "best_loss": 4.053439907729626,
+   "vertex_lr": 0.016327354267586337
+  },
+  {
+   "alpha": 0.5,
+   "depth": 16,
+   "gpu": "a6000",
+   "points": 14,
+   "best_lr": 0.01,
+   "best_loss": 4.046416163444519,
+   "vertex_lr": 0.010561771698290855
+  },
+  {
+   "alpha": 0.5,
+   "depth": 20,
+   "gpu": "a6000",
+   "points": 14,
+   "best_lr": 0.014142135623730952,
+   "best_loss": 4.033681511878967,
+   "vertex_lr": 0.013001178299770065
+  },
+  {
+   "alpha": 0.5,
+   "depth": 24,
+   "gpu": "a6000",
+   "points": 14,
+   "best_lr": 0.014142135623730952,
+   "best_loss": 4.0220372676849365,
+   "vertex_lr": null
+  },
+  {
+   "alpha": 0.5,
+   "depth": 32,
+   "gpu": "a6000",
+   "points": 14,
+   "best_lr": 0.01,
+   "best_loss": 4.004262462258339,
+   "vertex_lr": 0.013742857069303413
+  },
+  {
+   "alpha": 0.5,
+   "depth": 48,
+   "gpu": "a6000",
+   "points": 14,
+   "best_lr": 0.02,
+   "best_loss": 3.9869503378868103,
+   "vertex_lr": 0.014517172117922913
+  },
+  {
+   "alpha": 0.5,
+   "depth": 64,
+   "gpu": "a6000",
+   "points": 14,
+   "best_lr": 0.014142135623730952,
+   "best_loss": 3.981733590364456,
+   "vertex_lr": 0.01753665917965674
+  },
+  {
+   "alpha": 1.0,
+   "depth": 2,
+   "gpu": "p4",
+   "points": 17,
+   "best_lr": 0.014142135623730952,
+   "best_loss": 4.345869451761246,
+   "vertex_lr": 0.0124136082994025
+  },
+  {
+   "alpha": 1.0,
+   "depth": 4,
+   "gpu": "p4",
+   "points": 11,
+   "best_lr": 0.01,
+   "best_loss": 4.169772759079933,
+   "vertex_lr": 0.010209536877856706
+  },
+  {
+   "alpha": 1.0,
+   "depth": 8,
+   "gpu": "p4",
+   "points": 11,
+   "best_lr": 0.014142135623730952,
+   "best_loss": 4.065204717218876,
+   "vertex_lr": 0.014403332545345154
+  },
+  {
+   "alpha": 1.0,
+   "depth": 8,
+   "gpu": "a6000",
+   "points": 8,
+   "best_lr": 0.014142135623730952,
+   "best_loss": 4.073756098747253,
+   "vertex_lr": 0.014098798894715261
+  },
+  {
+   "alpha": 1.0,
+   "depth": 12,
+   "gpu": "p4",
+   "points": 11,
+   "best_lr": 0.014142135623730952,
+   "best_loss": 4.044391043484211,
+   "vertex_lr": 0.013793569112031494
+  },
+  {
+   "alpha": 1.0,
+   "depth": 16,
+   "gpu": "a6000",
+   "points": 11,
+   "best_lr": 0.01,
+   "best_loss": 4.026520609855652,
+   "vertex_lr": 0.00982244563427854
+  },
+  {
+   "alpha": 1.0,
+   "depth": 20,
+   "gpu": "a6000",
+   "points": 11,
+   "best_lr": 0.014142135623730952,
+   "best_loss": 4.023083955049515,
+   "vertex_lr": 0.012032391968141183
+  },
+  {
+   "alpha": 1.0,
+   "depth": 24,
+   "gpu": "a6000",
+   "points": 11,
+   "best_lr": 0.014142135623730952,
+   "best_loss": 4.000420421361923,
+   "vertex_lr": 0.01164422355873171
+  },
+  {
+   "alpha": 1.0,
+   "depth": 32,
+   "gpu": "a6000",
+   "points": 11,
+   "best_lr": 0.014142135623730952,
+   "best_loss": 3.9884220361709595,
+   "vertex_lr": 0.01325599859357048
+  },
+  {
+   "alpha": 1.0,
+   "depth": 48,
+   "gpu": "a6000",
+   "points": 11,
+   "best_lr": 0.01,
+   "best_loss": 3.968079224228859,
+   "vertex_lr": 0.009475117397314744
+  },
+  {
+   "alpha": 1.0,
+   "depth": 64,
+   "gpu": "a6000",
+   "points": 11,
+   "best_lr": 0.01,
+   "best_loss": 3.947729282081127,
+   "vertex_lr": 0.009216673281544139
+  }
+ ],
+ "runs": [
+  {
+   "name": "a6000_a0.5_L24_s0_x1",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 24,
+   "lr": 0.01,
+   "lr_mult": 1.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.028897553682327,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 32.17694342640654
+  },
+  {
+   "name": "a6000_a1_L24_s0_x1",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 24,
+   "lr": 0.01,
+   "lr_mult": 1.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.005344659090042,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 46.36970009116123
+  },
+  {
+   "name": "a6000_a0.5_L24_s0_x0.707",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 24,
+   "lr": 0.007071067811865476,
+   "lr_mult": 0.7071067811865476,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.022889167070389,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 46.97112994422268
+  },
+  {
+   "name": "a6000_a1_L24_s0_x0.707",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 24,
+   "lr": 0.007071067811865476,
+   "lr_mult": 0.7071067811865476,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.023168474435806,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 46.95349622187881
+  },
+  {
+   "name": "a6000_a0.5_L24_s0_x1.41",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 24,
+   "lr": 0.014142135623730952,
+   "lr_mult": 1.4142135623730951,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.0220372676849365,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 47.016199048501086
+  },
+  {
+   "name": "a6000_a1_L24_s0_x1.41",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 24,
+   "lr": 0.014142135623730952,
+   "lr_mult": 1.4142135623730951,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.000420421361923,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 46.956167077340744
+  },
+  {
+   "name": "a6000_a0.5_L24_s0_x0.5",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 24,
+   "lr": 0.005,
+   "lr_mult": 0.5,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.087372660636902,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 47.01413960164314
+  },
+  {
+   "name": "a6000_a1_L24_s0_x0.5",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 24,
+   "lr": 0.005,
+   "lr_mult": 0.5,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.02658873796463,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 46.911812352936444
+  },
+  {
+   "name": "a6000_a0.5_L24_s0_x2",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 24,
+   "lr": 0.02,
+   "lr_mult": 2.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.0364795327186584,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 46.87994432170203
+  },
+  {
+   "name": "a6000_a1_L24_s0_x2",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 24,
+   "lr": 0.02,
+   "lr_mult": 2.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.028272300958633,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 47.001432327073566
+  },
+  {
+   "name": "a6000_a0.5_L24_s0_x0.354",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 24,
+   "lr": 0.003535533905932738,
+   "lr_mult": 0.3535533905932738,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.138437628746033,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 46.983322474147734
+  },
+  {
+   "name": "a6000_a1_L24_s0_x0.354",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 24,
+   "lr": 0.003535533905932738,
+   "lr_mult": 0.3535533905932738,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.060742378234863,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 46.969594269799565
+  },
+  {
+   "name": "a6000_a0.5_L24_s0_x2.83",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 24,
+   "lr": 0.028284271247461905,
+   "lr_mult": 2.8284271247461903,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.027850776910782,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 46.922764125833524
+  },
+  {
+   "name": "a6000_a1_L24_s0_x2.83",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 24,
+   "lr": 0.028284271247461905,
+   "lr_mult": 2.8284271247461903,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.0827701687812805,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 46.93832144394224
+  },
+  {
+   "name": "a6000_a0.5_L24_s0_x4",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 24,
+   "lr": 0.04,
+   "lr_mult": 4.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.056545317173004,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 46.935025520235754
+  },
+  {
+   "name": "a6000_a1_L24_s0_x4",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 24,
+   "lr": 0.04,
+   "lr_mult": 4.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.807372450828552,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 46.94116296540341
+  },
+  {
+   "name": "a6000_a0.5_L8_s0_x1",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 8,
+   "lr": 0.01,
+   "lr_mult": 1.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.098125696182251,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 39.65359817507258
+  },
+  {
+   "name": "a6000_a1_L8_s0_x1",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 8,
+   "lr": 0.01,
+   "lr_mult": 1.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.086507201194763,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 39.82693983653806
+  },
+  {
+   "name": "a6000_a0.5_L8_s0_x0.707",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 8,
+   "lr": 0.007071067811865476,
+   "lr_mult": 0.7071067811865476,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.125104069709778,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 40.19861011141566
+  },
+  {
+   "name": "a6000_a1_L8_s0_x0.707",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 8,
+   "lr": 0.007071067811865476,
+   "lr_mult": 0.7071067811865476,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.122846484184265,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 40.222305405858506
+  },
+  {
+   "name": "a6000_a0.5_L8_s0_x1.41",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 8,
+   "lr": 0.014142135623730952,
+   "lr_mult": 1.4142135623730951,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.108871579170227,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 40.207426750234696
+  },
+  {
+   "name": "a6000_a1_L8_s0_x1.41",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 8,
+   "lr": 0.014142135623730952,
+   "lr_mult": 1.4142135623730951,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.073756098747253,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 40.232307821628766
+  },
+  {
+   "name": "a6000_a0.5_L8_s0_x0.5",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 8,
+   "lr": 0.005,
+   "lr_mult": 0.5,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.138529658317566,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 40.205900383346545
+  },
+  {
+   "name": "a6000_a1_L8_s0_x0.5",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 8,
+   "lr": 0.005,
+   "lr_mult": 0.5,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.125819563865662,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 40.225997887557384
+  },
+  {
+   "name": "a6000_a0.5_L8_s0_x2",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 8,
+   "lr": 0.02,
+   "lr_mult": 2.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.102246165275574,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 40.13421390276932
+  },
+  {
+   "name": "a6000_a1_L8_s0_x2",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 8,
+   "lr": 0.02,
+   "lr_mult": 2.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.097710013389587,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 40.12006998083919
+  },
+  {
+   "name": "a6000_a0.5_L8_s0_x0.354",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 8,
+   "lr": 0.003535533905932738,
+   "lr_mult": 0.3535533905932738,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.17977774143219,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 40.09969936898574
+  },
+  {
+   "name": "a6000_a1_L8_s0_x0.354",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 8,
+   "lr": 0.003535533905932738,
+   "lr_mult": 0.3535533905932738,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.136166334152222,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 40.13517853880523
+  },
+  {
+   "name": "a6000_a0.5_L8_s0_x2.83",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 8,
+   "lr": 0.028284271247461905,
+   "lr_mult": 2.8284271247461903,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.138085246086121,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 40.07619302190469
+  },
+  {
+   "name": "a6000_a1_L8_s0_x2.83",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 8,
+   "lr": 0.028284271247461905,
+   "lr_mult": 2.8284271247461903,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.118196129798889,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 40.11516858696294
+  },
+  {
+   "name": "a6000_a0.5_L8_s0_x4",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 8,
+   "lr": 0.04,
+   "lr_mult": 4.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.135909914970398,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 40.10689801426768
+  },
+  {
+   "name": "a6000_a1_L8_s0_x4",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 8,
+   "lr": 0.04,
+   "lr_mult": 4.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.2191002368927,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 40.15024957434315
+  },
+  {
+   "name": "a6000_a0.5_L16_s0_x1",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 16,
+   "lr": 0.01,
+   "lr_mult": 1.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.046416163444519,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.17094859417932
+  },
+  {
+   "name": "a6000_a1_L16_s0_x1",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 16,
+   "lr": 0.01,
+   "lr_mult": 1.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.026520609855652,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.15227542901839
+  },
+  {
+   "name": "a6000_a0.5_L16_s0_x0.707",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 16,
+   "lr": 0.007071067811865476,
+   "lr_mult": 0.7071067811865476,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.048735499382019,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.626321775529064
+  },
+  {
+   "name": "a6000_a1_L16_s0_x0.707",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 16,
+   "lr": 0.007071067811865476,
+   "lr_mult": 0.7071067811865476,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.042203664779663,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.59026170404754
+  },
+  {
+   "name": "a6000_a0.5_L16_s0_x1.41",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 16,
+   "lr": 0.014142135623730952,
+   "lr_mult": 1.4142135623730951,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.048525750637054,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.55068867538962
+  },
+  {
+   "name": "a6000_a1_L16_s0_x1.41",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 16,
+   "lr": 0.014142135623730952,
+   "lr_mult": 1.4142135623730951,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.065628409385681,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.62149985318525
+  },
+  {
+   "name": "a6000_a0.5_L16_s0_x0.5",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 16,
+   "lr": 0.005,
+   "lr_mult": 0.5,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.101105451583862,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.64297760769838
+  },
+  {
+   "name": "a6000_a1_L16_s0_x0.5",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 16,
+   "lr": 0.005,
+   "lr_mult": 0.5,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.071421384811401,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.67597152665245
+  },
+  {
+   "name": "a6000_a0.5_L16_s0_x2",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 16,
+   "lr": 0.02,
+   "lr_mult": 2.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.081487059593201,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.631633569440666
+  },
+  {
+   "name": "a6000_a1_L16_s0_x2",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 16,
+   "lr": 0.02,
+   "lr_mult": 2.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.063750982284546,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.74773956795887
+  },
+  {
+   "name": "a6000_a0.5_L16_s0_x0.354",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 16,
+   "lr": 0.003535533905932738,
+   "lr_mult": 0.3535533905932738,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.144036412239075,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.64604935855449
+  },
+  {
+   "name": "a6000_a1_L16_s0_x0.354",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 16,
+   "lr": 0.003535533905932738,
+   "lr_mult": 0.3535533905932738,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.076087236404419,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.66447410094911
+  },
+  {
+   "name": "a6000_a0.5_L16_s0_x2.83",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 16,
+   "lr": 0.028284271247461905,
+   "lr_mult": 2.8284271247461903,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.066079497337341,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.657707607913046
+  },
+  {
+   "name": "a6000_a1_L16_s0_x2.83",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 16,
+   "lr": 0.028284271247461905,
+   "lr_mult": 2.8284271247461903,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.067866683006287,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.59786727581173
+  },
+  {
+   "name": "a6000_a0.5_L16_s0_x4",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 16,
+   "lr": 0.04,
+   "lr_mult": 4.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.100800633430481,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.632658986082774
+  },
+  {
+   "name": "a6000_a1_L16_s0_x4",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 16,
+   "lr": 0.04,
+   "lr_mult": 4.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.6968770027160645,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.72032168132059
+  },
+  {
+   "name": "a6000_a0.5_L20_s0_x1",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 20,
+   "lr": 0.01,
+   "lr_mult": 1.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.0527693927288055,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.197538601124464
+  },
+  {
+   "name": "a6000_a1_L20_s0_x1",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 20,
+   "lr": 0.01,
+   "lr_mult": 1.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.059463769197464,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.205048132141904
+  },
+  {
+   "name": "a6000_a0.5_L20_s0_x0.707",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 20,
+   "lr": 0.007071067811865476,
+   "lr_mult": 0.7071067811865476,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.047828912734985,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.744522179710884
+  },
+  {
+   "name": "a6000_a1_L20_s0_x0.707",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 20,
+   "lr": 0.007071067811865476,
+   "lr_mult": 0.7071067811865476,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.039080440998077,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.76116938805252
+  },
+  {
+   "name": "a6000_a0.5_L20_s0_x1.41",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 20,
+   "lr": 0.014142135623730952,
+   "lr_mult": 1.4142135623730951,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.033681511878967,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.721655518028115
+  },
+  {
+   "name": "a6000_a1_L20_s0_x1.41",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 20,
+   "lr": 0.014142135623730952,
+   "lr_mult": 1.4142135623730951,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.023083955049515,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.748245273906505
+  },
+  {
+   "name": "a6000_a0.5_L20_s0_x0.5",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 20,
+   "lr": 0.005,
+   "lr_mult": 0.5,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.088444352149963,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.772215789484584
+  },
+  {
+   "name": "a6000_a1_L20_s0_x0.5",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 20,
+   "lr": 0.005,
+   "lr_mult": 0.5,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.054707944393158,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.74055437238499
+  },
+  {
+   "name": "a6000_a0.5_L20_s0_x2",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 20,
+   "lr": 0.02,
+   "lr_mult": 2.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.0568510591983795,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.76289078382314
+  },
+  {
+   "name": "a6000_a1_L20_s0_x2",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 20,
+   "lr": 0.02,
+   "lr_mult": 2.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.035410791635513,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.74447251306805
+  },
+  {
+   "name": "a6000_a0.5_L20_s0_x0.354",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 20,
+   "lr": 0.003535533905932738,
+   "lr_mult": 0.3535533905932738,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.156503081321716,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.82218719746832
+  },
+  {
+   "name": "a6000_a1_L20_s0_x0.354",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 20,
+   "lr": 0.003535533905932738,
+   "lr_mult": 0.3535533905932738,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.066250056028366,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.782359030425326
+  },
+  {
+   "name": "a6000_a0.5_L20_s0_x2.83",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 20,
+   "lr": 0.028284271247461905,
+   "lr_mult": 2.8284271247461903,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.048508435487747,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.66967500127731
+  },
+  {
+   "name": "a6000_a1_L20_s0_x2.83",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 20,
+   "lr": 0.028284271247461905,
+   "lr_mult": 2.8284271247461903,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.0903096199035645,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.563176022819455
+  },
+  {
+   "name": "a6000_a0.5_L20_s0_x4",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 20,
+   "lr": 0.04,
+   "lr_mult": 4.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.079560279846191,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.64877550482472
+  },
+  {
+   "name": "a6000_a1_L20_s0_x4",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 20,
+   "lr": 0.04,
+   "lr_mult": 4.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.867581784725189,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.85733218433633
+  },
+  {
+   "name": "a6000_a0.5_L32_s0_x1",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 32,
+   "lr": 0.01,
+   "lr_mult": 1.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.004262462258339,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 46.0173436239764
+  },
+  {
+   "name": "a6000_a1_L32_s0_x1",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 32,
+   "lr": 0.01,
+   "lr_mult": 1.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 3.9981780499219894,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 46.06181168478327
+  },
+  {
+   "name": "a6000_a0.5_L32_s0_x0.707",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 32,
+   "lr": 0.007071067811865476,
+   "lr_mult": 0.7071067811865476,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.043617025017738,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 46.648591092474675
+  },
+  {
+   "name": "a6000_a1_L32_s0_x0.707",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 32,
+   "lr": 0.007071067811865476,
+   "lr_mult": 0.7071067811865476,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.008321598172188,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 46.64894737355617
+  },
+  {
+   "name": "a6000_a0.5_L32_s0_x1.41",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 32,
+   "lr": 0.014142135623730952,
+   "lr_mult": 1.4142135623730951,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.008540973067284,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 46.640212285195226
+  },
+  {
+   "name": "a6000_a1_L32_s0_x1.41",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 32,
+   "lr": 0.014142135623730952,
+   "lr_mult": 1.4142135623730951,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 3.9884220361709595,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 46.66796461495487
+  },
+  {
+   "name": "a6000_a0.5_L32_s0_x0.5",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 32,
+   "lr": 0.005,
+   "lr_mult": 0.5,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.0901724100112915,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 46.692695887229426
+  },
+  {
+   "name": "a6000_a1_L32_s0_x0.5",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 32,
+   "lr": 0.005,
+   "lr_mult": 0.5,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.024532854557037,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 46.67990483789354
+  },
+  {
+   "name": "a6000_a0.5_L32_s0_x2",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 32,
+   "lr": 0.02,
+   "lr_mult": 2.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.012681469321251,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 46.639452723750594
+  },
+  {
+   "name": "a6000_a1_L32_s0_x2",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 32,
+   "lr": 0.02,
+   "lr_mult": 2.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 3.992021396756172,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 46.61316858921717
+  },
+  {
+   "name": "a6000_a0.5_L32_s0_x0.354",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 32,
+   "lr": 0.003535533905932738,
+   "lr_mult": 0.3535533905932738,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.139993563294411,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 46.73759901498067
+  },
+  {
+   "name": "a6000_a1_L32_s0_x0.354",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 32,
+   "lr": 0.003535533905932738,
+   "lr_mult": 0.3535533905932738,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.049603804945946,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 46.67660003597583
+  },
+  {
+   "name": "a6000_a0.5_L32_s0_x2.83",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 32,
+   "lr": 0.028284271247461905,
+   "lr_mult": 2.8284271247461903,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.026337742805481,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 46.644387207808464
+  },
+  {
+   "name": "a6000_a1_L32_s0_x2.83",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 32,
+   "lr": 0.028284271247461905,
+   "lr_mult": 2.8284271247461903,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.024567574262619,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 46.7122702749364
+  },
+  {
+   "name": "a6000_a0.5_L32_s0_x4",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 32,
+   "lr": 0.04,
+   "lr_mult": 4.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.038722142577171,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 46.637909453108534
+  },
+  {
+   "name": "a6000_a1_L32_s0_x4",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 32,
+   "lr": 0.04,
+   "lr_mult": 4.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.897121489048004,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 46.7365999371404
+  },
+  {
+   "name": "a6000_a0.5_L48_s0_x1",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 48,
+   "lr": 0.01,
+   "lr_mult": 1.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 3.9913386553525925,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 47.6819146079737
+  },
+  {
+   "name": "a6000_a1_L48_s0_x1",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 48,
+   "lr": 0.01,
+   "lr_mult": 1.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 3.968079224228859,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 47.6700607439106
+  },
+  {
+   "name": "a6000_a0.5_L48_s0_x0.707",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 48,
+   "lr": 0.007071067811865476,
+   "lr_mult": 0.7071067811865476,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.038788393139839,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 48.01077849402749
+  },
+  {
+   "name": "a6000_a1_L48_s0_x0.707",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 48,
+   "lr": 0.007071067811865476,
+   "lr_mult": 0.7071067811865476,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 3.968277797102928,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 48.168482114822616
+  },
+  {
+   "name": "a6000_a0.5_L48_s0_x1.41",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 48,
+   "lr": 0.014142135623730952,
+   "lr_mult": 1.4142135623730951,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 3.9874152690172195,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 48.159286134691676
+  },
+  {
+   "name": "a6000_a1_L48_s0_x1.41",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 48,
+   "lr": 0.014142135623730952,
+   "lr_mult": 1.4142135623730951,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 3.9727167934179306,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 47.95849705773543
+  },
+  {
+   "name": "a6000_a0.5_L48_s0_x0.5",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 48,
+   "lr": 0.005,
+   "lr_mult": 0.5,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.096378177404404,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 48.28794950039727
+  },
+  {
+   "name": "a6000_a1_L48_s0_x0.5",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 48,
+   "lr": 0.005,
+   "lr_mult": 0.5,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 3.992868572473526,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 48.331904354288795
+  },
+  {
+   "name": "a6000_a0.5_L48_s0_x2",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 48,
+   "lr": 0.02,
+   "lr_mult": 2.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 3.9869503378868103,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 48.21599475208395
+  },
+  {
+   "name": "a6000_a1_L48_s0_x2",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 48,
+   "lr": 0.02,
+   "lr_mult": 2.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.003490775823593,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 48.05070341747743
+  },
+  {
+   "name": "a6000_a0.5_L48_s0_x0.354",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 48,
+   "lr": 0.003535533905932738,
+   "lr_mult": 0.3535533905932738,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.145109370350838,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 47.84368151040115
+  },
+  {
+   "name": "a6000_a1_L48_s0_x0.354",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 48,
+   "lr": 0.003535533905932738,
+   "lr_mult": 0.3535533905932738,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.020034730434418,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 48.15949227278063
+  },
+  {
+   "name": "a6000_a0.5_L48_s0_x2.83",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 48,
+   "lr": 0.028284271247461905,
+   "lr_mult": 2.8284271247461903,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.003105938434601,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 48.197599408208376
+  },
+  {
+   "name": "a6000_a1_L48_s0_x2.83",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 48,
+   "lr": 0.028284271247461905,
+   "lr_mult": 2.8284271247461903,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.112584441900253,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 47.569020065301714
+  },
+  {
+   "name": "a6000_a0.5_L48_s0_x4",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 48,
+   "lr": 0.04,
+   "lr_mult": 4.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.013882339000702,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 47.62927971707475
+  },
+  {
+   "name": "a6000_a1_L48_s0_x4",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 48,
+   "lr": 0.04,
+   "lr_mult": 4.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.88358262181282,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 47.586320685843006
+  },
+  {
+   "name": "a6000_a0.5_L64_s0_x1",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 64,
+   "lr": 0.01,
+   "lr_mult": 1.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 3.985227331519127,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 43.80738858740697
+  },
+  {
+   "name": "a6000_a1_L64_s0_x1",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 64,
+   "lr": 0.01,
+   "lr_mult": 1.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 3.947729282081127,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 44.051503025064314
+  },
+  {
+   "name": "a6000_a0.5_L64_s0_x0.707",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 64,
+   "lr": 0.007071067811865476,
+   "lr_mult": 0.7071067811865476,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.04015401750803,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 44.57794602355392
+  },
+  {
+   "name": "a6000_a1_L64_s0_x0.707",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 64,
+   "lr": 0.007071067811865476,
+   "lr_mult": 0.7071067811865476,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 3.985515281558037,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 44.617838775675395
+  },
+  {
+   "name": "a6000_a0.5_L64_s0_x1.41",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 64,
+   "lr": 0.014142135623730952,
+   "lr_mult": 1.4142135623730951,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 3.981733590364456,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 44.57300121044481
+  },
+  {
+   "name": "a6000_a1_L64_s0_x1.41",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 64,
+   "lr": 0.014142135623730952,
+   "lr_mult": 1.4142135623730951,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 3.964285872876644,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 44.61609545821769
+  },
+  {
+   "name": "a6000_a0.5_L64_s0_x0.5",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 64,
+   "lr": 0.005,
+   "lr_mult": 0.5,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.108751617372036,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 44.70346766483784
+  },
+  {
+   "name": "a6000_a1_L64_s0_x0.5",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 64,
+   "lr": 0.005,
+   "lr_mult": 0.5,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 3.9831975549459457,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 44.66128173575228
+  },
+  {
+   "name": "a6000_a0.5_L64_s0_x2",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 64,
+   "lr": 0.02,
+   "lr_mult": 2.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 3.9832738637924194,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 44.570798814176236
+  },
+  {
+   "name": "a6000_a1_L64_s0_x2",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 64,
+   "lr": 0.02,
+   "lr_mult": 2.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.0213587284088135,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 44.642994503160175
+  },
+  {
+   "name": "a6000_a0.5_L64_s0_x0.354",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 64,
+   "lr": 0.003535533905932738,
+   "lr_mult": 0.3535533905932738,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.163781970739365,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 44.68337220862251
+  },
+  {
+   "name": "a6000_a1_L64_s0_x0.354",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 64,
+   "lr": 0.003535533905932738,
+   "lr_mult": 0.3535533905932738,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.014907896518707,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 44.64645998003964
+  },
+  {
+   "name": "a6000_a0.5_L64_s0_x2.83",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 64,
+   "lr": 0.028284271247461905,
+   "lr_mult": 2.8284271247461903,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 3.9869397953152657,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 44.7141272182422
+  },
+  {
+   "name": "a6000_a1_L64_s0_x2.83",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 64,
+   "lr": 0.028284271247461905,
+   "lr_mult": 2.8284271247461903,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.06836524605751,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 44.657065106961596
+  },
+  {
+   "name": "a6000_a0.5_L64_s0_x4",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 64,
+   "lr": 0.04,
+   "lr_mult": 4.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 3.9920261055231094,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 44.51486628814329
+  },
+  {
+   "name": "a6000_a1_L64_s0_x4",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 64,
+   "lr": 0.04,
+   "lr_mult": 4.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.841509371995926,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 44.76082179122211
+  },
+  {
+   "name": "p4_a0.5_L8_s0_x1",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 8,
+   "lr": 0.01,
+   "lr_mult": 1.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.094249591231346,
+   "device": "Tesla P4",
+   "tflops": 2.0526184960608096
+  },
+  {
+   "name": "p4_a1_L8_s0_x1",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 8,
+   "lr": 0.01,
+   "lr_mult": 1.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.0918730571866035,
+   "device": "Tesla P4",
+   "tflops": 2.0614946034936525
+  },
+  {
+   "name": "p4_a0.5_L4_s0_x1",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 4,
+   "lr": 0.01,
+   "lr_mult": 1.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.175511837005615,
+   "device": "Tesla P4",
+   "tflops": 2.078029464636421
+  },
+  {
+   "name": "p4_a1_L4_s0_x1",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 4,
+   "lr": 0.01,
+   "lr_mult": 1.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.169772759079933,
+   "device": "Tesla P4",
+   "tflops": 1.9944240544466159
+  },
+  {
+   "name": "p4_L2_s0_x1",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5,
+    1.0
+   ],
+   "depth": 2,
+   "lr": 0.01,
+   "lr_mult": 1.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.424756735563278,
+   "device": "Tesla P4",
+   "tflops": 2.0749841136561535
+  },
+  {
+   "name": "p4_a0.5_L8_s0_x0.707",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 8,
+   "lr": 0.007071067811865476,
+   "lr_mult": 0.7071067811865476,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.120855309069157,
+   "device": "Tesla P4",
+   "tflops": 1.9793295500628791
+  },
+  {
+   "name": "p4_a1_L8_s0_x0.707",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 8,
+   "lr": 0.007071067811865476,
+   "lr_mult": 0.7071067811865476,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.115401551127434,
+   "device": "Tesla P4",
+   "tflops": 2.0562729184904245
+  },
+  {
+   "name": "p4_a0.5_L4_s0_x0.707",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 4,
+   "lr": 0.007071067811865476,
+   "lr_mult": 0.7071067811865476,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.17767047137022,
+   "device": "Tesla P4",
+   "tflops": 2.094215716867795
+  },
+  {
+   "name": "p4_a1_L4_s0_x0.707",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 4,
+   "lr": 0.007071067811865476,
+   "lr_mult": 0.7071067811865476,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.187436938285828,
+   "device": "Tesla P4",
+   "tflops": 2.0884370308187568
+  },
+  {
+   "name": "p4_L2_s0_x0.707",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5,
+    1.0
+   ],
+   "depth": 2,
+   "lr": 0.007071067811865476,
+   "lr_mult": 0.7071067811865476,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.400261700153351,
+   "device": "Tesla P4",
+   "tflops": 2.1243358442393903
+  },
+  {
+   "name": "p4_a0.5_L8_s0_x1.41",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 8,
+   "lr": 0.014142135623730952,
+   "lr_mult": 1.4142135623730951,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.101281464099884,
+   "device": "Tesla P4",
+   "tflops": 1.993695686096841
+  },
+  {
+   "name": "p4_a1_L8_s0_x1.41",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 8,
+   "lr": 0.014142135623730952,
+   "lr_mult": 1.4142135623730951,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.065204717218876,
+   "device": "Tesla P4",
+   "tflops": 2.050546608170209
+  },
+  {
+   "name": "p4_a0.5_L4_s0_x1.41",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 4,
+   "lr": 0.014142135623730952,
+   "lr_mult": 1.4142135623730951,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.179763115942478,
+   "device": "Tesla P4",
+   "tflops": 2.090687573504635
+  },
+  {
+   "name": "p4_a1_L4_s0_x1.41",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 4,
+   "lr": 0.014142135623730952,
+   "lr_mult": 1.4142135623730951,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.177647538483143,
+   "device": "Tesla P4",
+   "tflops": 2.1025036476133105
+  },
+  {
+   "name": "p4_L2_s0_x1.41",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5,
+    1.0
+   ],
+   "depth": 2,
+   "lr": 0.014142135623730952,
+   "lr_mult": 1.4142135623730951,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.345869451761246,
+   "device": "Tesla P4",
+   "tflops": 2.1411175278512053
+  },
+  {
+   "name": "p4_a0.5_L8_s0_x0.5",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 8,
+   "lr": 0.005,
+   "lr_mult": 0.5,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.1364608108997345,
+   "device": "Tesla P4",
+   "tflops": 1.7705170657752463
+  },
+  {
+   "name": "p4_a1_L8_s0_x0.5",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 8,
+   "lr": 0.005,
+   "lr_mult": 0.5,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.118016563355923,
+   "device": "Tesla P4",
+   "tflops": 1.9897638363343588
+  },
+  {
+   "name": "p4_a0.5_L4_s0_x0.5",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 4,
+   "lr": 0.005,
+   "lr_mult": 0.5,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.188912436366081,
+   "device": "Tesla P4",
+   "tflops": 2.101626822742058
+  },
+  {
+   "name": "p4_a1_L4_s0_x0.5",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 4,
+   "lr": 0.005,
+   "lr_mult": 0.5,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.182057581841946,
+   "device": "Tesla P4",
+   "tflops": 2.0874071047832086
+  },
+  {
+   "name": "p4_L2_s0_x0.5",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5,
+    1.0
+   ],
+   "depth": 2,
+   "lr": 0.005,
+   "lr_mult": 0.5,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.39931133389473,
+   "device": "Tesla P4",
+   "tflops": 1.8983443220983172
+  },
+  {
+   "name": "p4_a0.5_L8_s0_x2",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 8,
+   "lr": 0.02,
+   "lr_mult": 2.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.097274258732796,
+   "device": "Tesla P4",
+   "tflops": 2.06203539835687
+  },
+  {
+   "name": "p4_a1_L8_s0_x2",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 8,
+   "lr": 0.02,
+   "lr_mult": 2.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.116380475461483,
+   "device": "Tesla P4",
+   "tflops": 2.0667127765827393
+  },
+  {
+   "name": "p4_a0.5_L4_s0_x2",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 4,
+   "lr": 0.02,
+   "lr_mult": 2.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.178960904479027,
+   "device": "Tesla P4",
+   "tflops": 2.0938095943963138
+  },
+  {
+   "name": "p4_a1_L4_s0_x2",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 4,
+   "lr": 0.02,
+   "lr_mult": 2.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.185637608170509,
+   "device": "Tesla P4",
+   "tflops": 1.8911072252366372
+  },
+  {
+   "name": "p4_L2_s0_x2",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5,
+    1.0
+   ],
+   "depth": 2,
+   "lr": 0.02,
+   "lr_mult": 2.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.434855937957764,
+   "device": "Tesla P4",
+   "tflops": 2.0328254500252254
+  },
+  {
+   "name": "p4_a0.5_L8_s0_x0.354",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 8,
+   "lr": 0.003535533905932738,
+   "lr_mult": 0.3535533905932738,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.180857166647911,
+   "device": "Tesla P4",
+   "tflops": 1.7782715150052772
+  },
+  {
+   "name": "p4_a1_L8_s0_x0.354",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 8,
+   "lr": 0.003535533905932738,
+   "lr_mult": 0.3535533905932738,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.138739816844463,
+   "device": "Tesla P4",
+   "tflops": 2.065279280287834
+  },
+  {
+   "name": "p4_a0.5_L4_s0_x0.354",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 4,
+   "lr": 0.003535533905932738,
+   "lr_mult": 0.3535533905932738,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.203625999391079,
+   "device": "Tesla P4",
+   "tflops": 2.0956292912696264
+  },
+  {
+   "name": "p4_a1_L4_s0_x0.354",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 4,
+   "lr": 0.003535533905932738,
+   "lr_mult": 0.3535533905932738,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.204426869750023,
+   "device": "Tesla P4",
+   "tflops": 2.0166187470525734
+  },
+  {
+   "name": "p4_L2_s0_x0.354",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5,
+    1.0
+   ],
+   "depth": 2,
+   "lr": 0.003535533905932738,
+   "lr_mult": 0.3535533905932738,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.423868864774704,
+   "device": "Tesla P4",
+   "tflops": 1.8747365984540556
+  },
+  {
+   "name": "p4_a0.5_L8_s0_x2.83",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 8,
+   "lr": 0.028284271247461905,
+   "lr_mult": 2.8284271247461903,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.130235627293587,
+   "device": "Tesla P4",
+   "tflops": 2.0729811587597955
+  },
+  {
+   "name": "p4_a1_L8_s0_x2.83",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 8,
+   "lr": 0.028284271247461905,
+   "lr_mult": 2.8284271247461903,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.0996954664587975,
+   "device": "Tesla P4",
+   "tflops": 2.0557030615822454
+  },
+  {
+   "name": "p4_a0.5_L4_s0_x2.83",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 4,
+   "lr": 0.028284271247461905,
+   "lr_mult": 2.8284271247461903,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.1976123675704,
+   "device": "Tesla P4",
+   "tflops": 1.8966350981281215
+  },
+  {
+   "name": "p4_a1_L4_s0_x2.83",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 4,
+   "lr": 0.028284271247461905,
+   "lr_mult": 2.8284271247461903,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.207855366170406,
+   "device": "Tesla P4",
+   "tflops": 2.0187824367561475
+  },
+  {
+   "name": "p4_L2_s0_x2.83",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5,
+    1.0
+   ],
+   "depth": 2,
+   "lr": 0.028284271247461905,
+   "lr_mult": 2.8284271247461903,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.418208032846451,
+   "device": "Tesla P4",
+   "tflops": 1.769183125230022
+  },
+  {
+   "name": "p4_a0.5_L8_s0_x4",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 8,
+   "lr": 0.04,
+   "lr_mult": 4.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.137195594608784,
+   "device": "Tesla P4",
+   "tflops": 2.0668260190886016
+  },
+  {
+   "name": "p4_a1_L8_s0_x4",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 8,
+   "lr": 0.04,
+   "lr_mult": 4.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.2022984623909,
+   "device": "Tesla P4",
+   "tflops": 2.065529969531937
+  },
+  {
+   "name": "p4_a0.5_L4_s0_x4",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 4,
+   "lr": 0.04,
+   "lr_mult": 4.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.318166144192219,
+   "device": "Tesla P4",
+   "tflops": 1.7726135874773647
+  },
+  {
+   "name": "p4_a1_L4_s0_x4",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 4,
+   "lr": 0.04,
+   "lr_mult": 4.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.25589469820261,
+   "device": "Tesla P4",
+   "tflops": 2.0117902117263418
+  },
+  {
+   "name": "p4_L2_s0_x4",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5,
+    1.0
+   ],
+   "depth": 2,
+   "lr": 0.04,
+   "lr_mult": 4.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.473520755767822,
+   "device": "Tesla P4",
+   "tflops": 1.869373439854516
+  },
+  {
+   "name": "p4_a0.5_L12_s0_x1",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 12,
+   "lr": 0.01,
+   "lr_mult": 1.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.065052021294832,
+   "device": "Tesla P4",
+   "tflops": 2.016113553263012
+  },
+  {
+   "name": "p4_a1_L12_s0_x1",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 12,
+   "lr": 0.01,
+   "lr_mult": 1.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.076143339276314,
+   "device": "Tesla P4",
+   "tflops": 2.0173750907164023
+  },
+  {
+   "name": "p4_a0.5_L12_s0_x0.707",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 12,
+   "lr": 0.007071067811865476,
+   "lr_mult": 0.7071067811865476,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.076690200716257,
+   "device": "Tesla P4",
+   "tflops": 1.886063821874939
+  },
+  {
+   "name": "p4_a1_L12_s0_x0.707",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 12,
+   "lr": 0.007071067811865476,
+   "lr_mult": 0.7071067811865476,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.0891497656702995,
+   "device": "Tesla P4",
+   "tflops": 1.974407725162435
+  },
+  {
+   "name": "p4_a0.5_L12_s0_x1.41",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 12,
+   "lr": 0.014142135623730952,
+   "lr_mult": 1.4142135623730951,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.0613034926354885,
+   "device": "Tesla P4",
+   "tflops": 1.7913290822216394
+  },
+  {
+   "name": "p4_a1_L12_s0_x1.41",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 12,
+   "lr": 0.014142135623730952,
+   "lr_mult": 1.4142135623730951,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.044391043484211,
+   "device": "Tesla P4",
+   "tflops": 2.020627947184047
+  },
+  {
+   "name": "p4_a0.5_L12_s0_x0.5",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 12,
+   "lr": 0.005,
+   "lr_mult": 0.5,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.108458075672388,
+   "device": "Tesla P4",
+   "tflops": 2.0071355139648825
+  },
+  {
+   "name": "p4_a1_L12_s0_x0.5",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 12,
+   "lr": 0.005,
+   "lr_mult": 0.5,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.089346494525671,
+   "device": "Tesla P4",
+   "tflops": 2.0196200951048873
+  },
+  {
+   "name": "p4_a0.5_L12_s0_x2",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 12,
+   "lr": 0.02,
+   "lr_mult": 2.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.053439907729626,
+   "device": "Tesla P4",
+   "tflops": 1.8751227928583003
+  },
+  {
+   "name": "p4_a1_L12_s0_x2",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 12,
+   "lr": 0.02,
+   "lr_mult": 2.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.068181324750185,
+   "device": "Tesla P4",
+   "tflops": 1.9744742171839607
+  },
+  {
+   "name": "p4_a0.5_L12_s0_x0.354",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 12,
+   "lr": 0.003535533905932738,
+   "lr_mult": 0.3535533905932738,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.13289038836956,
+   "device": "Tesla P4",
+   "tflops": 2.027157386174662
+  },
+  {
+   "name": "p4_a1_L12_s0_x0.354",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 12,
+   "lr": 0.003535533905932738,
+   "lr_mult": 0.3535533905932738,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.103706244379282,
+   "device": "Tesla P4",
+   "tflops": 1.7822940471235027
+  },
+  {
+   "name": "p4_a0.5_L12_s0_x2.83",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 12,
+   "lr": 0.028284271247461905,
+   "lr_mult": 2.8284271247461903,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.069030199199915,
+   "device": "Tesla P4",
+   "tflops": 1.9972826468175244
+  },
+  {
+   "name": "p4_a1_L12_s0_x2.83",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 12,
+   "lr": 0.028284271247461905,
+   "lr_mult": 2.8284271247461903,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.100667349994183,
+   "device": "Tesla P4",
+   "tflops": 2.0169320789108016
+  },
+  {
+   "name": "p4_a0.5_L12_s0_x4",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 12,
+   "lr": 0.04,
+   "lr_mult": 4.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.100191656500101,
+   "device": "Tesla P4",
+   "tflops": 1.9620466767232507
+  },
+  {
+   "name": "p4_a1_L12_s0_x4",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 12,
+   "lr": 0.04,
+   "lr_mult": 4.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.75930542498827,
+   "device": "Tesla P4",
+   "tflops": 2.021865614405125
+  },
+  {
+   "name": "p4_a0.5_L12_s0_x1_wdind",
+   "gpu": "p4",
+   "variant": "wdind",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 12,
+   "lr": 0.01,
+   "lr_mult": 1.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.045132454484701,
+   "device": "Tesla P4",
+   "tflops": 1.8626864517350532
+  },
+  {
+   "name": "p4_a0.5_L8_s0_x1_wdind",
+   "gpu": "p4",
+   "variant": "wdind",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 8,
+   "lr": 0.01,
+   "lr_mult": 1.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.091084957122803,
+   "device": "Tesla P4",
+   "tflops": 2.0664724188796026
+  },
+  {
+   "name": "p4_a0.5_L8_s1_x1",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 1,
+   "alphas": [
+    0.5
+   ],
+   "depth": 8,
+   "lr": 0.01,
+   "lr_mult": 1.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.109892763197422,
+   "device": "Tesla P4",
+   "tflops": 1.7656187624713735
+  },
+  {
+   "name": "p4_a0.5_L8_s2_x1",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 2,
+   "alphas": [
+    0.5
+   ],
+   "depth": 8,
+   "lr": 0.01,
+   "lr_mult": 1.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.106462232768536,
+   "device": "Tesla P4",
+   "tflops": 2.011122212060406
+  },
+  {
+   "name": "p4_a1_L8_s0_x1_wd0",
+   "gpu": "p4",
+   "variant": "wd0",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 8,
+   "lr": 0.01,
+   "lr_mult": 1.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.127417631447315,
+   "device": "Tesla P4",
+   "tflops": 2.010571449894966
+  },
+  {
+   "name": "p4_a1_L8_s1_x1",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 1,
+   "alphas": [
+    1.0
+   ],
+   "depth": 8,
+   "lr": 0.01,
+   "lr_mult": 1.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.0954475328326225,
+   "device": "Tesla P4",
+   "tflops": 2.0008460267116535
+  },
+  {
+   "name": "p4_a1_L8_s2_x1",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 2,
+   "alphas": [
+    1.0
+   ],
+   "depth": 8,
+   "lr": 0.01,
+   "lr_mult": 1.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.081958636641502,
+   "device": "Tesla P4",
+   "tflops": 2.0589900257112936
+  },
+  {
+   "name": "p4_a0.5_L4_s1_x1",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 1,
+   "alphas": [
+    0.5
+   ],
+   "depth": 4,
+   "lr": 0.01,
+   "lr_mult": 1.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.1675983145833015,
+   "device": "Tesla P4",
+   "tflops": 2.091915791310722
+  },
+  {
+   "name": "p4_a0.5_L4_s2_x1",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 2,
+   "alphas": [
+    0.5
+   ],
+   "depth": 4,
+   "lr": 0.01,
+   "lr_mult": 1.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.170030370354652,
+   "device": "Tesla P4",
+   "tflops": 2.084484841056761
+  },
+  {
+   "name": "p4_a1_L4_s0_x1_wd0",
+   "gpu": "p4",
+   "variant": "wd0",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 4,
+   "lr": 0.01,
+   "lr_mult": 1.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.201232053339481,
+   "device": "Tesla P4",
+   "tflops": 1.998195519709632
+  },
+  {
+   "name": "p4_a1_L4_s1_x1",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 1,
+   "alphas": [
+    1.0
+   ],
+   "depth": 4,
+   "lr": 0.01,
+   "lr_mult": 1.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.185096055269241,
+   "device": "Tesla P4",
+   "tflops": 1.7477962386055357
+  },
+  {
+   "name": "p4_a1_L4_s2_x1",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 2,
+   "alphas": [
+    1.0
+   ],
+   "depth": 4,
+   "lr": 0.01,
+   "lr_mult": 1.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.160642705857754,
+   "device": "Tesla P4",
+   "tflops": 1.8732405790066389
+  },
+  {
+   "name": "p4_L2_s1_x1",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 1,
+   "alphas": [
+    0.5,
+    1.0
+   ],
+   "depth": 2,
+   "lr": 0.01,
+   "lr_mult": 1.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.398340046405792,
+   "device": "Tesla P4",
+   "tflops": 2.147733608974652
+  },
+  {
+   "name": "p4_L2_s2_x1",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 2,
+   "alphas": [
+    0.5,
+    1.0
+   ],
+   "depth": 2,
+   "lr": 0.01,
+   "lr_mult": 1.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.407293885946274,
+   "device": "Tesla P4",
+   "tflops": 2.1119391262666403
+  },
+  {
+   "name": "p4_a0.5_L12_s0_x0.707_wdind",
+   "gpu": "p4",
+   "variant": "wdind",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 12,
+   "lr": 0.007071067811865476,
+   "lr_mult": 0.7071067811865476,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.06049407273531,
+   "device": "Tesla P4",
+   "tflops": 1.9666101351367724
+  },
+  {
+   "name": "p4_a0.5_L8_s0_x0.707_wdind",
+   "gpu": "p4",
+   "variant": "wdind",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 8,
+   "lr": 0.007071067811865476,
+   "lr_mult": 0.7071067811865476,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.119861304759979,
+   "device": "Tesla P4",
+   "tflops": 1.7665834559763585
+  },
+  {
+   "name": "p4_a0.5_L8_s1_x0.707",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 1,
+   "alphas": [
+    0.5
+   ],
+   "depth": 8,
+   "lr": 0.007071067811865476,
+   "lr_mult": 0.7071067811865476,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.10844287276268,
+   "device": "Tesla P4",
+   "tflops": 2.06666958233249
+  },
+  {
+   "name": "p4_a0.5_L8_s2_x0.707",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 2,
+   "alphas": [
+    0.5
+   ],
+   "depth": 8,
+   "lr": 0.007071067811865476,
+   "lr_mult": 0.7071067811865476,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.1119318678975105,
+   "device": "Tesla P4",
+   "tflops": 2.0614425888597405
+  },
+  {
+   "name": "p4_a1_L8_s0_x0.707_wd0",
+   "gpu": "p4",
+   "variant": "wd0",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 8,
+   "lr": 0.007071067811865476,
+   "lr_mult": 0.7071067811865476,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.141155548393726,
+   "device": "Tesla P4",
+   "tflops": 2.0301253249061393
+  },
+  {
+   "name": "p4_a1_L8_s1_x0.707",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 1,
+   "alphas": [
+    1.0
+   ],
+   "depth": 8,
+   "lr": 0.007071067811865476,
+   "lr_mult": 0.7071067811865476,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.103333279490471,
+   "device": "Tesla P4",
+   "tflops": 1.871584894744651
+  },
+  {
+   "name": "p4_a1_L8_s2_x0.707",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 2,
+   "alphas": [
+    1.0
+   ],
+   "depth": 8,
+   "lr": 0.007071067811865476,
+   "lr_mult": 0.7071067811865476,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.099620930850506,
+   "device": "Tesla P4",
+   "tflops": 2.0681623183099362
+  },
+  {
+   "name": "p4_a0.5_L4_s1_x0.707",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 1,
+   "alphas": [
+    0.5
+   ],
+   "depth": 4,
+   "lr": 0.007071067811865476,
+   "lr_mult": 0.7071067811865476,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.172859199345112,
+   "device": "Tesla P4",
+   "tflops": 2.004799260510848
+  },
+  {
+   "name": "p4_a0.5_L4_s2_x0.707",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 2,
+   "alphas": [
+    0.5
+   ],
+   "depth": 4,
+   "lr": 0.007071067811865476,
+   "lr_mult": 0.7071067811865476,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.179445371031761,
+   "device": "Tesla P4",
+   "tflops": 1.7852700249971627
+  },
+  {
+   "name": "p4_a1_L4_s0_x0.707_wd0",
+   "gpu": "p4",
+   "variant": "wd0",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 4,
+   "lr": 0.007071067811865476,
+   "lr_mult": 0.7071067811865476,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.211917035281658,
+   "device": "Tesla P4",
+   "tflops": 2.0942067052216133
+  },
+  {
+   "name": "p4_a1_L4_s1_x0.707",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 1,
+   "alphas": [
+    1.0
+   ],
+   "depth": 4,
+   "lr": 0.007071067811865476,
+   "lr_mult": 0.7071067811865476,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.17744953930378,
+   "device": "Tesla P4",
+   "tflops": 2.0979197082192798
+  },
+  {
+   "name": "p4_a1_L4_s2_x0.707",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 2,
+   "alphas": [
+    1.0
+   ],
+   "depth": 4,
+   "lr": 0.007071067811865476,
+   "lr_mult": 0.7071067811865476,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.183033771812916,
+   "device": "Tesla P4",
+   "tflops": 1.8921652580450408
+  },
+  {
+   "name": "p4_L2_s1_x0.707",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 1,
+   "alphas": [
+    0.5,
+    1.0
+   ],
+   "depth": 2,
+   "lr": 0.007071067811865476,
+   "lr_mult": 0.7071067811865476,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.401809215545654,
+   "device": "Tesla P4",
+   "tflops": 2.014112095628196
+  },
+  {
+   "name": "p4_L2_s2_x0.707",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 2,
+   "alphas": [
+    0.5,
+    1.0
+   ],
+   "depth": 2,
+   "lr": 0.007071067811865476,
+   "lr_mult": 0.7071067811865476,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.40437850356102,
+   "device": "Tesla P4",
+   "tflops": 2.149064304241472
+  },
+  {
+   "name": "p4_a0.5_L12_s0_x1.41_wdind",
+   "gpu": "p4",
+   "variant": "wdind",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 12,
+   "lr": 0.014142135623730952,
+   "lr_mult": 1.4142135623730951,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.0417883433401585,
+   "device": "Tesla P4",
+   "tflops": 2.0058935855028373
+  },
+  {
+   "name": "p4_a0.5_L8_s0_x1.41_wdind",
+   "gpu": "p4",
+   "variant": "wdind",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 8,
+   "lr": 0.014142135623730952,
+   "lr_mult": 1.4142135623730951,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.094419203698635,
+   "device": "Tesla P4",
+   "tflops": 1.7669833706083988
+  },
+  {
+   "name": "p4_a0.5_L8_s1_x1.41",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 1,
+   "alphas": [
+    0.5
+   ],
+   "depth": 8,
+   "lr": 0.014142135623730952,
+   "lr_mult": 1.4142135623730951,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.110843412578106,
+   "device": "Tesla P4",
+   "tflops": 2.0672926452066824
+  },
+  {
+   "name": "p4_a0.5_L8_s2_x1.41",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 2,
+   "alphas": [
+    0.5
+   ],
+   "depth": 8,
+   "lr": 0.014142135623730952,
+   "lr_mult": 1.4142135623730951,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.098382420837879,
+   "device": "Tesla P4",
+   "tflops": 1.877556917999129
+  },
+  {
+   "name": "p4_a1_L8_s0_x1.41_wd0",
+   "gpu": "p4",
+   "variant": "wd0",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 8,
+   "lr": 0.014142135623730952,
+   "lr_mult": 1.4142135623730951,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.112020835280418,
+   "device": "Tesla P4",
+   "tflops": 1.9962605659568333
+  },
+  {
+   "name": "p4_a1_L8_s1_x1.41",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 1,
+   "alphas": [
+    1.0
+   ],
+   "depth": 8,
+   "lr": 0.014142135623730952,
+   "lr_mult": 1.4142135623730951,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.09879545122385,
+   "device": "Tesla P4",
+   "tflops": 2.059121846917505
+  },
+  {
+   "name": "p4_a1_L8_s2_x1.41",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 2,
+   "alphas": [
+    1.0
+   ],
+   "depth": 8,
+   "lr": 0.014142135623730952,
+   "lr_mult": 1.4142135623730951,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.0910546481609344,
+   "device": "Tesla P4",
+   "tflops": 2.0719712861970474
+  },
+  {
+   "name": "p4_a0.5_L4_s1_x1.41",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 1,
+   "alphas": [
+    0.5
+   ],
+   "depth": 4,
+   "lr": 0.014142135623730952,
+   "lr_mult": 1.4142135623730951,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.181722775101662,
+   "device": "Tesla P4",
+   "tflops": 1.783116887912258
+  },
+  {
+   "name": "p4_a0.5_L4_s2_x1.41",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 2,
+   "alphas": [
+    0.5
+   ],
+   "depth": 4,
+   "lr": 0.014142135623730952,
+   "lr_mult": 1.4142135623730951,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.1722309067845345,
+   "device": "Tesla P4",
+   "tflops": 1.896051637544447
+  },
+  {
+   "name": "p4_a1_L4_s0_x1.41_wd0",
+   "gpu": "p4",
+   "variant": "wd0",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 4,
+   "lr": 0.014142135623730952,
+   "lr_mult": 1.4142135623730951,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.2085344940423965,
+   "device": "Tesla P4",
+   "tflops": 2.0984473062554705
+  },
+  {
+   "name": "p4_a1_L4_s1_x1.41",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 1,
+   "alphas": [
+    1.0
+   ],
+   "depth": 4,
+   "lr": 0.014142135623730952,
+   "lr_mult": 1.4142135623730951,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.178369872272015,
+   "device": "Tesla P4",
+   "tflops": 2.0997722681704056
+  },
+  {
+   "name": "p4_a1_L4_s2_x1.41",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 2,
+   "alphas": [
+    1.0
+   ],
+   "depth": 4,
+   "lr": 0.014142135623730952,
+   "lr_mult": 1.4142135623730951,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.194712348282337,
+   "device": "Tesla P4",
+   "tflops": 2.027654602463561
+  },
+  {
+   "name": "p4_L2_s1_x1.41",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 1,
+   "alphas": [
+    0.5,
+    1.0
+   ],
+   "depth": 2,
+   "lr": 0.014142135623730952,
+   "lr_mult": 1.4142135623730951,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.409395515918732,
+   "device": "Tesla P4",
+   "tflops": 1.7855520243891179
+  },
+  {
+   "name": "p4_L2_s2_x1.41",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 2,
+   "alphas": [
+    0.5,
+    1.0
+   ],
+   "depth": 2,
+   "lr": 0.014142135623730952,
+   "lr_mult": 1.4142135623730951,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.40264305472374,
+   "device": "Tesla P4",
+   "tflops": 1.8770420469662459
+  },
+  {
+   "name": "p4_a0.5_L12_s0_x0.5_wdind",
+   "gpu": "p4",
+   "variant": "wdind",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 12,
+   "lr": 0.005,
+   "lr_mult": 0.5,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.096449747681618,
+   "device": "Tesla P4",
+   "tflops": 2.016874889115108
+  },
+  {
+   "name": "p4_a0.5_L8_s0_x0.5_wdind",
+   "gpu": "p4",
+   "variant": "wdind",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 8,
+   "lr": 0.005,
+   "lr_mult": 0.5,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.1282483115792274,
+   "device": "Tesla P4",
+   "tflops": 2.076925433057872
+  },
+  {
+   "name": "p4_a0.5_L8_s1_x0.5",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 1,
+   "alphas": [
+    0.5
+   ],
+   "depth": 8,
+   "lr": 0.005,
+   "lr_mult": 0.5,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.123258262872696,
+   "device": "Tesla P4",
+   "tflops": 2.0705024460639745
+  },
+  {
+   "name": "p4_a0.5_L8_s2_x0.5",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 2,
+   "alphas": [
+    0.5
+   ],
+   "depth": 8,
+   "lr": 0.005,
+   "lr_mult": 0.5,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.145294114947319,
+   "device": "Tesla P4",
+   "tflops": 2.005263747746331
+  },
+  {
+   "name": "p4_a1_L8_s0_x0.5_wd0",
+   "gpu": "p4",
+   "variant": "wd0",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 8,
+   "lr": 0.005,
+   "lr_mult": 0.5,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.13536174595356,
+   "device": "Tesla P4",
+   "tflops": 1.8806244192483768
+  },
+  {
+   "name": "p4_a1_L8_s1_x0.5",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 1,
+   "alphas": [
+    1.0
+   ],
+   "depth": 8,
+   "lr": 0.005,
+   "lr_mult": 0.5,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.126303784549236,
+   "device": "Tesla P4",
+   "tflops": 1.7867208075831418
+  },
+  {
+   "name": "p4_a1_L8_s2_x0.5",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 2,
+   "alphas": [
+    1.0
+   ],
+   "depth": 8,
+   "lr": 0.005,
+   "lr_mult": 0.5,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.1293540224432945,
+   "device": "Tesla P4",
+   "tflops": 2.0653893367509712
+  },
+  {
+   "name": "p4_a0.5_L4_s1_x0.5",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 1,
+   "alphas": [
+    0.5
+   ],
+   "depth": 4,
+   "lr": 0.005,
+   "lr_mult": 0.5,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.18964035063982,
+   "device": "Tesla P4",
+   "tflops": 2.0946635273289402
+  },
+  {
+   "name": "p4_a0.5_L4_s2_x0.5",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 2,
+   "alphas": [
+    0.5
+   ],
+   "depth": 4,
+   "lr": 0.005,
+   "lr_mult": 0.5,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.1838199198246,
+   "device": "Tesla P4",
+   "tflops": 2.034762449918462
+  },
+  {
+   "name": "p4_a1_L4_s0_x0.5_wd0",
+   "gpu": "p4",
+   "variant": "wd0",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 4,
+   "lr": 0.005,
+   "lr_mult": 0.5,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.197921089828014,
+   "device": "Tesla P4",
+   "tflops": 2.0993759074819143
+  },
+  {
+   "name": "p4_a1_L4_s1_x0.5",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 1,
+   "alphas": [
+    1.0
+   ],
+   "depth": 4,
+   "lr": 0.005,
+   "lr_mult": 0.5,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.195481173694134,
+   "device": "Tesla P4",
+   "tflops": 1.8958850758839911
+  },
+  {
+   "name": "p4_a1_L4_s2_x0.5",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 2,
+   "alphas": [
+    1.0
+   ],
+   "depth": 4,
+   "lr": 0.005,
+   "lr_mult": 0.5,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.195319049060345,
+   "device": "Tesla P4",
+   "tflops": 1.797535997588424
+  },
+  {
+   "name": "p4_L2_s1_x0.5",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 1,
+   "alphas": [
+    0.5,
+    1.0
+   ],
+   "depth": 2,
+   "lr": 0.005,
+   "lr_mult": 0.5,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.401494890451431,
+   "device": "Tesla P4",
+   "tflops": 2.149506185056804
+  },
+  {
+   "name": "p4_L2_s2_x0.5",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 2,
+   "alphas": [
+    0.5,
+    1.0
+   ],
+   "depth": 2,
+   "lr": 0.005,
+   "lr_mult": 0.5,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.3841880559921265,
+   "device": "Tesla P4",
+   "tflops": 2.0496043685270906
+  },
+  {
+   "name": "p4_a0.5_L12_s0_x2_wdind",
+   "gpu": "p4",
+   "variant": "wdind",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 12,
+   "lr": 0.02,
+   "lr_mult": 2.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.0375308804214,
+   "device": "Tesla P4",
+   "tflops": 2.014297121822203
+  },
+  {
+   "name": "p4_a0.5_L8_s0_x2_wdind",
+   "gpu": "p4",
+   "variant": "wdind",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 8,
+   "lr": 0.02,
+   "lr_mult": 2.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.091755837202072,
+   "device": "Tesla P4",
+   "tflops": 2.0772048515098045
+  },
+  {
+   "name": "p4_a0.5_L8_s1_x2",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 1,
+   "alphas": [
+    0.5
+   ],
+   "depth": 8,
+   "lr": 0.02,
+   "lr_mult": 2.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.102524891495705,
+   "device": "Tesla P4",
+   "tflops": 2.0663780741859594
+  },
+  {
+   "name": "p4_a0.5_L8_s2_x2",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 2,
+   "alphas": [
+    0.5
+   ],
+   "depth": 8,
+   "lr": 0.02,
+   "lr_mult": 2.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.11356133967638,
+   "device": "Tesla P4",
+   "tflops": 1.8861794336127384
+  },
+  {
+   "name": "p4_a1_L8_s0_x2_wd0",
+   "gpu": "p4",
+   "variant": "wd0",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 8,
+   "lr": 0.02,
+   "lr_mult": 2.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.169301234185696,
+   "device": "Tesla P4",
+   "tflops": 2.0049383582800155
+  },
+  {
+   "name": "p4_a1_L8_s1_x2",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 1,
+   "alphas": [
+    1.0
+   ],
+   "depth": 8,
+   "lr": 0.02,
+   "lr_mult": 2.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.135548211634159,
+   "device": "Tesla P4",
+   "tflops": 1.7826036758054529
+  },
+  {
+   "name": "p4_a1_L8_s2_x2",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 2,
+   "alphas": [
+    1.0
+   ],
+   "depth": 8,
+   "lr": 0.02,
+   "lr_mult": 2.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.091586500406265,
+   "device": "Tesla P4",
+   "tflops": 2.070233436103737
+  },
+  {
+   "name": "p4_a0.5_L4_s1_x2",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 1,
+   "alphas": [
+    0.5
+   ],
+   "depth": 4,
+   "lr": 0.02,
+   "lr_mult": 2.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.1840666979551315,
+   "device": "Tesla P4",
+   "tflops": 2.0948462456983954
+  },
+  {
+   "name": "p4_a0.5_L4_s2_x2",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 2,
+   "alphas": [
+    0.5
+   ],
+   "depth": 4,
+   "lr": 0.02,
+   "lr_mult": 2.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.170432150363922,
+   "device": "Tesla P4",
+   "tflops": 2.102020722572944
+  },
+  {
+   "name": "p4_a1_L4_s0_x2_wd0",
+   "gpu": "p4",
+   "variant": "wd0",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 4,
+   "lr": 0.02,
+   "lr_mult": 2.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.248986206948757,
+   "device": "Tesla P4",
+   "tflops": 2.02055758948523
+  },
+  {
+   "name": "p4_a1_L4_s1_x2",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 1,
+   "alphas": [
+    1.0
+   ],
+   "depth": 4,
+   "lr": 0.02,
+   "lr_mult": 2.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.18452562391758,
+   "device": "Tesla P4",
+   "tflops": 1.9031889744927462
+  },
+  {
+   "name": "p4_a1_L4_s2_x2",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 2,
+   "alphas": [
+    1.0
+   ],
+   "depth": 4,
+   "lr": 0.02,
+   "lr_mult": 2.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.198626071214676,
+   "device": "Tesla P4",
+   "tflops": 1.7785623427805637
+  },
+  {
+   "name": "p4_L2_s1_x2",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 1,
+   "alphas": [
+    0.5,
+    1.0
+   ],
+   "depth": 2,
+   "lr": 0.02,
+   "lr_mult": 2.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.357957065105438,
+   "device": "Tesla P4",
+   "tflops": 2.14662621340409
+  },
+  {
+   "name": "p4_L2_s2_x2",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 2,
+   "alphas": [
+    0.5,
+    1.0
+   ],
+   "depth": 2,
+   "lr": 0.02,
+   "lr_mult": 2.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.357184082269669,
+   "device": "Tesla P4",
+   "tflops": 2.1517256914002743
+  },
+  {
+   "name": "p4_a0.5_L12_s0_x0.354_wdind",
+   "gpu": "p4",
+   "variant": "wdind",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 12,
+   "lr": 0.003535533905932738,
+   "lr_mult": 0.3535533905932738,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.125909239053726,
+   "device": "Tesla P4",
+   "tflops": 2.029434457512919
+  },
+  {
+   "name": "p4_a0.5_L8_s0_x0.354_wdind",
+   "gpu": "p4",
+   "variant": "wdind",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 8,
+   "lr": 0.003535533905932738,
+   "lr_mult": 0.3535533905932738,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.176484227180481,
+   "device": "Tesla P4",
+   "tflops": 1.999318274903448
+  },
+  {
+   "name": "p4_a1_L8_s0_x0.354_wd0",
+   "gpu": "p4",
+   "variant": "wd0",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 8,
+   "lr": 0.003535533905932738,
+   "lr_mult": 0.3535533905932738,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.149093046784401,
+   "device": "Tesla P4",
+   "tflops": 1.8833284990264025
+  },
+  {
+   "name": "p4_a1_L4_s0_x0.354_wd0",
+   "gpu": "p4",
+   "variant": "wd0",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 4,
+   "lr": 0.003535533905932738,
+   "lr_mult": 0.3535533905932738,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.2139203399419785,
+   "device": "Tesla P4",
+   "tflops": 1.7876251215373835
+  },
+  {
+   "name": "p4_a0.5_L12_s0_x2.83_wdind",
+   "gpu": "p4",
+   "variant": "wdind",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 12,
+   "lr": 0.028284271247461905,
+   "lr_mult": 2.8284271247461903,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.039190243929625,
+   "device": "Tesla P4",
+   "tflops": 2.01740758353327
+  },
+  {
+   "name": "p4_a0.5_L8_s0_x2.83_wdind",
+   "gpu": "p4",
+   "variant": "wdind",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 8,
+   "lr": 0.028284271247461905,
+   "lr_mult": 2.8284271247461903,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.106265038251877,
+   "device": "Tesla P4",
+   "tflops": 2.0615420814044145
+  },
+  {
+   "name": "p4_a1_L8_s0_x2.83_wd0",
+   "gpu": "p4",
+   "variant": "wd0",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 8,
+   "lr": 0.028284271247461905,
+   "lr_mult": 2.8284271247461903,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.168534964323044,
+   "device": "Tesla P4",
+   "tflops": 1.9974293709526294
+  },
+  {
+   "name": "p4_a1_L4_s0_x2.83_wd0",
+   "gpu": "p4",
+   "variant": "wd0",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 4,
+   "lr": 0.028284271247461905,
+   "lr_mult": 2.8284271247461903,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.2810743898153305,
+   "device": "Tesla P4",
+   "tflops": 1.7717971613577692
+  },
+  {
+   "name": "p4_a0.5_L12_s0_x4_wdind",
+   "gpu": "p4",
+   "variant": "wdind",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 12,
+   "lr": 0.04,
+   "lr_mult": 4.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.090384241193533,
+   "device": "Tesla P4",
+   "tflops": 1.8806723185706342
+  },
+  {
+   "name": "p4_a0.5_L8_s0_x4_wdind",
+   "gpu": "p4",
+   "variant": "wdind",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 8,
+   "lr": 0.04,
+   "lr_mult": 4.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.138698637485504,
+   "device": "Tesla P4",
+   "tflops": 2.0729276370166034
+  },
+  {
+   "name": "p4_a1_L8_s0_x4_wd0",
+   "gpu": "p4",
+   "variant": "wd0",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 8,
+   "lr": 0.04,
+   "lr_mult": 4.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 5.098519787192345,
+   "device": "Tesla P4",
+   "tflops": 2.069908197771769
+  },
+  {
+   "name": "p4_a1_L4_s0_x4_wd0",
+   "gpu": "p4",
+   "variant": "wd0",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 4,
+   "lr": 0.04,
+   "lr_mult": 4.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 5.204435303807259,
+   "device": "Tesla P4",
+   "tflops": 2.102432658097605
+  },
+  {
+   "name": "p4_a0.5_L12_s0_x5.66",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 12,
+   "lr": 0.05656854249492381,
+   "lr_mult": 5.656854249492381,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.163267333060503,
+   "device": "Tesla P4",
+   "tflops": 1.7866372474604062
+  },
+  {
+   "name": "p4_a0.5_L8_s0_x5.66",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 8,
+   "lr": 0.05656854249492381,
+   "lr_mult": 5.656854249492381,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.864548981189728,
+   "device": "Tesla P4",
+   "tflops": 2.002992419560744
+  },
+  {
+   "name": "p4_a0.5_L4_s0_x5.66",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 4,
+   "lr": 0.05656854249492381,
+   "lr_mult": 5.656854249492381,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.688773155212402,
+   "device": "Tesla P4",
+   "tflops": 2.104406070130121
+  },
+  {
+   "name": "p4_L2_s0_x5.66",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5,
+    1.0
+   ],
+   "depth": 2,
+   "lr": 0.05656854249492381,
+   "lr_mult": 5.656854249492381,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.503538608551025,
+   "device": "Tesla P4",
+   "tflops": 1.979770620933374
+  },
+  {
+   "name": "p4_a0.5_L12_s0_x8",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 12,
+   "lr": 0.08,
+   "lr_mult": 8.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 5.0866465494036674,
+   "device": "Tesla P4",
+   "tflops": 2.0045272162359438
+  },
+  {
+   "name": "p4_a0.5_L8_s0_x8",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 8,
+   "lr": 0.08,
+   "lr_mult": 8.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 5.143044516444206,
+   "device": "Tesla P4",
+   "tflops": 1.8899136216118524
+  },
+  {
+   "name": "p4_a0.5_L4_s0_x8",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 4,
+   "lr": 0.08,
+   "lr_mult": 8.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 5.58479106426239,
+   "device": "Tesla P4",
+   "tflops": 2.023510549370257
+  },
+  {
+   "name": "p4_L2_s0_x8",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5,
+    1.0
+   ],
+   "depth": 2,
+   "lr": 0.08,
+   "lr_mult": 8.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 5.310552477836609,
+   "device": "Tesla P4",
+   "tflops": 2.1576169744490024
+  },
+  {
+   "name": "p4_a0.5_L12_s0_x11.3",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 12,
+   "lr": 0.11313708498984762,
+   "lr_mult": 11.313708498984761,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 5.734941989183426,
+   "device": "Tesla P4",
+   "tflops": 2.0304249424280716
+  },
+  {
+   "name": "p4_a0.5_L8_s0_x11.3",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 8,
+   "lr": 0.11313708498984762,
+   "lr_mult": 11.313708498984761,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 6.34697550535202,
+   "device": "Tesla P4",
+   "tflops": 1.7818978950416702
+  },
+  {
+   "name": "p4_a0.5_L4_s0_x11.3",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 4,
+   "lr": 0.11313708498984762,
+   "lr_mult": 11.313708498984761,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 6.452421575784683,
+   "device": "Tesla P4",
+   "tflops": 2.104893874274376
+  },
+  {
+   "name": "p4_L2_s0_x11.3",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5,
+    1.0
+   ],
+   "depth": 2,
+   "lr": 0.11313708498984762,
+   "lr_mult": 11.313708498984761,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 5.547955393791199,
+   "device": "Tesla P4",
+   "tflops": 1.8888568385715325
+  },
+  {
+   "name": "p4_a0.5_L12_s0_x16",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 12,
+   "lr": 0.16,
+   "lr_mult": 16.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 6.614347323775291,
+   "device": "Tesla P4",
+   "tflops": 1.9819799884098872
+  },
+  {
+   "name": "p4_a0.5_L8_s0_x16",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 8,
+   "lr": 0.16,
+   "lr_mult": 16.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 6.652438178658485,
+   "device": "Tesla P4",
+   "tflops": 2.0645007319699116
+  },
+  {
+   "name": "p4_a0.5_L4_s0_x16",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 4,
+   "lr": 0.16,
+   "lr_mult": 16.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 6.6464298367500305,
+   "device": "Tesla P4",
+   "tflops": 2.1007180496187376
+  },
+  {
+   "name": "p4_L2_s0_x16",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5,
+    1.0
+   ],
+   "depth": 2,
+   "lr": 0.16,
+   "lr_mult": 16.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 6.5175851583480835,
+   "device": "Tesla P4",
+   "tflops": 1.897800478574313
+  },
+  {
+   "name": "p4_a0.5_L12_s0_x22.6",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 12,
+   "lr": 0.22627416997969524,
+   "lr_mult": 22.627416997969522,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 6.910220056772232,
+   "device": "Tesla P4",
+   "tflops": 1.79554927125023
+  },
+  {
+   "name": "p4_a0.5_L8_s0_x22.6",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 8,
+   "lr": 0.22627416997969524,
+   "lr_mult": 22.627416997969522,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 6.788208410143852,
+   "device": "Tesla P4",
+   "tflops": 2.076201654757287
+  },
+  {
+   "name": "p4_a0.5_L4_s0_x22.6",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 4,
+   "lr": 0.22627416997969524,
+   "lr_mult": 22.627416997969522,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 6.841105535626411,
+   "device": "Tesla P4",
+   "tflops": 1.902429312467491
+  },
+  {
+   "name": "p4_L2_s0_x22.6",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5,
+    1.0
+   ],
+   "depth": 2,
+   "lr": 0.22627416997969524,
+   "lr_mult": 22.627416997969522,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 6.692874550819397,
+   "device": "Tesla P4",
+   "tflops": 2.1429070482670447
+  },
+  {
+   "name": "p4_a0.5_L12_s0_x32",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 12,
+   "lr": 0.32,
+   "lr_mult": 32.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 6.926355205476284,
+   "device": "Tesla P4",
+   "tflops": 2.0269980323137204
+  },
+  {
+   "name": "p4_a0.5_L8_s0_x32",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 8,
+   "lr": 0.32,
+   "lr_mult": 32.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 6.956589072942734,
+   "device": "Tesla P4",
+   "tflops": 1.992795395505118
+  },
+  {
+   "name": "p4_a0.5_L4_s0_x32",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 4,
+   "lr": 0.32,
+   "lr_mult": 32.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 6.885499835014343,
+   "device": "Tesla P4",
+   "tflops": 2.0859782873898776
+  },
+  {
+   "name": "p4_L2_s0_x32",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5,
+    1.0
+   ],
+   "depth": 2,
+   "lr": 0.32,
+   "lr_mult": 32.0,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 6.767892092466354,
+   "device": "Tesla P4",
+   "tflops": 2.128071281189172
+  },
+  {
+   "name": "a6000_a0.5_L64_s0_x5.66",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 64,
+   "lr": 0.05656854249492381,
+   "lr_mult": 5.656854249492381,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.0486880838871,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 44.616027569537636
+  },
+  {
+   "name": "a6000_a0.5_L48_s0_x5.66",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 48,
+   "lr": 0.05656854249492381,
+   "lr_mult": 5.656854249492381,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.041793346405029,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 48.28990643960819
+  },
+  {
+   "name": "a6000_a0.5_L32_s0_x5.66",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 32,
+   "lr": 0.05656854249492381,
+   "lr_mult": 5.656854249492381,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.072933912277222,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 46.7065841037603
+  },
+  {
+   "name": "a6000_a0.5_L24_s0_x5.66",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 24,
+   "lr": 0.05656854249492381,
+   "lr_mult": 5.656854249492381,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.1083197593688965,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 46.933762757081254
+  },
+  {
+   "name": "a6000_a0.5_L20_s0_x5.66",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 20,
+   "lr": 0.05656854249492381,
+   "lr_mult": 5.656854249492381,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.128989040851593,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.76940978375149
+  },
+  {
+   "name": "a6000_a0.5_L16_s0_x5.66",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 16,
+   "lr": 0.05656854249492381,
+   "lr_mult": 5.656854249492381,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.1436156034469604,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.69372006197308
+  },
+  {
+   "name": "a6000_a0.5_L64_s0_x8",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 64,
+   "lr": 0.08,
+   "lr_mult": 8.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.0917693972587585,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 44.64315227157085
+  },
+  {
+   "name": "a6000_a0.5_L48_s0_x8",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 48,
+   "lr": 0.08,
+   "lr_mult": 8.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.161845147609711,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 48.27738675657608
+  },
+  {
+   "name": "a6000_a0.5_L32_s0_x8",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 32,
+   "lr": 0.08,
+   "lr_mult": 8.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.1570868492126465,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 46.65292271537535
+  },
+  {
+   "name": "a6000_a0.5_L24_s0_x8",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 24,
+   "lr": 0.08,
+   "lr_mult": 8.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.278511822223663,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 46.9676184567644
+  },
+  {
+   "name": "a6000_a0.5_L20_s0_x8",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 20,
+   "lr": 0.08,
+   "lr_mult": 8.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.334491848945618,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.802405794926116
+  },
+  {
+   "name": "a6000_a0.5_L16_s0_x8",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 16,
+   "lr": 0.08,
+   "lr_mult": 8.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.298327445983887,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.70842997206516
+  },
+  {
+   "name": "a6000_a0.5_L64_s0_x11.3",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 64,
+   "lr": 0.11313708498984762,
+   "lr_mult": 11.313708498984761,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.418978646397591,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 44.485608493217875
+  },
+  {
+   "name": "a6000_a0.5_L48_s0_x11.3",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 48,
+   "lr": 0.11313708498984762,
+   "lr_mult": 11.313708498984761,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.186961591243744,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 48.31888840520353
+  },
+  {
+   "name": "a6000_a0.5_L32_s0_x11.3",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 32,
+   "lr": 0.11313708498984762,
+   "lr_mult": 11.313708498984761,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 5.1635503470897675,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 46.793145161874435
+  },
+  {
+   "name": "a6000_a0.5_L24_s0_x11.3",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 24,
+   "lr": 0.11313708498984762,
+   "lr_mult": 11.313708498984761,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 5.736979424953461,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 47.12711842611914
+  },
+  {
+   "name": "a6000_a0.5_L20_s0_x11.3",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 20,
+   "lr": 0.11313708498984762,
+   "lr_mult": 11.313708498984761,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 5.951430082321167,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.958433999047756
+  },
+  {
+   "name": "a6000_a0.5_L16_s0_x11.3",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 16,
+   "lr": 0.11313708498984762,
+   "lr_mult": 11.313708498984761,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 5.984987735748291,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.965655685942444
+  },
+  {
+   "name": "a6000_a0.5_L64_s0_x16",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 64,
+   "lr": 0.16,
+   "lr_mult": 16.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.908694550395012,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 44.76930284911493
+  },
+  {
+   "name": "a6000_a0.5_L48_s0_x16",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 48,
+   "lr": 0.16,
+   "lr_mult": 16.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 5.251023709774017,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 48.43132135214995
+  },
+  {
+   "name": "a6000_a0.5_L32_s0_x16",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 32,
+   "lr": 0.16,
+   "lr_mult": 16.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 6.3620860278606415,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 46.911264902012974
+  },
+  {
+   "name": "a6000_a0.5_L24_s0_x16",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 24,
+   "lr": 0.16,
+   "lr_mult": 16.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 6.61467570066452,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 47.14686942236765
+  },
+  {
+   "name": "a6000_a0.5_L20_s0_x16",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 20,
+   "lr": 0.16,
+   "lr_mult": 16.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 6.63610565662384,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.87974942127961
+  },
+  {
+   "name": "a6000_a0.5_L16_s0_x16",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 16,
+   "lr": 0.16,
+   "lr_mult": 16.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 6.523070454597473,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.86333639376321
+  },
+  {
+   "name": "a6000_a0.5_L64_s0_x22.6",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 64,
+   "lr": 0.22627416997969524,
+   "lr_mult": 22.627416997969522,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 5.537902653217316,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 44.694243166347334
+  },
+  {
+   "name": "a6000_a0.5_L48_s0_x22.6",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 48,
+   "lr": 0.22627416997969524,
+   "lr_mult": 22.627416997969522,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 5.620957463979721,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 48.54470102043876
+  },
+  {
+   "name": "a6000_a0.5_L32_s0_x22.6",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 32,
+   "lr": 0.22627416997969524,
+   "lr_mult": 22.627416997969522,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 6.779567658901215,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 46.892757547516844
+  },
+  {
+   "name": "a6000_a0.5_L24_s0_x22.6",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 24,
+   "lr": 0.22627416997969524,
+   "lr_mult": 22.627416997969522,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 6.814565122127533,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 47.079865760279844
+  },
+  {
+   "name": "a6000_a0.5_L20_s0_x22.6",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 20,
+   "lr": 0.22627416997969524,
+   "lr_mult": 22.627416997969522,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 6.8232486844062805,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.83987664767061
+  },
+  {
+   "name": "a6000_a0.5_L16_s0_x22.6",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 16,
+   "lr": 0.22627416997969524,
+   "lr_mult": 22.627416997969522,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 6.784673094749451,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.79325351673334
+  },
+  {
+   "name": "a6000_a0.5_L64_s0_x32",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 64,
+   "lr": 0.32,
+   "lr_mult": 32.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 6.885601177811623,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 44.837314874676764
+  },
+  {
+   "name": "a6000_a0.5_L48_s0_x32",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 48,
+   "lr": 0.32,
+   "lr_mult": 32.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 6.884294211864471,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 48.440787918254415
+  },
+  {
+   "name": "a6000_a0.5_L32_s0_x32",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 32,
+   "lr": 0.32,
+   "lr_mult": 32.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 6.882867485284805,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 46.84117096188083
+  },
+  {
+   "name": "a6000_a0.5_L24_s0_x32",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 24,
+   "lr": 0.32,
+   "lr_mult": 32.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 6.985232293605804,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 47.07749070726977
+  },
+  {
+   "name": "a6000_a0.5_L20_s0_x32",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 20,
+   "lr": 0.32,
+   "lr_mult": 32.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 6.955612242221832,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.86462389464667
+  },
+  {
+   "name": "a6000_a0.5_L16_s0_x32",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5
+   ],
+   "depth": 16,
+   "lr": 0.32,
+   "lr_mult": 32.0,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 6.937628269195557,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.83173748189675
+  },
+  {
+   "name": "p4_a1_L12_s0_x0.25",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 12,
+   "lr": 0.0025,
+   "lr_mult": 0.25,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.12633690237999,
+   "device": "Tesla P4",
+   "tflops": 1.8673566981935634
+  },
+  {
+   "name": "p4_a1_L8_s0_x0.25",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 8,
+   "lr": 0.0025,
+   "lr_mult": 0.25,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.154519684612751,
+   "device": "Tesla P4",
+   "tflops": 2.0591173631639927
+  },
+  {
+   "name": "p4_a1_L4_s0_x0.25",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 4,
+   "lr": 0.0025,
+   "lr_mult": 0.25,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.234778426587582,
+   "device": "Tesla P4",
+   "tflops": 1.7596970249603892
+  },
+  {
+   "name": "p4_L2_s0_x0.25",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5,
+    1.0
+   ],
+   "depth": 2,
+   "lr": 0.0025,
+   "lr_mult": 0.25,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.463552892208099,
+   "device": "Tesla P4",
+   "tflops": 2.111950131700148
+  },
+  {
+   "name": "p4_a1_L12_s0_x0.177",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 12,
+   "lr": 0.001767766952966369,
+   "lr_mult": 0.1767766952966369,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.1604153253138065,
+   "device": "Tesla P4",
+   "tflops": 1.9647285737295843
+  },
+  {
+   "name": "p4_a1_L8_s0_x0.177",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 8,
+   "lr": 0.001767766952966369,
+   "lr_mult": 0.1767766952966369,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.195218928158283,
+   "device": "Tesla P4",
+   "tflops": 2.0627010268087185
+  },
+  {
+   "name": "p4_a1_L4_s0_x0.177",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 4,
+   "lr": 0.001767766952966369,
+   "lr_mult": 0.1767766952966369,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.26675196737051,
+   "device": "Tesla P4",
+   "tflops": 2.0889337639303274
+  },
+  {
+   "name": "p4_L2_s0_x0.177",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5,
+    1.0
+   ],
+   "depth": 2,
+   "lr": 0.001767766952966369,
+   "lr_mult": 0.1767766952966369,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.500004887580872,
+   "device": "Tesla P4",
+   "tflops": 1.7511830660194496
+  },
+  {
+   "name": "p4_a1_L12_s0_x0.125",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 12,
+   "lr": 0.00125,
+   "lr_mult": 0.125,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.244694296270609,
+   "device": "Tesla P4",
+   "tflops": 1.8633210998905936
+  },
+  {
+   "name": "p4_a1_L8_s0_x0.125",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 8,
+   "lr": 0.00125,
+   "lr_mult": 0.125,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.260223776102066,
+   "device": "Tesla P4",
+   "tflops": 2.066310910162976
+  },
+  {
+   "name": "p4_a1_L4_s0_x0.125",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 4,
+   "lr": 0.00125,
+   "lr_mult": 0.125,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.364762753248215,
+   "device": "Tesla P4",
+   "tflops": 2.092277586196945
+  },
+  {
+   "name": "p4_L2_s0_x0.125",
+   "gpu": "p4",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    0.5,
+    1.0
+   ],
+   "depth": 2,
+   "lr": 0.00125,
+   "lr_mult": 0.125,
+   "precision": "fp32",
+   "status": "completed",
+   "final_val_loss": 4.5559777319431305,
+   "device": "Tesla P4",
+   "tflops": 2.1274396878160684
+  },
+  {
+   "name": "a6000_a1_L64_s0_x0.25",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 64,
+   "lr": 0.0025,
+   "lr_mult": 0.25,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.045147158205509,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 44.47269039971067
+  },
+  {
+   "name": "a6000_a1_L48_s0_x0.25",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 48,
+   "lr": 0.0025,
+   "lr_mult": 0.25,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.059968560934067,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 48.22253542046047
+  },
+  {
+   "name": "a6000_a1_L32_s0_x0.25",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 32,
+   "lr": 0.0025,
+   "lr_mult": 0.25,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.086604043841362,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 46.59362563337637
+  },
+  {
+   "name": "a6000_a1_L24_s0_x0.25",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 24,
+   "lr": 0.0025,
+   "lr_mult": 0.25,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.090227723121643,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 46.71589662126508
+  },
+  {
+   "name": "a6000_a1_L20_s0_x0.25",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 20,
+   "lr": 0.0025,
+   "lr_mult": 0.25,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.093630433082581,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.609298255291314
+  },
+  {
+   "name": "a6000_a1_L16_s0_x0.25",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 16,
+   "lr": 0.0025,
+   "lr_mult": 0.25,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.091556787490845,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.56020820147374
+  },
+  {
+   "name": "a6000_a1_L64_s0_x0.177",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 64,
+   "lr": 0.001767766952966369,
+   "lr_mult": 0.1767766952966369,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.115967720746994,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 44.47886275146171
+  },
+  {
+   "name": "a6000_a1_L48_s0_x0.177",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 48,
+   "lr": 0.001767766952966369,
+   "lr_mult": 0.1767766952966369,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.098492220044136,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 48.16201107502467
+  },
+  {
+   "name": "a6000_a1_L32_s0_x0.177",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 32,
+   "lr": 0.001767766952966369,
+   "lr_mult": 0.1767766952966369,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.136592999100685,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 46.586664698994305
+  },
+  {
+   "name": "a6000_a1_L24_s0_x0.177",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 24,
+   "lr": 0.001767766952966369,
+   "lr_mult": 0.1767766952966369,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.141713976860046,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 46.83241567413655
+  },
+  {
+   "name": "a6000_a1_L20_s0_x0.177",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 20,
+   "lr": 0.001767766952966369,
+   "lr_mult": 0.1767766952966369,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.1651469469070435,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.66941652861669
+  },
+  {
+   "name": "a6000_a1_L16_s0_x0.177",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 16,
+   "lr": 0.001767766952966369,
+   "lr_mult": 0.1767766952966369,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.143527507781982,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.61659389950804
+  },
+  {
+   "name": "a6000_a1_L64_s0_x0.125",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 64,
+   "lr": 0.00125,
+   "lr_mult": 0.125,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.20096804946661,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 44.516210984504035
+  },
+  {
+   "name": "a6000_a1_L48_s0_x0.125",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 48,
+   "lr": 0.00125,
+   "lr_mult": 0.125,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.202012479305267,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 48.189072013357254
+  },
+  {
+   "name": "a6000_a1_L32_s0_x0.125",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 32,
+   "lr": 0.00125,
+   "lr_mult": 0.125,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.222511038184166,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 46.611893553836026
+  },
+  {
+   "name": "a6000_a1_L24_s0_x0.125",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 24,
+   "lr": 0.00125,
+   "lr_mult": 0.125,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.237990200519562,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 46.846732909924945
+  },
+  {
+   "name": "a6000_a1_L20_s0_x0.125",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 20,
+   "lr": 0.00125,
+   "lr_mult": 0.125,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.232750475406647,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.66256844165729
+  },
+  {
+   "name": "a6000_a1_L16_s0_x0.125",
+   "gpu": "a6000",
+   "variant": "base",
+   "seed": 0,
+   "alphas": [
+    1.0
+   ],
+   "depth": 16,
+   "lr": 0.00125,
+   "lr_mult": 0.125,
+   "precision": "bf16_autocast",
+   "status": "completed",
+   "final_val_loss": 4.2302398681640625,
+   "device": "NVIDIA RTX A6000",
+   "tflops": 45.58270458233959
+  }
+ ]
+}

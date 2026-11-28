@@ -1,0 +1,224 @@
+{
+ "configs": [
+  {
+   "config": "recipe 1 (coupled, lambda 0.1, hidden only)",
+   "alpha": 0.5,
+   "depth": 8,
+   "x": 0.33282963934426235,
+   "tau_peak": 1.639344262295082,
+   "eq_update_peak": 0.0282842712474619,
+   "model": 3.942401383308135,
+   "lam_h": 0.1,
+   "eta_h_peak": 0.004
+  },
+  {
+   "config": "recipe 2 (relative, lambda 0.1)",
+   "alpha": 0.5,
+   "depth": 8,
+   "x": 0.38162495903871485,
+   "tau_peak": 1.3110455588331693,
+   "eq_update_peak": 0.022360679774997897,
+   "model": 4.5750979846380835,
+   "lam_h": 0.1,
+   "eta_h_peak": 0.0025
+  },
+  {
+   "config": "sx_wd: coupled (CompleteP / Complete(d)P rule)",
+   "alpha": 0.5,
+   "depth": 8,
+   "x": 0.7632499180774297,
+   "tau_peak": 0.6555227794165847,
+   "eq_update_peak": 0.03162277660168379,
+   "model": 3.8036060252586306,
+   "lam_h": 0.2,
+   "eta_h_peak": 0.0025
+  },
+  {
+   "config": "sx_wd: independent (Kosson; Wang-Aitchison in depth)",
+   "alpha": 0.5,
+   "depth": 8,
+   "x": 1.5264998361548594,
+   "tau_peak": 0.32776138970829233,
+   "eq_update_peak": 0.044721359549995794,
+   "model": 2.826966141539022,
+   "lam_h": 0.4,
+   "eta_h_peak": 0.0025
+  },
+  {
+   "config": "sx_wd: relative, lambda 0.25",
+   "alpha": 0.5,
+   "depth": 8,
+   "x": 0.954062397596787,
+   "tau_peak": 0.5244182235332677,
+   "eq_update_peak": 0.035355339059327376,
+   "model": 3.50051186655992,
+   "lam_h": 0.25,
+   "eta_h_peak": 0.0025
+  },
+  {
+   "config": "CompleteP strength (coupled, lambda 0.233: tau 0.14)",
+   "alpha": 0.5,
+   "depth": 8,
+   "x": 1.778372309120411,
+   "tau_peak": 0.2813402486766458,
+   "eq_update_peak": 0.04827007354458868,
+   "model": 2.613287376679327,
+   "lam_h": 0.466,
+   "eta_h_peak": 0.0025
+  },
+  {
+   "config": "recipe 1 (coupled, lambda 0.1, hidden only)",
+   "alpha": 0.5,
+   "depth": 64,
+   "x": 0.11767304748010042,
+   "tau_peak": 4.636765778272442,
+   "eq_update_peak": 0.01681792830507429,
+   "model": 1.5681622196669538,
+   "lam_h": 0.1,
+   "eta_h_peak": 0.0014142135623730952
+  },
+  {
+   "config": "recipe 2 (relative, lambda 0.1)",
+   "alpha": 0.5,
+   "depth": 64,
+   "x": 0.04770311987983936,
+   "tau_peak": 10.488364470665353,
+   "eq_update_peak": 0.00790569415042095,
+   "model": 1.9405818988627583,
+   "lam_h": 0.03535533905932738,
+   "eta_h_peak": 0.0008838834764831845
+  },
+  {
+   "config": "sx_wd: coupled (CompleteP / Complete(d)P rule)",
+   "alpha": 0.5,
+   "depth": 64,
+   "x": 0.2698495964063137,
+   "tau_peak": 1.8540984101908813,
+   "eq_update_peak": 0.01880301546543197,
+   "model": 1.7296976733992109,
+   "lam_h": 0.2,
+   "eta_h_peak": 0.0008838834764831845
+  },
+  {
+   "config": "sx_wd: independent (Kosson; Wang-Aitchison in depth)",
+   "alpha": 0.5,
+   "depth": 64,
+   "x": 1.5264998361548592,
+   "tau_peak": 0.32776138970829233,
+   "eq_update_peak": 0.044721359549995794,
+   "model": 1.2390188042180375,
+   "lam_h": 1.131370849898476,
+   "eta_h_peak": 0.0008838834764831845
+  },
+  {
+   "config": "sx_wd: relative, lambda 0.25",
+   "alpha": 0.5,
+   "depth": 64,
+   "x": 0.11925779969959839,
+   "tau_peak": 4.195345788266142,
+   "eq_update_peak": 0.0125,
+   "model": 1.8660195716162336,
+   "lam_h": 0.08838834764831845,
+   "eta_h_peak": 0.0008838834764831845
+  },
+  {
+   "config": "CompleteP strength (coupled, lambda 0.233: tau 0.14)",
+   "alpha": 0.5,
+   "depth": 64,
+   "x": 0.6287495596267109,
+   "tau_peak": 0.7957503906398633,
+   "eq_update_peak": 0.02870155745046474,
+   "model": 1.49627210655102,
+   "lam_h": 0.466,
+   "eta_h_peak": 0.0008838834764831845
+  },
+  {
+   "config": "recipe 1 (coupled, lambda 0.1, hidden only)",
+   "alpha": 1.0,
+   "depth": 8,
+   "x": 0.33282963934426235,
+   "tau_peak": 1.639344262295082,
+   "eq_update_peak": 0.0282842712474619,
+   "model": 3.942401383308135,
+   "lam_h": 0.1,
+   "eta_h_peak": 0.004
+  },
+  {
+   "config": "recipe 2 (relative, lambda 0.1)",
+   "alpha": 1.0,
+   "depth": 8,
+   "x": 1.5264998361548594,
+   "tau_peak": 0.32776138970829233,
+   "eq_update_peak": 0.044721359549995794,
+   "model": 5.488947885064876,
+   "lam_h": 0.2,
+   "eta_h_peak": 0.005
+  },
+  {
+   "config": "sx_wd: relative, lambda 0.25",
+   "alpha": 1.0,
+   "depth": 8,
+   "x": 3.816249590387148,
+   "tau_peak": 0.13110455588331693,
+   "eq_update_peak": 0.07071067811865475,
+   "model": 3.0656223836392176,
+   "lam_h": 0.5,
+   "eta_h_peak": 0.005
+  },
+  {
+   "config": "CompleteP strength (coupled, lambda 0.233: tau 0.14)",
+   "alpha": 1.0,
+   "depth": 8,
+   "x": 3.556744618240822,
+   "tau_peak": 0.1406701243383229,
+   "eq_update_peak": 0.06826419266350404,
+   "model": 3.2115389352237935,
+   "lam_h": 0.466,
+   "eta_h_peak": 0.005
+  },
+  {
+   "config": "recipe 1 (coupled, lambda 0.1, hidden only)",
+   "alpha": 1.0,
+   "depth": 64,
+   "x": 0.33282963934426235,
+   "tau_peak": 1.639344262295082,
+   "eq_update_peak": 0.0282842712474619,
+   "model": 3.942401383308135,
+   "lam_h": 0.1,
+   "eta_h_peak": 0.004
+  },
+  {
+   "config": "recipe 2 (relative, lambda 0.1)",
+   "alpha": 1.0,
+   "depth": 64,
+   "x": 1.5264998361548594,
+   "tau_peak": 0.32776138970829233,
+   "eq_update_peak": 0.044721359549995794,
+   "model": 5.488947885064876,
+   "lam_h": 0.2,
+   "eta_h_peak": 0.005
+  },
+  {
+   "config": "sx_wd: relative, lambda 0.25",
+   "alpha": 1.0,
+   "depth": 64,
+   "x": 3.816249590387148,
+   "tau_peak": 0.13110455588331693,
+   "eq_update_peak": 0.07071067811865475,
+   "model": 3.0656223836392176,
+   "lam_h": 0.5,
+   "eta_h_peak": 0.005
+  },
+  {
+   "config": "CompleteP strength (coupled, lambda 0.233: tau 0.14)",
+   "alpha": 1.0,
+   "depth": 64,
+   "x": 3.556744618240822,
+   "tau_peak": 0.1406701243383229,
+   "eq_update_peak": 0.06826419266350404,
+   "model": 3.2115389352237935,
+   "lam_h": 0.466,
+   "eta_h_peak": 0.005
+  }
+ ]
+}

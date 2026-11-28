@@ -23,6 +23,7 @@ import torch
 import torch.nn.functional as F
 
 from . import checkpoint as ckpt
+from .init_state import load_init
 from .config import from_dict, validate
 from .data import fixed_windows
 from .probe import _model
@@ -96,7 +97,7 @@ def layers_report(run_dir: Path, device: str = "cpu") -> dict:
     run_dir = Path(run_dir)
     target = ckpt.latest_full(run_dir)
     tgt = ckpt.load(target, "full")
-    init = ckpt.load(run_dir / "snapshots" / "init", "weights")
+    init = load_init(run_dir)
     cfg = from_dict(tgt["config"])
     validate(cfg)
     length = min(cfg.data.probe_length, cfg.model.context_length)

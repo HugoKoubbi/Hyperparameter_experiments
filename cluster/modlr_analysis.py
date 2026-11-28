@@ -87,29 +87,49 @@ def main():
                           for L in DEPTHS if L in r)
         print(f"{mod:10s} {cells}  best k at 16 / best k at 4: x{r.get('ratio_16_over_4', float('nan')):.2f}")
     if any(out.values()):
-        figure(out, OUT / "figM2_module_lr")
+        figure(out, loss, OUT / "figM2_module_lr")
 
 
-def figure(out, path):
+def figure(out, loss, path):
+    """Complete^(d)P style (transfer_style): one panel per module, loss against that module's LR multiplier, depth 4
+    (red) and 16 (blue), each seed's run a dot, the smooth curve through the seed means, a cross at the best k of the
+    analysis (parabola vertex, or the grid edge)."""
     sys.path.insert(0, str(ROOT / "cluster"))
-    import seed_transfer_analysis as sta
-    import seed_transfer_stage_s as S
-    plt = S._plt()
-    fig, axes = plt.subplots(1, 2, figsize=(9, 3.5), sharey=False)
-    for ax, L in zip(axes, DEPTHS):
-        for mod in MODULES:
-            if L in out.get(mod, {}):
-                ax.plot(KS, out[mod][L]["mean"], "-o", ms=4, lw=1.5, color=COLOR[mod], label=mod)
-        ax.set_xscale("log", base=2)
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.ticker import NullLocator
+
+    import transfer_style as ts
+
+    ts.apply_rc()
+    colors = dict(zip(DEPTHS, ts.size_colors(len(DEPTHS))))
+    mods = [m for m in MODULES if out.get(m)]
+    ys = [v for m in mods for L in DEPTHS if L in out[m] for k in KS for v in loss[(m, L, k)].values()]
+    ymin, ymax = min(ys) - 0.06, max(ys) + 0.03  # room under the lowest run for the "Min:" note
+    fig, axes = plt.subplots(1, len(mods), figsize=(2.3 * len(mods), 2.7), sharey=True)
+    for ax, mod in zip(np.atleast_1d(axes), mods):
+        r = out[mod]
+        groups = [{"label": str(L), "color": colors[L], "x": [k for k in KS for _ in SEEDS],
+                   "y": [loss[(mod, L, k)][s] for k in KS for s in SEEDS], "opt": r[L]["best_k"]}
+                  for L in DEPTHS if L in r]
+        ks = [f"{'≥' if r[L]['edge'] and r[L]['best_k'] == KS[-1] else '≤' if r[L]['edge'] else ''}{r[L]['best_k']:.2f}"
+              for L in DEPTHS if L in r]
+        title = mod + (f"\n$k^*$: {ks[0]} → {ks[1]} (×{r['ratio_16_over_4']:.2f})" if "ratio_16_over_4" in r else "")
+        ts.transfer_panel(ax, groups, legend_title="Depth" if mod == mods[0] else None,
+                          legend_loc="center right", ymin=ymin, ymax=ymax,
+                          xlabel=f"LR multiplier of {mod}", title=title,
+                          ylabel="final validation loss" if mod == mods[0] else None)
         ax.set_xticks(KS, ["¼", "½", "1", "2", "4"])
-        ax.set_xlabel("LR multiplier of one module (rest at 4e-3)")
-        ax.set_title(f"α = 1, depth {L}", fontsize=9)
-        sta._style(ax)
-    axes[0].set_ylabel("final val loss, mean of seeds 0-1")
-    axes[0].legend(frameon=False, fontsize=7)
+        ax.xaxis.set_minor_locator(NullLocator())
+        ax.axvline(1.0, color=ts.MUTED, lw=0.5, alpha=0.4, zorder=0)
+    ax0 = np.atleast_1d(axes)[0]
+    ax0.text(0.03, 0.5, "$\\alpha = 1$, seeds 0-1,\nother modules\nat 4e-3", transform=ax0.transAxes, fontsize=6.5,
+             color=ts.MUTED, va="center")
     fig.tight_layout()
     for ext in ("png", "pdf"):
-        fig.savefig(path.with_suffix("." + ext), dpi=200, bbox_inches="tight")
+        fig.savefig(path.with_suffix("." + ext))
     plt.close(fig)
 
 

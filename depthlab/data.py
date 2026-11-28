@@ -101,6 +101,57 @@ def _bpe_tokenizer(docs, out_dir: Path, vocab_size: int, min_frequency: int):
     }
 
 
+GPT2_EOS = "<|endoftext|>"
+
+
+def gpt2_truncated_tokenizer(gpt2_dir: Path, out_dir: Path, vocab_size: int):
+    """GPT-2's byte-level BPE cut to its first vocab_size - 257 merges, plus <|endoftext|> as the last id.
+
+    GPT-2 ids are the 256 byte symbols, then one id per merge in rank order (id 256 + r for merge r), then
+    <|endoftext|> (50256). Keeping the first N merges gives a complete BPE tokenizer: every text still encodes (down to
+    bytes), nothing maps to an unknown token, ids are 0 .. vocab_size - 1, and they coincide with GPT-2's ids except
+    <|endoftext|>. Keeping the most frequent ids instead would not: a dropped id's merge is still applied.
+    """
+    try:
+        from tokenizers import Tokenizer
+        from tokenizers.decoders import ByteLevel as ByteLevelDecoder
+        from tokenizers.models import BPE
+        from tokenizers.pre_tokenizers import ByteLevel
+    except ImportError as exc:  # pragma: no cover
+        raise RuntimeError("the GPT-2 tokenizer requires the 'tokenizers' package") from exc
+
+    vocab_path, merges_path = Path(gpt2_dir) / "vocab.json", Path(gpt2_dir) / "merges.txt"
+    vocab = json.loads(vocab_path.read_text(encoding="utf-8"))
+    lines = merges_path.read_text(encoding="utf-8").splitlines()
+    merges = [tuple(line.split()) for line in lines if line and not line.startswith("#version")]
+    n_merges = vocab_size - 257
+    if not 0 <= n_merges <= len(merges):
+        raise ValueError(f"vocab_size must be in [257, {len(merges) + 257}]")
+    if any(vocab.get("".join(m)) != 256 + r for r, m in enumerate(merges)):
+        raise ValueError(f"{vocab_path}: ids are not 256 bytes + merges in rank order (not GPT-2's files?)")
+    by_id = {i: tok for tok, i in vocab.items()}
+    kept = {by_id[i]: i for i in range(256 + n_merges)}
+    tokenizer = Tokenizer(BPE(vocab=kept, merges=merges[:n_merges]))
+    tokenizer.pre_tokenizer = ByteLevel(add_prefix_space=False)  # GPT-2's regex split
+    tokenizer.decoder = ByteLevelDecoder()
+    tokenizer.add_special_tokens([GPT2_EOS])
+    eos_id = tokenizer.token_to_id(GPT2_EOS)
+    if eos_id != vocab_size - 1 or tokenizer.get_vocab_size() != vocab_size:
+        raise ValueError(f"truncated tokenizer has {tokenizer.get_vocab_size()} ids and EOS {eos_id}")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    tokenizer.save(str(out_dir / "tokenizer.json"))
+    return tokenizer, {
+        "type": "gpt2_truncated",
+        "vocab_size": vocab_size,
+        "eos_id": eos_id,
+        "special_tokens": {GPT2_EOS: eos_id},
+        "merges_kept": n_merges,
+        "source": {"vocab.json": _sha256(vocab_path), "merges.txt": _sha256(merges_path)},
+        "file": "tokenizer.json",
+        "sha256": _sha256(out_dir / "tokenizer.json"),
+    }
+
+
 def prepare(
     source: Path,
     out_dir: Path,
@@ -110,6 +161,7 @@ def prepare(
     vocab_size: int = 8192,
     min_frequency: int = 2,
     bpe_train_docs: int | None = None,
+    gpt2_dir: Path | None = None,
 ) -> dict:
     """Split `source`, train or select a tokenizer, and write immutable token shards.
 
@@ -118,8 +170,10 @@ def prepare(
     """
     if val_every < 1:
         raise ValueError("val_every must be positive")
-    if tokenizer not in ("bytes", "bpe"):
-        raise ValueError("tokenizer must be 'bytes' or 'bpe'")
+    if tokenizer not in ("bytes", "bpe", "gpt2"):
+        raise ValueError("tokenizer must be 'bytes', 'bpe' or 'gpt2'")
+    if tokenizer == "gpt2" and gpt2_dir is None:
+        raise ValueError("the gpt2 tokenizer needs gpt2_dir (GPT-2's vocab.json and merges.txt)")
     if tokenizer == "bpe" and (vocab_size < 4 or min_frequency < 1):
         raise ValueError("BPE vocab_size must be at least 4 and min_frequency must be positive")
     if bpe_train_docs is not None and bpe_train_docs < 1:
@@ -144,6 +198,10 @@ def prepare(
             tokenizer_info["bpe_train_docs"] = bpe_train_docs
         eos = tokenizer_info["eos_id"]
         dtype = np.uint32
+    elif tokenizer == "gpt2":
+        encoder, tokenizer_info = gpt2_truncated_tokenizer(gpt2_dir, out_dir, vocab_size)
+        eos = tokenizer_info["eos_id"]
+        dtype = np.uint16 if vocab_size <= 1 << 16 else np.uint32
     else:
         encoder, tokenizer_info, eos = None, BYTE_TOKENIZER, BYTE_TOKENIZER["eos_id"]
         dtype = np.uint16
@@ -187,7 +245,7 @@ def prepare(
         "split_rule": f"doc_id % {val_every} == 0 -> val, else train (doc_id = index after selection)",
         "tokenizer": tokenizer_info,
         "packing": "concatenate docs in doc_id order, EOS after each; windows may cross documents; no EOS attention mask",
-        "dtype": "uint32" if tokenizer == "bpe" else "uint16",
+        "dtype": np.dtype(dtype).name,
         "splits": {},
     }
     for name, path in paths.items():
@@ -229,6 +287,10 @@ class TokenStream:
 
     def __init__(self, manifest_path: str | Path, context_length: int, data_seed: int):
         self.tokens = _open_split(manifest_path, "train")
+        if os.environ.get("DEPTHLAB_DATA_IN_RAM") == "1":
+            # One sequential read instead of a random 1 KB read per window: on Lustre (Jean-Zay $SCRATCH) the random
+            # reads cost 0.2-0.6 s per batch, more than the step itself. Same tokens, same batches.
+            self.tokens = np.fromfile(self.tokens.filename, dtype=self.tokens.dtype)
         self.T = context_length
         self.data_seed = data_seed
         self.n_windows = (len(self.tokens) - 1) // context_length

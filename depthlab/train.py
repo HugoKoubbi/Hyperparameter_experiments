@@ -17,11 +17,13 @@ from pathlib import Path
 import torch
 
 from . import checkpoint as ckpt
+from .init_state import load_init
 from .config import RunConfig, config_hash, from_dict, to_dict, validate
 from .data import TokenStream, fixed_windows, load_manifest
 from .model import build_model, lm_loss, z_loss_term
 from .optim import build_optimizer, check_groups, lr_scale, set_lr
 from .parameterization import format_report, init_parameters, parameterization_report, scaling_for
+from .monitor import ModuleMonitor
 from .probe import attention_sinks
 
 
@@ -38,7 +40,25 @@ def build(cfg: RunConfig, device: str):
 def precision_context(cfg: RunConfig):
     if cfg.train.precision == "bf16_autocast":
         return torch.autocast("cuda", dtype=torch.bfloat16)
+    if cfg.train.precision == "fp16_autocast":
+        return torch.autocast("cuda", dtype=torch.float16)
     return contextlib.nullcontext()
+
+
+# fp16 loss scaling: a step whose unscaled gradients overflow is skipped and the scale halved (torch.amp.GradScaler).
+# Isolated skips are normal; this many in a row means the run itself is non-finite.
+MAX_CONSECUTIVE_SKIPS = 25
+
+
+def device_record(device: str) -> dict:
+    """Where this session runs: the GPU model changes the arithmetic, and with it the trajectory (replicates of one
+    configuration on different GPU models never agree bitwise; on the same model they mostly do)."""
+    import socket
+
+    rec = {"host": socket.gethostname(), "device": device, "torch": torch.__version__}
+    if device == "cuda" and torch.cuda.is_available():
+        rec.update(gpu=torch.cuda.get_device_name(), capability=".".join(map(str, torch.cuda.get_device_capability())))
+    return rec
 
 
 @torch.no_grad()
@@ -50,15 +70,22 @@ def evaluate(model: torch.nn.Module, cfg: RunConfig) -> dict:
     was_training = model.training
     model.eval()
     total, count = 0.0, 0
+    lse_sum, lse_sq, out_max = 0.0, 0.0, 0.0  # output (LM-head) logits: their log-sum-exp is what z-loss penalises
     for i in range(0, len(x), cfg.data.microbatch_sequences):
         xb, yb = x[i : i + cfg.data.microbatch_sequences].to(device), y[i : i + cfg.data.microbatch_sequences].to(device)
         with precision_context(cfg):
-            total += lm_loss(model(xb), yb, reduction="sum").item()
+            logits = model(xb)
+            total += lm_loss(logits, yb, reduction="sum").item()
+        lse = torch.logsumexp(logits.float(), dim=-1)
+        lse_sum += lse.sum().item()
+        lse_sq += lse.pow(2).sum().item()
+        out_max = max(out_max, logits.float().abs().max().item())
         count += yb.numel()
     with precision_context(cfg):
         sinks = attention_sinks(model, cfg)
     model.train(was_training)
-    return {"val_loss": total / count, "val_tokens": count, **sinks}
+    return {"val_loss": total / count, "val_tokens": count, "out_logit_max": out_max,
+            "out_logsumexp": lse_sum / count, "out_logsumexp_sq": lse_sq / count, **sinks}
 
 
 class _StopRequest:
@@ -154,6 +181,7 @@ def train(cfg: RunConfig | None, run_dir: Path, resume: bool = False, overrides:
         model.load_state_dict(payload["model"], strict=True)
         optimizer.load_state_dict(payload["optimizer"])
         check_groups(optimizer, expected_groups)
+        scaler_state = payload.get("grad_scaler")
         run_id, step, tokens, cursor = payload["run_id"], payload["step"], payload["tokens"], payload["data_cursor"]
         ckpt.restore_rng(payload["rng"])  # after every object that consumes randomness is built
         kept = [l for l in metrics.read_text().splitlines() if json.loads(l).get("step", 0) <= step]
@@ -167,16 +195,35 @@ def train(cfg: RunConfig | None, run_dir: Path, resume: bool = False, overrides:
         (run_dir / "param_report.json").write_text(json.dumps(report, indent=2))
         (run_dir / "param_report.txt").write_text(format_report(report) + "\n")
         ckpt.save_weights(run_dir, "init", model, {"run_id": run_id, "step": 0, "config_hash": config_hash(cfg)})
+        scaler_state = None
+    _append(metrics, {"event": "session", "step": step, **device_record(device)})
+    fp16 = cfg.train.precision == "fp16_autocast"
+    scaler = torch.amp.GradScaler("cuda", enabled=fp16)
+    if fp16 and scaler_state is not None:
+        scaler.load_state_dict(scaler_state)
+    skips = {"run": 0, "total": 0, "since_log": 0}
 
     wandb_run = _wandb_run(cfg, run_id, run_dir, manifest_sha, report)
+    monitor = None
+    if cfg.train.log_module_stats:
+        init_state = load_init(run_dir)["model"] if resume else None
+        monitor = ModuleMonitor(model, cfg.train.log_module_stats, init_state)
 
-    def save():
+    def save(final: bool = False):
+        optimizer_state = optimizer.state_dict()
+        extra = {}
+        if final and not cfg.train.final_optimizer_state:
+            # same layout as cluster/strip_optimizer_state.py: param_groups kept, per-tensor moments dropped
+            extra["optimizer_state_removed"] = {"reason": "train.final_optimizer_state = false", "time": time.time()}
+            optimizer_state = {"state": {}, "param_groups": optimizer_state["param_groups"]}
+        if fp16:
+            extra["grad_scaler"] = scaler.state_dict()
         checkpoint = ckpt.save_full(
             run_dir,
             {
                 "run_id": run_id, "parent": None, "step": step, "tokens": tokens,
-                "data_cursor": cursor, "data_passes": stream.passes_completed(cursor),
-                "model": model.state_dict(), "optimizer": optimizer.state_dict(), "rng": ckpt.capture_rng(),
+                "data_cursor": cursor, "data_passes": stream.passes_completed(cursor), **extra,
+                "model": model.state_dict(), "optimizer": optimizer_state, "rng": ckpt.capture_rng(),
                 "config": to_dict(cfg), "config_hash": config_hash(cfg), "param_report": report,
                 "dataset_manifest_path": cfg.data.manifest, "dataset_manifest_sha256": manifest_sha,
                 "code": ckpt.code_identity(), "env": ckpt.environment(),
@@ -213,20 +260,40 @@ def train(cfg: RunConfig | None, run_dir: Path, resume: bool = False, overrides:
                 # Drop the Python reference before backward: autograd keeps what it needs, and holding the
                 # (microbatch x T x V) logits adds 256 MiB at the Stage A shape, which made depth 16 OOM on 8 GB P4s.
                 del logits
-                (objective / accum).backward()
+                scaler.scale(objective / accum).backward()
                 loss_sum += loss.detach()
                 if t.log_grad_noise and noise_first:
                     # the accumulated gradient is g_1 / accum here: squared norm of one microbatch's gradient
-                    noise["micro"] += float(sum(p.grad.float().pow(2).sum() for p in params if p.grad is not None)) * accum**2
+                    noise["micro"] += (float(sum(p.grad.float().pow(2).sum() for p in params if p.grad is not None))
+                                       * accum**2 / scaler.get_scale() ** 2)
                     noise_first = False
 
             clip = cfg.optim.grad_clip
+            scaler.unscale_(optimizer)  # no-op unless fp16
             grad_norm = torch.nn.utils.clip_grad_norm_(params, clip if clip is not None else float("inf"))
-            if t.log_grad_noise:
+            skipped = fp16 and not torch.isfinite(grad_norm).item()
+            if t.log_grad_noise and not skipped:
                 noise["full"] += float(grad_norm) ** 2
                 noise["n"] += 1
-            optimizer.step()
+            watch = monitor is not None and not skipped and monitor.due(step + 1)
+            if watch:
+                monitor.before_step()
+            scaler.step(optimizer)  # skips the update if fp16 gradients overflowed
+            scaler.update()
+            if watch:
+                mon_record = monitor.after_step(step + 1)
+                _append(metrics, mon_record)
+                _wandb_log(wandb_run, mon_record)
             optimizer.zero_grad(set_to_none=True)
+            if skipped:
+                skips["run"] += 1
+                skips["total"] += 1
+                skips["since_log"] += 1
+                if skips["run"] >= MAX_CONSECUTIVE_SKIPS:
+                    _set_status(run_dir, "diverged", step=step + 1, reason=f"{skips['run']} consecutive fp16 overflows")
+                    raise FloatingPointError(f"{skips['run']} consecutive overflowing steps at step {step + 1}")
+            else:
+                skips["run"] = 0
             step += 1
             tokens += gbt
 
@@ -245,9 +312,14 @@ def train(cfg: RunConfig | None, run_dir: Path, resume: bool = False, overrides:
                                   grad_noise_steps=noise["n"], micro_tokens=mb * cfg.model.context_length,
                                   batch_tokens=gbt)
                     noise.update(micro=0.0, full=0.0, n=0)
+                if fp16:
+                    record.update(loss_scale=scaler.get_scale(), skipped_steps=skips["since_log"],
+                                  skipped_total=skips["total"])
+                    skips["since_log"] = 0
                 _append(metrics, record)
                 _wandb_log(wandb_run, record)
-                if not (torch.isfinite(torch.tensor(loss_value)) and torch.isfinite(torch.tensor(norm))):
+                finite_norm = torch.isfinite(torch.tensor(norm)) or skipped  # an fp16 overflow is a skipped step
+                if not (torch.isfinite(torch.tensor(loss_value)) and finite_norm):
                     _set_status(run_dir, "diverged", step=step, loss=loss_value, grad_norm=norm)
                     raise FloatingPointError(f"non-finite loss/grad norm at step {step}")
             if step % t.eval_interval_steps == 0 or step == total_steps:
@@ -259,7 +331,7 @@ def train(cfg: RunConfig | None, run_dir: Path, resume: bool = False, overrides:
 
             stopping = stop.signal is not None or step == stop_at_step
             if step % t.checkpoint_interval_steps == 0 or step == total_steps or stopping:
-                save()
+                save(final=step == total_steps)
             if stopping:
                 _set_status(run_dir, "stopped", step=step, reason=stop.signal or f"stop_at_step={stop_at_step}")
                 break

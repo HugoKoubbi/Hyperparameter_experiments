@@ -1,0 +1,164 @@
+{
+ "fits": [
+  {
+   "alpha": 0.5,
+   "lr": "fixed",
+   "quantity": "rel",
+   "depths": "L>=4",
+   "exponent": -0.380649225255052,
+   "branch_scaled_exponent": -0.8806492252550522,
+   "predicted": -0.5,
+   "predicted_branch_scaled": -1.0
+  },
+  {
+   "alpha": 0.5,
+   "lr": "fixed",
+   "quantity": "rel",
+   "depths": "all",
+   "exponent": -0.3419537681664764,
+   "branch_scaled_exponent": -0.8419537681664765,
+   "predicted": -0.5,
+   "predicted_branch_scaled": -1.0
+  },
+  {
+   "alpha": 0.5,
+   "lr": "fixed",
+   "quantity": "perp",
+   "depths": "L>=4",
+   "exponent": -0.37999566778399324,
+   "branch_scaled_exponent": -0.8799956677839933,
+   "predicted": -0.5,
+   "predicted_branch_scaled": -1.0
+  },
+  {
+   "alpha": 0.5,
+   "lr": "fixed",
+   "quantity": "perp",
+   "depths": "all",
+   "exponent": -0.3410194797427486,
+   "branch_scaled_exponent": -0.8410194797427486,
+   "predicted": -0.5,
+   "predicted_branch_scaled": -1.0
+  },
+  {
+   "alpha": 0.5,
+   "lr": "best",
+   "quantity": "rel",
+   "depths": "L>=4",
+   "exponent": -0.25256876032332676,
+   "branch_scaled_exponent": -0.7525687603233268,
+   "predicted": -0.5,
+   "predicted_branch_scaled": -1.0
+  },
+  {
+   "alpha": 0.5,
+   "lr": "best",
+   "quantity": "rel",
+   "depths": "all",
+   "exponent": -0.2342830822144722,
+   "branch_scaled_exponent": -0.7342830822144722,
+   "predicted": -0.5,
+   "predicted_branch_scaled": -1.0
+  },
+  {
+   "alpha": 0.5,
+   "lr": "best",
+   "quantity": "perp",
+   "depths": "L>=4",
+   "exponent": -0.25174076506821697,
+   "branch_scaled_exponent": -0.7517407650682172,
+   "predicted": -0.5,
+   "predicted_branch_scaled": -1.0
+  },
+  {
+   "alpha": 0.5,
+   "lr": "best",
+   "quantity": "perp",
+   "depths": "all",
+   "exponent": -0.23273552115789412,
+   "branch_scaled_exponent": -0.7327355211578941,
+   "predicted": -0.5,
+   "predicted_branch_scaled": -1.0
+  },
+  {
+   "alpha": 1.0,
+   "lr": "fixed",
+   "quantity": "rel",
+   "depths": "L>=4",
+   "exponent": -0.07539392337972128,
+   "branch_scaled_exponent": -1.0753939233797216,
+   "predicted": 0.0,
+   "predicted_branch_scaled": -1.0
+  },
+  {
+   "alpha": 1.0,
+   "lr": "fixed",
+   "quantity": "rel",
+   "depths": "all",
+   "exponent": -0.07126827466488223,
+   "branch_scaled_exponent": -1.071268274664882,
+   "predicted": 0.0,
+   "predicted_branch_scaled": -1.0
+  },
+  {
+   "alpha": 1.0,
+   "lr": "fixed",
+   "quantity": "perp",
+   "depths": "L>=4",
+   "exponent": -0.07901551827170557,
+   "branch_scaled_exponent": -1.0790155182717058,
+   "predicted": 0.0,
+   "predicted_branch_scaled": -1.0
+  },
+  {
+   "alpha": 1.0,
+   "lr": "fixed",
+   "quantity": "perp",
+   "depths": "all",
+   "exponent": -0.07470745413308374,
+   "branch_scaled_exponent": -1.074707454133084,
+   "predicted": 0.0,
+   "predicted_branch_scaled": -1.0
+  },
+  {
+   "alpha": 1.0,
+   "lr": "best",
+   "quantity": "rel",
+   "depths": "L>=4",
+   "exponent": -0.08463394660975791,
+   "branch_scaled_exponent": -1.084633946609758,
+   "predicted": 0.0,
+   "predicted_branch_scaled": -1.0
+  },
+  {
+   "alpha": 1.0,
+   "lr": "best",
+   "quantity": "rel",
+   "depths": "all",
+   "exponent": -0.07055412741113143,
+   "branch_scaled_exponent": -1.0705541274111314,
+   "predicted": 0.0,
+   "predicted_branch_scaled": -1.0
+  },
+  {
+   "alpha": 1.0,
+   "lr": "best",
+   "quantity": "perp",
+   "depths": "L>=4",
+   "exponent": -0.08812864079043418,
+   "branch_scaled_exponent": -1.0881286407904343,
+   "predicted": 0.0,
+   "predicted_branch_scaled": -1.0
+  },
+  {
+   "alpha": 1.0,
+   "lr": "best",
+   "quantity": "perp",
+   "depths": "all",
+   "exponent": -0.07336603488087061,
+   "branch_scaled_exponent": -1.0733660348808705,
+   "predicted": 0.0,
+   "predicted_branch_scaled": -1.0
+  }
+ ]
+}

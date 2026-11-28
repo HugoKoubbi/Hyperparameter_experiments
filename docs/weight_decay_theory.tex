@@ -1,0 +1,320 @@
+% Weight decay under depth-muP: the heuristics, their derivations, and what they say about every decay choice we use
+% or test (recipes 1 and 2, CompleteP, Complete^(d)P, the sx_wd arms). Numbers: cluster/wd_theory.py
+% (results/hp_transfer/xfer100m_w512/wd_theory.json), cluster/wd_recipes.py, cluster/displacement_model.py.
+% Build: latexmk -pdf -interaction=nonstopmode -halt-on-error weight_decay_theory.tex && latexmk -c
+
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[english]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[a4paper,margin=1.9cm,headheight=15pt,footskip=28pt]{geometry}
+\usepackage[dvipsnames,table]{xcolor}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage[most]{tcolorbox}
+\usepackage{fancyhdr}
+\usepackage{lastpage}
+\usepackage{titlesec}
+\usepackage{parskip}
+\usepackage{caption}
+\usepackage{float}
+\usepackage{graphicx}
+\usepackage{xurl}
+\usepackage{hyperref}
+
+\definecolor{DepthNavy}{HTML}{17324D}
+\definecolor{DepthBlue}{HTML}{276A9C}
+\definecolor{DepthCyan}{HTML}{DDEFF7}
+\definecolor{DepthGray}{HTML}{52514E}
+\definecolor{DepthOrange}{HTML}{A95920}
+\definecolor{DepthOrangeLight}{HTML}{FFF0E4}
+\hypersetup{colorlinks=true, linkcolor=DepthBlue, urlcolor=DepthBlue, citecolor=DepthBlue}
+\titleformat{\section}{\large\bfseries\color{DepthNavy}}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\normalsize\bfseries\color{DepthNavy}}{\thesubsection}{0.6em}{}
+\captionsetup{font=small, labelfont={bf,color=DepthNavy}}
+\setlist{itemsep=2pt, topsep=3pt}
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\small\color{DepthGray}Weight decay under depth-$\mu$P: heuristics, derivations, our choices}
+\rhead{\small\color{DepthGray}26 November 2026}
+\cfoot{\small\color{DepthGray}\thepage\ / \pageref*{LastPage}}
+\renewcommand{\headrulewidth}{0.3pt}
+\graphicspath{{../results/hp_transfer/xfer100m_w512/}}
+\newtcolorbox{keybox}{colback=DepthCyan, colframe=DepthBlue, boxrule=0.5pt, arc=2pt, left=6pt, right=6pt, top=4pt, bottom=4pt}
+\newtcolorbox{caveatbox}{colback=DepthOrangeLight, colframe=DepthOrange, boxrule=0.5pt, arc=2pt, left=6pt, right=6pt, top=4pt, bottom=4pt}
+\newtheorem*{claim}{Claim}
+\newcommand{\dW}{\|W_T - W_0\|/\|W_0\|}
+
+\begin{document}
+
+\begin{center}
+{\LARGE\bfseries\color{DepthNavy} Weight decay under depth-$\mu$P}\\[3pt]
+{\large Heuristics, derivations, and what they say about each decay choice we use or test}
+\end{center}
+
+\begin{keybox}
+\textbf{In one paragraph.} With AdamW, what acts is not $\lambda$ but the product $\eta\lambda$ per step, and over a run
+the number $x = \lambda\sum_t\eta_t \approx \eta\lambda T$. Four views of weight decay --- an exponential moving average
+(Wang \& Aitchison), an equilibrium of the weight norm (van Laarhoven; Kosson et al.), a random walk pulled back by
+decay (this note), and an SDE (Malladi et al.; Complete$^{(d)}$P) --- all reduce to two numbers: the \emph{free-walk
+scale} $S = \sqrt{\sum_t\eta_t^2}/\sigma_0$ (how far Adam's steps would carry a weight with no decay) and the
+\emph{decay strength} $x$. The displacement from the initialization is $S$ times a universal function of $x$: close
+to 1 below $x \approx 0.3$ (free walk), falling as $1/\sqrt{2x}$ above $x\approx 3$ (capped at the equilibrium
+$\sqrt{\eta/2\lambda}$). Width rules leave $x$ unchanged when $\lambda\propto m_N$; depth rules differ by how $x$ moves
+with depth: CompleteP's \emph{coupled} rule $x\propto m_L^{\alpha-1}$, the \emph{independent} rule (Wang--Aitchison and
+Kosson carried to depth) $x$ fixed, our \emph{relative} rule $x\propto m_L^{2(\alpha-1)}$. All coincide at $\alpha=1$.
+At $\alpha=\frac12$ our rule puts deep networks in the free-walk regime and shallow ones near the cap. The model has
+no fitted parameter and reproduces 1{,}437 runs of both recipes (log-correlation above 0.99, a constant offset of
+13--18\%).
+\end{keybox}
+
+\tableofcontents
+
+\section{Setting and notation}
+
+A hidden matrix $W$ (attention or MLP, in a residual block) is trained with decoupled AdamW
+(Loshchilov \& Hutter), as in PyTorch:
+\[
+  W_{t+1} = (1-\eta_t\lambda)\,W_t - \eta_t\,u_t, \qquad u_t = \frac{\hat m_t}{\sqrt{\hat v_t}+\epsilon},
+\]
+with $\eta_t$ the scheduled learning rate of this matrix and $u_t$ Adam's normalized update (entrywise ratio).
+Under CompleteP / Complete$^{(d)}$P, with $m_N = N/N_\text{base}$ and $m_L = L/L_\text{base}$:
+\[
+  \eta_h = \eta\, m_N^{-1} m_L^{\alpha-1}, \qquad \sigma_0 = \sigma\, m_N^{-1/2}, \qquad
+  \text{residual branch multiplier } m_L^{-\alpha},
+\]
+and the hidden decay is $\lambda_h = \lambda\, m_N\, r(L)$ with a depth factor $r$ that depends on the rule
+(Section~\ref{sec:depth}). The schedule is linear warmup then linear decay; $T$ is the number of steps. Two numbers
+summarize a run:
+\[
+  S = \frac{\sqrt{\sum_t \eta_t^2}}{\sigma_0} \quad\text{(free-walk scale)}, \qquad
+  x = \lambda\sum_t\eta_t \;\;(=\eta\lambda T \text{ for a constant LR}) \quad\text{(decay strength)}.
+\]
+Wang \& Aitchison's timescale is $\tau = 1/(\eta\lambda T)$ at the peak LR; $x \approx \tau^{-1}/2$ for our schedules
+(their mean LR is half the peak).
+
+\section{Four views of weight decay}
+
+\subsection{An exponential moving average (Wang \& Aitchison 2024)}
+Unrolling the recursion with $D_{s} = \prod_{r=s}^{T-1}(1-\eta_r\lambda)$:
+\[
+  W_T = D_0\,W_0 - \sum_{t<T} \eta_t\, D_{t+1}\, u_t .
+\]
+For a constant LR, $D_{t+1} = (1-\eta\lambda)^{T-1-t}$ and $W_T = (1-\eta\lambda)^T W_0 - \tfrac1\lambda\,
+\big[\eta\lambda\sum_t(1-\eta\lambda)^{T-1-t}u_t\big]$: the weights are $-\frac1\lambda$ times an exponential moving
+average of the updates, over $\tau_\text{iter} = 1/(\eta\lambda)$ steps.
+
+\textbf{Principle.} Keep the fraction of training that the average spans, $\tau = \tau_\text{iter}/T = 1/(\eta\lambda
+T)$, fixed when the model or the data grow. Consequences: with $\mu$P's LR $\propto 1/m_N$, $\lambda\propto m_N$; with
+more data at a fixed LR, $\lambda \propto 1/T$. CompleteP sets the strength this way, $\tau = 0.14$.
+
+\subsection{An equilibrium of the weight norm (van Laarhoven 2017; Kosson et al.\ 2024, 2025)}
+If $W$ is followed by a normalization, the loss is invariant to rescaling $W$, so the gradient is orthogonal to $W$.
+Adam's update inherits this on average, and
+\[
+  \|W_{t+1}\|^2 = (1-\eta\lambda)^2\|W_t\|^2 + \eta^2\|u_t\|^2 \quad\Longrightarrow\quad
+  \|W\|^2_\text{eq} \approx \frac{\eta\,\|u\|^2}{2\lambda}, \qquad
+  \frac{\|\Delta W\|}{\|W\|}\bigg|_\text{eq} \approx \sqrt{2\eta\lambda},
+\]
+reached after about $1/(2\eta\lambda)$ steps. Per entry, with $\mathrm{rms}(u)\approx 1$: $\mathrm{rms}(W)_\text{eq}
+\approx\sqrt{\eta/2\lambda}$.
+
+\textbf{Principle (Kosson et al.\ 2025).} The relative update $\sqrt{2\eta\lambda}$ governs how fast the representations
+change late in training. Keeping $\eta\lambda$ fixed across widths --- ``independent'' weight decay --- is what makes
+the LR transfer late in training, more than $\mu$P's LR rule, which then acts mostly as a warmup.
+
+\subsection{A random walk pulled back by decay (this note)}\label{sec:walk}
+Treat the $u_t$ as uncorrelated from one step to the next, with root-mean-square 1 per entry. Then, per entry,
+\[
+  \mathrm{Var}\big(w_T - D_0\,w_0\big) = \sum_t \eta_t^2\,D_{t+1}^2, \qquad
+  \dW \approx \frac{\sqrt{\sum_t\eta_t^2D_{t+1}^2 + (1-D_0)^2\sigma_0^2}}{\sigma_0}.
+\]
+For a constant LR and a negligible $W_0$ term this is
+\[
+  \frac{\dW}{S} = \sqrt{\frac{1-e^{-2x}}{2x}} \;\approx\;
+  \begin{cases} 1 & x \ll 1 \quad\text{(free walk: } \dW\approx \eta\sqrt T/\sigma_0\text{)}\\[2pt]
+  1/\sqrt{2x} & x \gg 1 \quad\text{(capped: } \dW\approx\sqrt{\eta/2\lambda}/\sigma_0\text{, the equilibrium above)}
+  \end{cases}
+\]
+\textbf{Why unit steps, despite momentum.} For gradients dominated by noise of variance $s^2$ per entry,
+$\hat m_t$ has variance $s^2(1-\beta_1)/(1+\beta_1)$ and autocorrelation $\beta_1^{|k|}$, and $\sqrt{\hat v_t}\approx s$.
+Each $u_t$ is small (RMS $\sqrt{(1-\beta_1)/(1+\beta_1)} = 0.23$ for $\beta_1=0.9$) but correlated over
+$(1+\beta_1)/(1-\beta_1) = 19$ steps; the sum of $N$ of them has variance $N\cdot\frac{1-\beta_1}{1+\beta_1}\cdot
+\frac{1+\beta_1}{1-\beta_1} = N$. The walk diffuses like independent unit steps, whatever $\beta_1$. The theory checks of
+recipe 1 measured Adam's normalized update directly: RMS 0.22 per entry at the end of training.
+
+\textbf{Two remarks.} (i) The capped limit is exactly the equilibrium of the previous view: the random walk is that
+equilibrium plus the approach to it. (ii) The first-order theory of depth-$\mu$P is a statement about one step, $\eta_h$;
+the end-of-training displacement is $S\cdot f(x)$ and inherits the per-step depth exponent only in the free-walk regime.
+
+\subsection{An SDE (Malladi et al.\ 2022; Complete$^{(d)}$P)}
+Complete$^{(d)}$P transfers across batch size $B$ and token count $D$ by matching the AdamW SDE: with $m_B$, $m_D$ the
+ratios to the base, $\eta$ and $\lambda$ both $\times\sqrt{m_B/m_D}$, $\epsilon\times\sqrt{m_D/m_B}$,
+$(1-\beta)\times m_B/m_D$, and $T\propto m_D/m_B$. Under this rule
+\[
+  \eta\lambda T \;\mapsto\; \eta\lambda T, \qquad \eta\sqrt{T}\;\mapsto\;\eta\sqrt T :
+\]
+both the decay strength $x$ and the free-walk scale $S$ are invariant, i.e.\ a run keeps its place on the curve of
+Section~\ref{sec:walk}. It is the SDE version of the Wang--Aitchison principle.
+
+\section{Width}
+With $\eta_h = \eta/m_N$ and $\sigma_0\propto m_N^{-1/2}$:
+\begin{itemize}
+  \item $\lambda$ fixed (``standard''): $\eta_h\lambda\propto m_N^{-1}$, so $x$ falls with width (the wider model sits
+        nearer the free walk);
+  \item $\lambda\propto m_N$ (``independent'', Kosson; Wang--Aitchison; CompleteP and Complete$^{(d)}$P Table 1): $x$ is
+        width-free.
+\end{itemize}
+Recipes 1 and 2 both use $\lambda\,m_N$ on the hidden matrices (recipe 2 also on the readout, as Complete$^{(d)}$P).
+
+\section{Depth}\label{sec:depth}
+With $\eta_h\propto m_L^{\alpha-1}$ and $\lambda_h \propto r(L)$:
+\begin{center}\small
+\begin{tabular}{lcccccc}
+\toprule
+rule & $r(L)$ & $x\propto\eta_h\lambda_h$ & equilibrium $\sqrt{\eta_h/\lambda_h}/\sigma_0$ & equilibrium $\sqrt{2\eta_h\lambda_h}$ & who \\
+\midrule
+coupled & 1 & $m_L^{\alpha-1}$ & $m_L^{(\alpha-1)/2}$ & $m_L^{(\alpha-1)/2}$ & CompleteP, Complete$^{(d)}$P; recipe 1 \\
+independent & $m_L^{1-\alpha}$ & 1 & $m_L^{\alpha-1}$ & 1 & Wang--Aitchison, Kosson carried to depth \\
+relative & $m_L^{\alpha-1}$ & $m_L^{2(\alpha-1)}$ & 1 & $m_L^{\alpha-1}$ & recipe 2 (ours) \\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item \textbf{Coupled} lets $\lambda$ follow the matrix, not its LR: at $\alpha<1$ deep networks get less decay per step.
+  \item \textbf{Independent} keeps the timescale and the equilibrium relative update the same at every depth, so proxy
+        and target train in the same decay regime.
+  \item \textbf{Relative} keeps the equilibrium weight size depth-free, and makes the equilibrium relative update
+        scale as $m_L^{\alpha-1}$, like depth-$\mu$P's per-step update. Its cost at $\alpha=\frac12$: $x\propto 1/m_L$,
+        so deep networks get almost no decay.
+  \item At $\alpha=1$ the three rules coincide.
+\end{itemize}
+Each rule sends the depths of a sweep to different places on the curve of Section~\ref{sec:walk}, so the
+end-of-training displacement exponent in depth is a mixture: $\alpha-1$ in the free walk, the equilibrium column above
+when capped.
+
+\section{Applied to every configuration}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{wd_theory.png}
+\caption{\textbf{Left: data collapse.} Every recipe-1 run with a theory-check record (1{,}327, circles) and every
+recipe-2 run (110, squares): measured $\dW$ of the hidden matrices divided by its own free-walk scale $S$, against its
+decay strength $x$. Lines: the model for each schedule (and the constant-LR formula, dotted). \textbf{Right:} where the
+depths 2--64 of recipe 2 at $\alpha=\frac12$ sit on that curve under each depth rule ($\eta_\text{base}=10^{-2}$);
+grey: free walk ($x<0.3$) and capped ($x>3$).}\label{fig:collapse}
+\end{figure}
+The runs of both recipes fall on one band: the displacement is set by $(S, x)$ whatever the recipe, depth, $\alpha$
+or LR. The points sit 10--30\% below the model, more at strong decay ($x\gtrsim1$, recipe 2 at $\alpha=1$): the parts of
+the updates that persist (signal rather than noise; the coherent Q and K growth of the displacement report) are not in
+the model.
+
+\begin{center}\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{llcccccc}
+\toprule
+configuration & $\alpha$ & \multicolumn{2}{c}{$x$ (depth 8 / 64)} & \multicolumn{2}{c}{$\tau$ at peak} & \multicolumn{2}{c}{model $\dW$} \\
+\midrule
+recipe 1: coupled, $\lambda=0.1$, hidden only, 1{,}525 steps & $\frac12$ & 0.33 & 0.12 & 1.64 & 4.64 & 3.94 & 1.57 \\
+recipe 2: relative, $\lambda = 0.1$, 3{,}051 steps & $\frac12$ & 0.38 & 0.05 & 1.31 & 10.5 & 4.58 & 1.94 \\
+\texttt{sx\_wd}: coupled & $\frac12$ & 0.76 & 0.27 & 0.66 & 1.85 & 3.80 & 1.73 \\
+\texttt{sx\_wd}: independent & $\frac12$ & 1.53 & 1.53 & 0.33 & 0.33 & 2.83 & 1.24 \\
+\texttt{sx\_wd}: relative, $\lambda=0.25$ & $\frac12$ & 0.95 & 0.12 & 0.52 & 4.20 & 3.50 & 1.87 \\
+CompleteP strength: coupled, $\lambda = 0.233$ ($\tau=0.14$ at base) & $\frac12$ & 1.78 & 0.63 & 0.28 & 0.80 & 2.61 & 1.50 \\
+\midrule
+recipe 1 & 1 & 0.33 & 0.33 & 1.64 & 1.64 & 3.94 & 3.94 \\
+recipe 2 & 1 & 1.53 & 1.53 & 0.33 & 0.33 & 5.49 & 5.49 \\
+\texttt{sx\_wd}: relative, $\lambda=0.25$ & 1 & 3.82 & 3.82 & 0.13 & 0.13 & 3.07 & 3.07 \\
+CompleteP strength & 1 & 3.56 & 3.56 & 0.14 & 0.14 & 3.21 & 3.21 \\
+\bottomrule
+\end{tabular}
+\end{center}
+(Recipe 1 rows use its own base depth 8, LR $4\times10^{-3}$ and width 256; the others recipe 2 at $\eta_\text{base} =
+10^{-2}$. $\lambda=0.25$ in recipe 2 is, at $\alpha=1$, CompleteP's strength: $\tau = 0.13$.)
+
+\textbf{Reading the table.}
+\begin{itemize}
+  \item \textbf{Recipe 1} decayed weakly everywhere ($x$ 0.1--0.5): free walk at every depth, so the end-of-training
+        exponent is close to the per-step one ($-0.42$ measured and modelled at $\alpha=\frac12$; $\approx0$ at $\alpha=1$).
+  \item \textbf{Recipe 2} at $\alpha=1$ sits at $x = 1.53$ at every depth (between the regimes, the same for all depths:
+        exponent 0). At $\alpha=\frac12$ it spans $x$ from 1.53 (depth 2) to 0.05 (depth 64): a mixture, exponent $-0.38$.
+  \item \textbf{The independent rule} puts every depth at the same $x$: the decay plays the same role in proxy and target.
+  \item \textbf{CompleteP's strength} is about twice recipe 2's at $\alpha=1$ and ten times recipe 1's.
+\end{itemize}
+
+\section{Evidence so far}
+\begin{itemize}
+  \item \textbf{Displacement} (report of 25 November): the model, with no fitted parameter, reproduces recipe 1 (1{,}327
+        runs, log-correlation 0.996) and recipe 2 (110 runs, 0.991), and the depth exponents of both ($-0.42/-0.42$,
+        $-0.38/-0.38$ at $\alpha=\frac12$).
+  \item \textbf{E2} (recipe 2, $\alpha=\frac12$): the independent rule at depths 8--12 (4--6$\times$ more decay) moved the
+        optimal LR up by 0.2--0.5 octave.
+  \item \textbf{E3} (recipe 2, $\alpha = 1$): no decay at all makes $\times4$ break at depths 4--8 (loss $+0.9$).
+  \item \textbf{Q and K} do not walk: their displacement is concentrated in a few directions (stable rank 4--17 against
+        128) and their attention logits reach about 20 at every depth. Decay pulls them toward an equilibrium as well, so
+        it may limit the logit growth that breaks training at the stability edge (hypothesis WD4 of the protocol).
+\end{itemize}
+
+\section{What \texttt{sx\_wd} tests, and the horizon ladder}
+The pre-registered hypotheses (protocol, Section ``Weight decay and architecture''):
+\begin{itemize}
+  \item \textbf{WD1a/b}: is the $\alpha=\frac12$ drift ($\gamma = +0.19$) removed (missing decay at depth causes it)
+        or increased (the optimum follows the decay strength, as in E2) by the independent rule?
+  \item \textbf{WD2}: does more decay at depth lower $\alpha=\frac12$'s loss at depths 32--64?
+  \item \textbf{WD3}: at $\alpha=1$, does $\lambda = 0.25$ (CompleteP's strength) move the optimum uniformly, leaving the
+        transfer unchanged?
+  \item \textbf{WD4}: does stronger decay delay $\alpha=1$'s attention-logit blow-up at $4\times10^{-2}$?
+  \item \textbf{WD5}: does each arm's displacement follow the table above?
+\end{itemize}
+
+\begin{caveatbox}
+\textbf{The horizon ladder.} As designed, it keeps $\lambda$ fixed and scales the LR as $T^{-1/2}$ (Complete$^{(d)}$P's
+duration rule for $\eta$ alone). Then $S \propto \eta\sqrt{T}$ is fixed but $x\propto\sqrt T$ grows by a factor 4
+from 25M to 400M tokens: the runs move along the curve, and the seed effect is compared between different decay
+regimes. Complete$^{(d)}$P's full rule also scales $\lambda\propto T^{-1/2}$, which keeps both $S$ and $x$ fixed, so that
+only the horizon changes. Recommended for the ladder.
+\end{caveatbox}
+
+\section{Limits of the heuristics}
+\begin{itemize}
+  \item \textbf{Noise-dominated gradients.} The unit-step walk assumes Adam's steps are mostly noise. Persistent
+        directions (signal) add a drift $\propto\eta T$ in those directions; the stable rank of the displacement (16--65
+        for V, attention output and MLP, against 128--199 for a Gaussian) shows a modest structured part on top of the
+        walk, and Q and K are mostly drift.
+  \item \textbf{Normalization.} The equilibrium argument needs the loss to be invariant to rescaling $W$. Pre-norm
+        blocks make each block's \emph{input} normalized, not its output matrix; the walk view does not need the
+        invariance, only orthogonal-on-average updates.
+  \item \textbf{Adam's $\epsilon$.} Negligible here: in recipe 1 the median $\sqrt{\hat v}$ is about 5{,}000 times
+        $\epsilon = 10^{-8}$. It matters only if $\epsilon\, m_N^{-1}m_L^{-\alpha}$ (the deep-block value) approaches
+        $\sqrt{\hat v}$; \texttt{sx\_epsqk} tests $\epsilon = 10^{-16}$.
+  \item \textbf{Schedule and $\beta_2$.} The model uses the real schedule; $\beta_2$ enters only through $\sqrt{\hat v}
+        \approx s$, which holds once $\hat v$ has averaged over $1/(1-\beta_2) = 20$ steps.
+  \item \textbf{Displacement is not loss.} The heuristics predict where the weights go, not which LR is best; how the
+        decay regime moves the optimum (WD1) is an empirical question.
+\end{itemize}
+
+\section*{References}
+\small
+\begin{itemize}[leftmargin=12pt]
+  \item I.~Loshchilov, F.~Hutter. Decoupled weight decay regularization. ICLR 2019.
+  \item T.~van Laarhoven. L2 regularization versus batch and weight normalization. 2017.
+  \item A.~Kosson, B.~Messmer, M.~Jaggi. Rotational equilibrium: how weight decay balances learning across neural
+        networks. ICML 2024.
+  \item A.~Kosson, J.~Welborn, Y.~Liu, M.~Jaggi, X.~Chen. Weight decay may matter more than $\mu$P for learning rate
+        transfer in practice. arXiv:2510.19093 (ICLR 2026).
+  \item X.~Wang, L.~Aitchison. How to set AdamW's weight decay as you scale model and dataset size. 2024.
+  \item S.~Malladi, K.~Lyu, A.~Panigrahi, S.~Arora. On the SDEs and scaling rules for adaptive gradient algorithms.
+        NeurIPS 2022.
+  \item N.~Dey et al. Don't be lazy: CompleteP enables compute-efficient deep transformers. arXiv:2505.01618.
+  \item B.~Mlodozeniec, P.~Ablin et al. Completed hyperparameter transfer across modules, width, depth, batch and
+        duration. arXiv:2512.22382.
+\end{itemize}
+Code: \texttt{cluster/wd\_theory.py} (figure and table), \texttt{cluster/wd\_recipes.py}, \texttt{cluster/displacement\_model.py};
+the rules: \texttt{depthlab/parameterization.py} (\texttt{param.depth\_weight\_decay}).
+
+\end{document}

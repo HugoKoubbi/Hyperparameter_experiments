@@ -1,0 +1,12 @@
+configs/hp_transfer/xfer100m_w512/p4_a1_L12_s0_x0.25.json	runs/hp_transfer/xfer100m_w512/p4_a1_L12_s0_x0.25
+configs/hp_transfer/xfer100m_w512/p4_a1_L8_s0_x0.25.json	runs/hp_transfer/xfer100m_w512/p4_a1_L8_s0_x0.25
+configs/hp_transfer/xfer100m_w512/p4_a1_L4_s0_x0.25.json	runs/hp_transfer/xfer100m_w512/p4_a1_L4_s0_x0.25
+configs/hp_transfer/xfer100m_w512/p4_L2_s0_x0.25.json	runs/hp_transfer/xfer100m_w512/p4_L2_s0_x0.25
+configs/hp_transfer/xfer100m_w512/p4_a1_L12_s0_x0.177.json	runs/hp_transfer/xfer100m_w512/p4_a1_L12_s0_x0.177
+configs/hp_transfer/xfer100m_w512/p4_a1_L8_s0_x0.177.json	runs/hp_transfer/xfer100m_w512/p4_a1_L8_s0_x0.177
+configs/hp_transfer/xfer100m_w512/p4_a1_L4_s0_x0.177.json	runs/hp_transfer/xfer100m_w512/p4_a1_L4_s0_x0.177
+configs/hp_transfer/xfer100m_w512/p4_L2_s0_x0.177.json	runs/hp_transfer/xfer100m_w512/p4_L2_s0_x0.177
+configs/hp_transfer/xfer100m_w512/p4_a1_L12_s0_x0.125.json	runs/hp_transfer/xfer100m_w512/p4_a1_L12_s0_x0.125
+configs/hp_transfer/xfer100m_w512/p4_a1_L8_s0_x0.125.json	runs/hp_transfer/xfer100m_w512/p4_a1_L8_s0_x0.125
+configs/hp_transfer/xfer100m_w512/p4_a1_L4_s0_x0.125.json	runs/hp_transfer/xfer100m_w512/p4_a1_L4_s0_x0.125
+configs/hp_transfer/xfer100m_w512/p4_L2_s0_x0.125.json	runs/hp_transfer/xfer100m_w512/p4_L2_s0_x0.125

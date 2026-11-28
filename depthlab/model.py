@@ -94,6 +94,19 @@ def first_token_attention(q: torch.Tensor, k: torch.Tensor, scale: float) -> tor
     return probs[..., 1:, 0].mean(dim=(0, 2))  # (H,)
 
 
+def attention_logit_stats(q: torch.Tensor, k: torch.Tensor, scale: float) -> torch.Tensor:
+    """Per head (H, 3): the largest |logit| q.k * scale over causal pairs, the logits' sd over causal pairs, and the
+    mean entropy (nats) of the attention distributions of queries t >= 1. Logit growth is what QK-norm prevents;
+    an entropy near 0 means heads that look at a single token. Runs only when a trace is requested."""
+    T = q.shape[-2]
+    scores = (q.float() @ k.float().transpose(-2, -1)) * scale
+    past = torch.ones(T, T, dtype=torch.bool, device=q.device).tril()
+    valid = scores.masked_select(past.expand_as(scores)).view(*scores.shape[:2], -1)  # (B, H, causal pairs)
+    probs = scores.masked_fill(~past, float("-inf")).softmax(dim=-1)[..., 1:, :]
+    ent = -(probs * probs.clamp_min(1e-30).log()).sum(-1).mean(dim=(0, 2))
+    return torch.stack([valid.abs().amax(dim=(0, 2)), valid.std(dim=2).mean(0), ent], dim=-1)
+
+
 class Attention(nn.Module):
     def __init__(self, cfg: ModelConfig, scale: float):
         super().__init__()
@@ -124,6 +137,7 @@ class Attention(nn.Module):
         _record(trace, f"{prefix}.attn_out", y)
         if trace is not None:
             _record(trace, f"{prefix}.attn_sink", first_token_attention(q, k, self.scale))
+            _record(trace, f"{prefix}.attn_logits", attention_logit_stats(q, k, self.scale))
         return y
 
     def forward(self, x: torch.Tensor, trace: dict | None, prefix: str) -> torch.Tensor:

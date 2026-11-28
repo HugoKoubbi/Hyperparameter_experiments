@@ -1,5 +1,8 @@
 # Running depthlab on the CEREMADE cluster
 
+Jean-Zay (IDRIS): see [jeanzay/README.md](jeanzay/README.md), the same pipeline with account, QoS, modules and
+offline W&B.
+
 This checkout contains the standalone `depthlab` training package. The commands below submit
 that package; the older experiment files in `cluster/jobs.yaml` are not used by this workflow.
 

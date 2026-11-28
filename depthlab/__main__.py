@@ -27,10 +27,12 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--val-every", type=int, default=50)
     p.add_argument("--max-docs", type=int, default=None)
-    p.add_argument("--tokenizer", choices=("bytes", "bpe"), default="bytes")
+    p.add_argument("--tokenizer", choices=("bytes", "bpe", "gpt2"), default="bytes")
     p.add_argument("--vocab-size", type=int, default=8192)
     p.add_argument("--min-frequency", type=int, default=2)
     p.add_argument("--bpe-train-docs", type=int, default=None, help="train the BPE on the first N training documents only")
+    p.add_argument("--gpt2-dir", type=Path, default=Path("assets/tokenizers/gpt2"),
+                   help="GPT-2's vocab.json and merges.txt (gpt2 tokenizer, cut to --vocab-size)")
 
     p = sub.add_parser("report", help="print the parameterization report for a config (no training)")
     p.add_argument("--config", type=Path, required=True)
@@ -100,7 +102,7 @@ def main(argv: list[str] | None = None) -> None:
     if args.command == "prepare":
         print(json.dumps(prepare(
             args.source, args.out, args.val_every, args.max_docs,
-            args.tokenizer, args.vocab_size, args.min_frequency, args.bpe_train_docs,
+            args.tokenizer, args.vocab_size, args.min_frequency, args.bpe_train_docs, args.gpt2_dir,
         )["splits"], indent=2))
     elif args.command == "report":
         cfg = config_mod.load(args.config, args.set)

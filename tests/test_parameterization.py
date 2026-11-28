@@ -173,6 +173,9 @@ def test_plain_configs_keep_the_hash_and_report_saved_before_loops_and_gates():
     del raw["train"]["log_grad_noise"]
     del raw["model"]["embedding_multiplier"]
     del raw["optim"]["module_lr_mults"]
+    del raw["param"]["depth_weight_decay"]
+    del raw["train"]["final_optimizer_state"]
+    del raw["train"]["log_module_stats"]
     saved = hashlib.sha256(json.dumps(raw, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     assert config_hash(cfg) == saved
     assert config_hash(make_cfg(model={"loop_count": 2})) != saved

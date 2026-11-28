@@ -1,0 +1,189 @@
+{
+ "device": "cuda",
+ "name": "Tesla T4",
+ "capability": "7.5",
+ "memory_gb": 14.56,
+ "torch": "2.5.1+cu121",
+ "config": "configs/hp_transfer/xfer100m_w512/p4_a1_L8_s0_x1.json",
+ "overrides": [
+  "model.depth=8"
+ ],
+ "global_sequences": 64,
+ "context": 512,
+ "shape": {
+  "width": 512,
+  "depth": 8,
+  "head_dim": 64
+ },
+ "original_microbatch": 8,
+ "results": [
+  {
+   "microbatch": 8,
+   "accumulation": 8,
+   "variant": "fp32_ref",
+   "status": "ok",
+   "s_per_step": 15.934839013032615,
+   "tokens_per_s": 2056.3747128665723,
+   "data_s_per_step": 4.928496044501662,
+   "warmup_s": 48.30131061561406,
+   "run_hours_1525": 6.750174859687427,
+   "peak_gb": 3.8709287643432617
+  },
+  {
+   "microbatch": 16,
+   "accumulation": 4,
+   "variant": "fp32_ref",
+   "status": "ok",
+   "s_per_step": 21.834100528340787,
+   "tokens_per_s": 1500.7716923107023,
+   "data_s_per_step": 0.001895428355783224,
+   "warmup_s": 59.09315012395382,
+   "run_hours_1525": 9.249167584922139,
+   "peak_gb": 6.829592704772949
+  },
+  {
+   "microbatch": 32,
+   "accumulation": 2,
+   "variant": "fp32_ref",
+   "status": "ok",
+   "s_per_step": 23.551720276661218,
+   "tokens_per_s": 1391.3208723216594,
+   "data_s_per_step": 0.0013656537048518658,
+   "warmup_s": 69.84892340935767,
+   "run_hours_1525": 9.976770394974544,
+   "peak_gb": 12.752535820007324
+  },
+  {
+   "microbatch": 64,
+   "accumulation": 1,
+   "variant": "fp32_ref",
+   "status": "oom"
+  },
+  {
+   "microbatch": 8,
+   "accumulation": 8,
+   "variant": "fp16",
+   "status": "ok",
+   "s_per_step": 8.126738215889782,
+   "tokens_per_s": 4032.1220063334217,
+   "data_s_per_step": 0.002562044281512499,
+   "warmup_s": 24.446567874401808,
+   "run_hours_1525": 3.4425766053421993,
+   "peak_gb": 3.376300811767578
+  },
+  {
+   "microbatch": 16,
+   "accumulation": 4,
+   "variant": "fp16",
+   "status": "ok",
+   "s_per_step": 10.120829367544502,
+   "tokens_per_s": 3237.6793254790455,
+   "data_s_per_step": 0.0018534060567617417,
+   "warmup_s": 26.66942040529102,
+   "run_hours_1525": 4.287295773751491,
+   "peak_gb": 5.727420806884766
+  },
+  {
+   "microbatch": 32,
+   "accumulation": 2,
+   "variant": "fp16",
+   "status": "ok",
+   "s_per_step": 10.82445194395259,
+   "tokens_per_s": 3027.220238924599,
+   "data_s_per_step": 0.001394495740532875,
+   "warmup_s": 31.520842544734478,
+   "run_hours_1525": 4.585358115146583,
+   "peak_gb": 10.45248794555664
+  },
+  {
+   "microbatch": 64,
+   "accumulation": 1,
+   "variant": "fp16",
+   "status": "oom"
+  },
+  {
+   "microbatch": 8,
+   "accumulation": 8,
+   "variant": "compile_fp16",
+   "status": "ok",
+   "s_per_step": 6.256567108072341,
+   "tokens_per_s": 5237.376892788717,
+   "data_s_per_step": 0.002137356251478195,
+   "warmup_s": 55.24811977241188,
+   "run_hours_1525": 2.6503513443917552,
+   "peak_gb": 3.144611358642578
+  },
+  {
+   "microbatch": 16,
+   "accumulation": 4,
+   "variant": "compile_fp16",
+   "status": "ok",
+   "s_per_step": 5.813523289561272,
+   "tokens_per_s": 5636.513069249766,
+   "data_s_per_step": 0.0015872803516685963,
+   "warmup_s": 33.954998961649835,
+   "run_hours_1525": 2.462673060161372,
+   "peak_gb": 5.282596588134766
+  },
+  {
+   "microbatch": 32,
+   "accumulation": 2,
+   "variant": "compile_fp16",
+   "status": "ok",
+   "s_per_step": 5.628678190801293,
+   "tokens_per_s": 5821.615464453331,
+   "data_s_per_step": 0.0013043257407844067,
+   "warmup_s": 34.03150396887213,
+   "run_hours_1525": 2.3843706224922143,
+   "peak_gb": 9.55942153930664
+  },
+  {
+   "microbatch": 64,
+   "accumulation": 1,
+   "variant": "compile_fp16",
+   "status": "oom"
+  },
+  {
+   "microbatch": 8,
+   "accumulation": 8,
+   "variant": "fp32_ref",
+   "status": "ok",
+   "s_per_step": 22.696355987805873,
+   "tokens_per_s": 1443.755994028528,
+   "data_s_per_step": 0.002913045417517424,
+   "warmup_s": 58.01631877757609,
+   "run_hours_1525": 9.614428578167766,
+   "peak_gb": 3.8717832565307617
+  },
+  {
+   "microbatch": 16,
+   "accumulation": 4,
+   "variant": "fp32_ref",
+   "status": "ok",
+   "s_per_step": 22.747397256363183,
+   "tokens_per_s": 1440.5164525288153,
+   "data_s_per_step": 0.0020151058211922645,
+   "warmup_s": 65.5498471101746,
+   "run_hours_1525": 9.636050226653849,
+   "peak_gb": 6.829592704772949
+  },
+  {
+   "microbatch": 32,
+   "accumulation": 2,
+   "variant": "fp32_ref",
+   "status": "ok",
+   "s_per_step": 24.07877287399024,
+   "tokens_per_s": 1360.866692479824,
+   "data_s_per_step": 0.001556207612156868,
+   "warmup_s": 70.90000087488443,
+   "run_hours_1525": 10.200035731343087,
+   "peak_gb": 12.752535820007324
+  },
+  {
+   "microbatch": 64,
+   "accumulation": 1,
+   "variant": "fp32_ref",
+   "status": "oom"
+  }
+ ]
+}

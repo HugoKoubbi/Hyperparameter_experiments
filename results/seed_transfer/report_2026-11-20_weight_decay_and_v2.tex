@@ -1,0 +1,385 @@
+% Kosson et al. (2510.19093, ICLR 2026) read for our depth-transfer campaign; where the ablations stopped; the
+% numerical noise floor of seed comparisons; the v2 setup (GPT-2 32k vocabulary, 20 tokens per parameter, bf16 +
+% compile on the A6000, no Adam state in final checkpoints) and the decisions it needs.
+% Numbers: reference/2510.19093v2.pdf; results/seed_transfer/ablation, modlr; configs/seed_transfer/var + runs (replicates);
+% results/throughput; cluster/seed_v2.py (dry runs); depthlab.compute.
+% Build from this directory:
+%   latexmk -pdf -interaction=nonstopmode -halt-on-error report_2026-11-20_weight_decay_and_v2.tex && latexmk -c
+
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[english]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[a4paper,margin=1.9cm,headheight=15pt,footskip=28pt]{geometry}
+\usepackage[dvipsnames,table]{xcolor}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage[most]{tcolorbox}
+\usepackage{fancyhdr}
+\usepackage{lastpage}
+\usepackage{titlesec}
+\usepackage{parskip}
+\usepackage{caption}
+\usepackage{float}
+\usepackage{xurl}
+\usepackage{hyperref}
+
+\definecolor{DepthNavy}{HTML}{17324D}
+\definecolor{DepthBlue}{HTML}{276A9C}
+\definecolor{DepthCyan}{HTML}{DDEFF7}
+\definecolor{DepthGreen}{HTML}{317A5B}
+\definecolor{DepthGreenLight}{HTML}{E8F5EE}
+\definecolor{DepthOrange}{HTML}{A95920}
+\definecolor{DepthOrangeLight}{HTML}{FFF0E4}
+\definecolor{DepthGray}{HTML}{52514E}
+\definecolor{DepthGrayLight}{HTML}{EFEEEB}
+\definecolor{DepthPurple}{HTML}{5B3F8C}
+\definecolor{DepthPurpleLight}{HTML}{EFEAF7}
+
+\hypersetup{colorlinks=true, linkcolor=DepthBlue, urlcolor=DepthBlue, citecolor=DepthBlue}
+\titleformat{\section}{\large\bfseries\color{DepthNavy}}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\normalsize\bfseries\color{DepthNavy}}{\thesubsection}{0.6em}{}
+\captionsetup{font=small, labelfont={bf,color=DepthNavy}}
+\setlist{itemsep=2pt, topsep=3pt}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\small\color{DepthGray}Seed-transfer campaign --- weight decay, the ablations, and the v2 setup}
+\rhead{\small\color{DepthGray}20 November 2026}
+\cfoot{\small\color{DepthGray}\thepage\ / \pageref*{LastPage}}
+\renewcommand{\headrulewidth}{0.3pt}
+
+\newcommand{\lab}[3]{{\setlength{\fboxsep}{1.5pt}\colorbox{#2}{\textcolor{#1}{\footnotesize\textbf{#3}}}}}
+\newcommand{\measured}{\lab{DepthGreen}{DepthGreenLight}{MEASURED}}
+\newcommand{\model}{\lab{DepthOrange}{DepthOrangeLight}{MODEL}}
+\newcommand{\proposal}{\lab{DepthGray}{DepthGrayLight}{PROPOSAL}}
+\newcommand{\paper}{\lab{DepthPurple}{DepthPurpleLight}{PAPER}}
+\newcommand{\decided}{\lab{DepthGreen}{DepthGreenLight}{DECIDED}}
+\newcommand{\open}{\lab{DepthOrange}{DepthOrangeLight}{OPEN}}
+\newtcolorbox{infobox}[1]{colback=DepthCyan, colframe=DepthBlue, boxrule=0.5pt, arc=2pt, left=6pt, right=6pt,
+  title={\bfseries #1}, coltitle=white, colbacktitle=DepthBlue}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\KP}{Kosson et al.}
+\newcommand{\CdP}{Complete$^{(d)}$P}
+
+\begin{document}
+
+\begin{center}
+  {\LARGE\bfseries\color{DepthNavy} Weight decay, the ablations, and the v2 setup}\\[4pt]
+  {\large What \KP\ (2510.19093) suggests for depth transfer, and the new seed-to-seed campaign}\\[4pt]
+  {\small\color{DepthGray} 20 November 2026 \quad$\cdot$\quad follows
+  \url{report_2026-11-18_lr_transfer_vs_completep.pdf} \quad$\cdot$\quad code: \code{cluster/seed\_v2.py}}
+\end{center}
+
+Labels: \paper\ what the paper states; \measured\ our data; \model\ a calculation or argument; \proposal\ a suggestion
+that needs your decision.
+
+\begin{infobox}{Summary}
+\begin{enumerate}[leftmargin=14pt]
+  \item \paper\ \KP\ (ICLR 2026, \emph{Weight decay may matter more than $\mu$P for learning rate transfer in
+        practice}): $\mu$P's alignment assumptions hold only at the start of training; afterwards the relative weight
+        update $\|\Delta W\|/\|W\|$ is set by the product $\eta\lambda$, and learning rates transfer across
+        \emph{width} because \emph{independent} weight decay keeps $\eta\lambda$ fixed. $\mu$P's LR scaling then acts as an
+        implicit warmup. Their protocol also freezes the embedding and gain LRs and sweeps only the scaled ones.
+  \item \model\ For our \emph{depth} sweeps: at $\alpha = 1$ our rule already keeps $\eta\lambda$ depth-free; at $\alpha =
+        \frac12$ it does not ($\eta\lambda \propto m_L^{-1/2}$). Stage A's runs are too short for the late phase the paper
+        describes ($\eta\lambda T = 0.61$, against 8 in the paper), so weight decay could not explain Stage A's drift, as
+        \code{abl\_wd0} at depth 4 found. At 20 tokens per parameter it will matter, and differently at each depth.
+  \item \measured\ Where the ablations stopped (Section~\ref{sec:abl}): removing the loss-7 plateau (base depth 2,
+        embedding $\times10$) improves the loss and pushes the optimum above the grid at both depths, so whether the drift goes
+        away is not settled; the drift lives in the MLP learning rate; the embedding wants $\geq 4\times$ the LR at every depth.
+  \item \measured\ Seed comparisons have a numerical noise floor: replicates of one configuration agree bitwise on
+        the same GPU model (34 of 41) and never across models (0 of 30), with a replicate sd of $0.014$ against a seed sd
+        of $0.041$. One GPU model per stage, and replicates in every stage.
+  \item \proposal\ The v2 setup is implemented and tested (180 tests): GPT-2's BPE cut to 32,768 ids, every run at 20
+        tokens per non-embedding parameter, $\alpha \in \{\frac12, 1\}$, bf16 + \code{torch.compile} on the A6000,
+        depth-independent weight decay, final checkpoints without Adam moments. Pilot 2.3 A6000-hours; seed stage 47.
+        Six decisions in Section~\ref{sec:decisions}.
+\end{enumerate}
+\end{infobox}
+
+% ------------------------------------------------------------------------------------------------
+\section{What the paper says}\label{sec:paper}
+
+\paper\ \textbf{Relative updates.} For a layer $Y = WX$ the relative change of the output is
+\[
+  \frac{\|\Delta Y\|}{\|Y\|} = \frac{\alpha_{\Delta W}}{\alpha_W}\,\frac{\|\Delta W\|}{\|W\|},
+\]
+with $\alpha_{\Delta W}$ and $\alpha_W$ the alignments of the update and of the weights with the inputs (their
+Eq.~4). $\mu$P assumes $\alpha_{\Delta W} = \Theta(1)$ and $\alpha_W = \Theta(C^{-1/2})$, so it shrinks the relative
+update as $m^{-1/2}$ when the width grows by $m$ ($\eta \propto 1/m$ for Adam; Eq.~6).
+
+\paper\ \textbf{Weight decay sets the relative update in equilibrium.} With AdamW ($W \leftarrow (1-\eta\lambda)W -
+\eta u$), the weight norm converges to $\|W\| \propto \sqrt{KC\,\eta/\lambda}$ and the relative update to
+$\|\Delta W\|/\|W\| \approx \sqrt{2\eta\lambda}$ (Eq.~3, App.~D). Only the product $\eta\lambda$ matters there.
+\emph{Standard} scaling $(\eta,\lambda)\mapsto(\eta/m,\lambda)$ keeps $\mu$P's $m^{-1/2}$ in equilibrium;
+\emph{independent} scaling $(\eta/m, m\lambda)$ removes it. Independent scaling is the one that transfers (their Fig.~1,
+LLaMA, widths 128--2048, 20B tokens).
+
+\paper\ \textbf{Why.} The alignment ratio falls to about 1 within the first thousand steps and stops depending on width
+(Fig.~3--4), because the batch (in tokens) is much larger than the width: interference between samples dominates the
+update when $B \gg C$ (Sec.~5.1). After that, equal relative updates give equal relative representation changes, and
+that is what independent weight decay provides. $\mu$P's scaling only matters early, where it acts as an extra warmup
+($\eta/m$ with $m\lambda$ starts $m$ times smaller and converges to the same equilibrium, Eq.~11); an explicit
+exponential warmup can replace it (Eq.~12--13, Fig.~6). Without weight decay the relative updates decay as $t^{-1/2}$,
+in between (App.~B, D).
+
+\paper\ \textbf{Their protocol} (App.~F.2--F.3), useful as a reference recipe: LLaMA, 20 blocks, SwiGLU $\times3$,
+$d_\text{head} = 128$; all linear layers and embeddings initialized with sd $1/\sqrt{C}$; AdamW $\beta = (0.9, 0.95)$,
+$\epsilon = 10^{-8}$, $\lambda = 0.1$ on everything but the gains; 10\% linear warmup, linear decay to 0; bf16; batch
+$2^{20}$ tokens; about 20 tokens per \emph{non-embedding} parameter. The global LR is first swept at the base width; then
+\textbf{the LR of the embedding and of the gains is frozen} ($1.6\times10^{-2}$) and only the width-scaled LR (hidden and
+output matrices) is swept and transferred, because ``no single global learning rate works well for all parameter
+types'' once the hidden LR moves.
+
+\paper\ \textbf{Limits.} Width only (depth fixed at 20 blocks); AdamW only; the discussion points to matrix-level
+optimizers (Muon, Scion) as a way to fix the alignment by construction.
+
+% ------------------------------------------------------------------------------------------------
+\section{What it means for our depth sweeps}\label{sec:depth}
+
+\model\ \textbf{The weight-decay rule in depth.} In depthlab the hidden-matrix LR is $\eta\, m_L^{\alpha-1}/m_w$ and
+the decay $\lambda m_w$: width is already ``independent'' ($\eta\lambda$ width-free). In depth, $\lambda$ has no factor, so
+\[
+  \eta_\text{hidden}\lambda_\text{hidden} \propto m_L^{\alpha-1}:\qquad \text{depth-free at } \alpha = 1,\qquad
+  \propto m_L^{-1/2} \text{ at } \alpha = \tfrac12 .
+\]
+The paper's prescription transposed to depth is $\lambda \propto m_L^{1-\alpha}$, which changes nothing at $\alpha = 1$
+and gives depth 16 twice the decay of depth 4 at $\alpha = \frac12$ (base depth 8: $\lambda = 0.071$ at depth 4, $0.141$
+at depth 16). Implemented as \code{param.depth\_weight\_decay = independent}.
+
+\model\ \textbf{How far our runs are from equilibrium.} The relevant number is $\eta\lambda T$ (equivalently
+$\tau_\text{EMA} = 1/(\eta\lambda T)$, Wang \& Aitchison):
+
+\begin{center}\small
+\begin{tabular}{lrrrr}
+\toprule
+Runs & steps $T$ & $\eta$ & $\eta\lambda T$ & $\tau_\text{EMA}$ \\
+\midrule
+Stage A (50M tokens, every depth) & 1,525 & $4\times10^{-3}$ & 0.61 & 1.64 \\
+\KP\ (Fig.~6 minimum) & 20,000 & $4\times10^{-3}$ & 8.0 & 0.13 \\
+v2, 20 tokens per non-embedding parameter, depth 4 & 1,961 & $4\times10^{-3}$ & 0.78 & 1.27 \\
+\phantom{v2, 20 tokens per non-embedding parameter,} depth 8 & 3,922 & & 1.57 & 0.64 \\
+\phantom{v2, 20 tokens per non-embedding parameter,} depth 16 & 7,845 & & 3.14 & 0.32 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Stage A never left the transient: the decay shrinks the weights by about 28\% over a whole run (with the schedule), and
+over the first 300 steps, where the optimum is decided, by at most 9\%. The paper's late-phase mechanism cannot be what
+moved Stage A's optimum, and \code{abl\_wd0} at depth 4 changed nothing (Section~\ref{sec:abl}). In v2, each depth
+trains to its own horizon, so $\tau$ goes from 1.3 at depth 4 to 0.3 at depth 16: weight decay becomes active at depth
+16 and not at depth 4. That is a depth effect created by the horizon, which a depth-transfer test should either remove
+or measure.
+
+\model\ \textbf{Early relative updates are large in our setup.} Early in training Adam's update has RMS about
+$\eta$ per coordinate, so the relative update is about $\eta/\rho_0$ with $\rho_0$ the init sd. Ours: $4\times10^{-3}/0.02
+= 0.2$ per step at the end of the warmup, seven times the equilibrium value $\sqrt{2\eta\lambda} = 0.028$, and the weight
+RMS would grow from 0.02 to $\rho_\infty = \sqrt{\eta/2\lambda} = 0.14$. In the paper ($\rho_0 = 1/\sqrt{C} = 0.0625$ at
+width 256) the same LR gives 0.064. In their language our runs start with a strong ``negative warmup'', and our optimum
+is set in the first 60--150 steps, inside the 152-step warmup, where the network falls into the unigram plateau
+(previous report, Section~8). This is an argument, not a measurement; the init-scale and warmup directions below test it.
+
+% ------------------------------------------------------------------------------------------------
+\section{Directions it suggests}\label{sec:directions}
+
+\proposal\ Ranked by how directly the paper supports them and by cost. ``Ready'' means implemented and tested.
+
+\begin{center}\small
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{4.1cm}>{\raggedright\arraybackslash}Xl}
+\toprule
+Direction & What and why & State \\
+\midrule
+D1 Independent weight decay in depth & $\lambda \propto m_L^{1-\alpha}$: the paper's core result transposed. Only $\alpha = \frac12$ changes. & ready, v2 default \\
+D2 Fixed $\tau_\text{EMA}$ across horizons & $\lambda_L = 1/(\tau\,\eta\,T_L)$ so every depth has the same $\eta\lambda T$ despite its own 20 tokens per parameter; removes the horizon-made depth effect above. With D1. & ready (\code{--tau}) \\
+D3 Frozen embedding (and gain) LR & The paper's measurement protocol. Our per-module test points the same way: the embedding wants $\geq 4\times$ the global LR at depths 4 and 16 (no depth dependence); $4\times 4\times10^{-3} = 1.6\times10^{-2}$, the paper's frozen value by coincidence. Sweep only hidden + readout. & ready (\code{--embedding-lr}) \\
+D4 Init scale & $\sigma \in \{0.02, 1/\sqrt{C}=0.0625\}$: three times smaller early relative updates; embedding and blocks scaled together keeps the plateau ratio. & config only \\
+D5 Warmup shape & Exponential warmup $m^{\min(0, t/T_W - 1)}$ (their Eq.~12) or a longer warmup, at depths 4 and 16: does the cliff move? & small code change \\
+D6 Muon on hidden matrices & Matrix-level optimizers fix the update alignment; \code{optim.name = muon} exists in depthlab. & config only \\
+D7 Relative-update diagnostics & Log $\|\Delta W\|/\|W\|$ and $\|\Delta Y\|/\|Y\|$ per block on a probe batch: does depth-$\mu$P keep the per-block relative representation change fixed across depth? & code to write \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\model\ \textbf{Priorities.} D1 is in the v2 default. D2 and D3 change \emph{what} the seed stage measures and should
+be decided before it runs (Section~\ref{sec:decisions}). D4--D6 are recipe arms for the pilot; D7 is the paper's own
+measurement and the most direct test of whether depth-$\mu$P does what it claims in our runs.
+
+% ------------------------------------------------------------------------------------------------
+\section{Where the ablations stopped (20 November)}\label{sec:abl}
+
+\measured\ All ablation jobs were cancelled on 20 November (your decision). Stage A shape, $\alpha = 1$ unless stated,
+seeds 0--3, LR $4\times10^{-3}\times\{0.35,\dots,2.83\}$; best seed-mean final loss and its LR multiplier.
+
+\begin{center}\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lllll}
+\toprule
+Arm & depth 4 & depth 16 & state & reading \\
+\midrule
+Baseline (Stage A) & $3.949$ ($\times0.48$) & $3.663$ ($\times1.44$) & 8 seeds & drift $\gamma = 0.80$ \\
+H2 base depth 2 & $3.806$ ($\times1.77$) & $3.638$ (edge; flat $\times1.5$--$2.83$) & complete & cliff gone; $\gamma$ not bounded above \\
+Embedding $\times10$ & $3.739$ (edge) & $\mathbf{3.583}$ (edge) & complete & best arm; optima above the grid \\
+H3 batch $\times4$ & $3.656$ ($\times0.59$) & partial: seed 0 min $\times1$--$1.5$ & stopped & $\gamma \approx 0.4$--$0.5$, 1 seed \\
+H4 logits $1/N$ & $3.976$ ($\times0.54$) & not run & stopped & cliff $\times1.27$, not $\times2$ \\
+H5 no decay & $3.958$ ($\times0.48$) & not run & stopped & no effect at depth 4 \\
+\CdP-like recipe & $4.025$ ($\times0.53$) & not run & stopped & worse at depth 4 \\
+\CdP\ match, 32k batch & 14 runs: $5.4$--$6.0$ & --- & stopped & stuck on the plateau \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\measured\ \textbf{Per-module LR} (\code{abl\_modlr}, one module $\times\{\frac14,\frac12,2,4\}$ at $\times1$, 2 seeds):
+the MLP's best multiplier goes from $\times0.25$ (edge) at depth 4 to $\times0.64$ at depth 16, a factor 2.6 like the
+whole network's 2.5; the embedding wants $\times4$ or more at both depths (gains 0.05 and 0.075, still improving at the
+edge); the readout about $\times2.5$ at both; norms flat. Attention at depth 4 is not readable ($\times1$ is the worst
+point and both directions help: the cliff).
+
+\model\ \textbf{Reading.} The drift goes with the plateau: every arm that keeps it has its depth-4 optimum just below
+the escape cliff, every arm that removes it (base depth 2, embedding $\times10$) removes the cliff and lowers the loss.
+Whether removing the plateau also removes the drift needs the optima, which left the grid. The paper adds a candidate
+mechanism for the cliff (large early relative updates, Section~\ref{sec:depth}) and the frozen-embedding protocol (D3),
+which our per-module result supports. \code{abl\_wd0} at $\alpha = \frac12$, depth 16 (28 runs, fp32 on the P4s, about 30
+P4-hours) is the only cheap leftover that tests a stated hypothesis (H5); at our 50M-token horizon the paper and the
+$\tau$ table predict little effect.
+
+% ------------------------------------------------------------------------------------------------
+\section{Can we measure seed-to-seed deviations?}\label{sec:noise}
+
+\measured\ The \code{var} stage ran 71 replicate pairs (same configuration and seed, run twice; widths 128--512,
+$\alpha \in \{\frac12, 1\}$, depths 8 and 16). The job logs give each run's GPU:
+
+\begin{center}\small
+\begin{tabular}{lrrrr}
+\toprule
+Replicate pairs & pairs & bitwise-equal final loss & replicate sd & max $|\Delta|$ \\
+\midrule
+Same GPU model & 41 & 34 & 0.0045 & 0.028 \\
+Different GPU models (P4 vs A6000, both fp32) & 30 & 0 & 0.0142 & 0.054 \\
+\midrule
+Seed-to-seed sd per cell (90 cells, $\geq 4$ seeds) & & & median 0.041 & IQR 0.024--0.072 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\model\ \textbf{What limits the measurement is chaos, not the precision of the loss.} The validation loss is
+averaged over the same 131,072 tokens for every run, so its sampling error cancels in differences. What does not cancel
+is that training amplifies any arithmetic difference (another GPU model, another precision, a non-deterministic kernel)
+into a different trajectory: a difference of order $10^{-7}$ per operation ends as a final-loss sd of 0.014, a third
+of the seed sd, about 12\% of the seed variance (37\% in the quietest quarter of the cells). Consequences:
+\begin{itemize}[leftmargin=12pt]
+  \item Distributions over seeds (means, variances, regret of a $k$-seed proxy) are measurable: 0.041 against 0.014.
+  \item Pathwise statements (``seed 3's optimum is shifted'', same-seed differences between depths) are meaningful
+        only when every run of the comparison has identical arithmetic: one GPU model, one precision, the same kernels.
+        Stage A mixed P4 and A6000 within each seed's runs, so part of what was read as seed-specific structure was
+        this floor (consistent with ``per-seed optima are noise in 6 of 7 cells'').
+  \item bf16 rounds at $4\times10^{-3}$ relative instead of $10^{-7}$; if chaos saturates, the floor stays near 0.014;
+        if not, it grows. v2 measures it: replicates at every depth and $\alpha$ (same GPU model), and optionally a few
+        fp32 twins on the same A6000.
+\end{itemize}
+
+% ------------------------------------------------------------------------------------------------
+\section{The v2 setup}\label{sec:v2}
+
+\subsection*{Vocabulary: GPT-2 cut to 32,768 ids}
+
+\measured\ On 6,000 FineWeb documents (\code{data/fineweb\_30k}):
+
+\begin{center}\small
+\begin{tabular}{lrrl}
+\toprule
+Tokenizer & bytes per token & unigram entropy (nats) & exact round trip \\
+\midrule
+GPT-2, full (50,257) & 4.43 & 7.65 & yes \\
+GPT-2, first 32,511 merges (32,768 ids) & 4.31 & 7.61 & yes \\
+GPT-2, first 31,743 merges (32,000 ids) & 4.30 & 7.61 & yes \\
+GPT-2, first 16,127 merges (16,384 ids) & 4.03 & 7.49 & yes \\
+Stage A's BPE (4,096 ids, trained on the corpus) & --- & 6.99 & --- \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\model\ \textbf{A power of two is not needed.} Tensor cores want the vocabulary dimension to be a multiple of 64
+(fp16/bf16) or 128; 32,768 is, and so is 32,000 ($128\times250$). What matters more is \emph{how} the vocabulary is cut:
+GPT-2's ids are the 256 bytes followed by its merges in rank order, so keeping the first $N - 257$ merges and putting
+\code{<|endoftext|>} last gives a complete tokenizer (every text encodes, no unknown token, ids equal to GPT-2's). Keeping
+the $N$ most frequent ids would not: a dropped id's merge would still fire. This is what \code{depthlab prepare
+--tokenizer gpt2} does; the corpus is the same 8.0 GB, same documents, same split; shards are \code{uint16} (half the
+size).
+
+\model\ \textbf{The size has a compute cost at width 256.} The readout is $6VW$ FLOPs per token:
+
+\begin{center}\small
+\begin{tabular}{lrrrrr}
+\toprule
+& \multicolumn{2}{c}{4,096 ids} & \multicolumn{2}{c}{32,768 ids} & \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+depth & GFLOP/tok & readout & GFLOP/tok & readout & params (emb.\ + readout) \\
+\midrule
+4 & 0.032 & 20\% & 0.076 & 66\% & 20.0M (16.8M) \\
+8 & 0.057 & 11\% & 0.101 & 50\% & 23.2M (16.8M) \\
+16 & 0.109 & 6\% & 0.153 & 33\% & 29.6M (16.8M) \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The embedding and readout hold more parameters than the blocks up to depth 16. 16,384 ids would halve that overhead for
+a 7\% loss in bytes per token (about 30\% cheaper per byte at depth 4, 10\% at depth 16). 32,768 is a reasonable choice;
+it makes the counting rule of the horizon (next) a real decision.
+
+\subsection*{Horizon, execution, checkpoints}
+
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{20 tokens per parameter.} Counting non-embedding parameters (Kaplan; the paper): 64M, 129M, 257M tokens
+        at depths 4, 8, 16 (1,961 to 7,845 steps). Counting all parameters: 400M, 464M, 593M, nearly the same at every
+        depth because the vocabulary dominates. Corpus: about 1.9B training tokens at 4.3 bytes per token.
+  \item \textbf{Execution} (\code{results/throughput}): bf16 autocast + \code{torch.compile} on the A6000 (clust12),
+        4.4 times its fp32 speed at depth 16; microbatch 32. The whole stage on one GPU model (Section~\ref{sec:noise}).
+        fp16 + compile on the T4s is implemented (loss scaling, skipped overflow steps logged) but mixes GPU models.
+        Each run logs the host and GPU of each session.
+  \item \textbf{Checkpoints.} \code{train.final\_optimizer\_state = false}: the final checkpoint keeps weights, RNG and
+        cursor, not the Adam moments (as \code{strip\_optimizer\_state.py} did for the old stages); intermediate checkpoints
+        keep them, so preempted runs still resume exactly. Nothing can be continued from the old stripped runs.
+  \item \textbf{$\alpha \in \{\frac12, 1\}$}; base depth 8, so the depth-8 runs serve both.
+\end{itemize}
+
+\subsection*{Stages and cost}
+
+\begin{center}\small
+\begin{tabularx}{\textwidth}{l>{\raggedright\arraybackslash}Xrr}
+\toprule
+Stage & Design & runs & A6000-hours \\
+\midrule
+\code{v2\_pilot} & depth 8, seed 0, LR $10^{-3}\times2^{k/2}$, $k = 0..10$; arms \code{std}, \code{emb10} & 22 & 2.3 \\
+\code{v2\_seeds} & $\alpha$ $\frac12$, 1; depths 4, 8, 16; seeds 0--7; 7 LRs $\times0.35$--$\times2.83$; 10 replicates & 290 & 47 \\
+\code{v2\_seeds} & same, all parameters counted in the horizon & 290 & 133 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+{\small Estimates at 35 TFLOP/s (the A6000's compiled bf16 speed on the 4,096-id model); the pilot measures the real
+value. The tokenization job (CPU, about an hour) comes first.}
+
+% ------------------------------------------------------------------------------------------------
+\section{Decisions}\label{sec:decisions}
+
+\begin{enumerate}[leftmargin=14pt]
+  \item \open\ \textbf{Counting rule for 20 tokens per parameter.} Non-embedding (recommended: horizons follow the
+        model's depth; 47 A6000-hours) or total (133; horizons nearly depth-independent).
+  \item \open\ \textbf{Weight decay across depth.} Independent (D1, default) or coupled (Stage A's rule); and fixed
+        $\lambda = 0.1$ or fixed $\tau$ across horizons (D2; e.g.\ $\tau = 0.5$).
+  \item \open\ \textbf{Embedding LR.} Swept with the rest (as Stage A) or frozen (D3; $1.6\times10^{-2}$ from the
+        per-module test), the paper's protocol.
+  \item \open\ \textbf{Recipe arm.} Chosen by the pilot: \code{std} vs \code{emb10} (add \code{base2}, init
+        $1/\sqrt{C}$ or Muon as pilot arms if wanted, 1.2 A6000-hours each).
+  \item \open\ \textbf{GPUs.} A6000 only, bf16 (recommended: one GPU model) or A6000 + T4s in fp16 (more capacity,
+        two GPU models).
+  \item \open\ \textbf{\code{abl\_wd0} at $\alpha = \frac12$, depth 16} on the idle P4s: 28 runs, about 30 P4-hours;
+        needs the 28 failed run directories of 18 November deleted first.
+\end{enumerate}
+
+\end{document}

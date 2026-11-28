@@ -1,0 +1,619 @@
+% Where the weights go: displacement from the initialization against depth, weight decay, attention logits (recipe 2).
+% Sources (all in results/hp_transfer/xfer100m_w512/):
+%   displacement.json (cluster/weight_displacement.py), displacement_modules.json (cluster/displacement_modules.py),
+%   displacement_model.json (cluster/displacement_model.py), diagnostics.json (cluster/xfer_diagnostics.py),
+%   attn_logits.json (cluster/attn_logit_check.py), displacement_spectra.json (cluster/displacement_spectra.py).
+% Build from this directory:
+%   latexmk -pdf -interaction=nonstopmode -halt-on-error report_2026-11-25_displacement.tex && latexmk -c
+
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[english]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[a4paper,margin=1.9cm,headheight=15pt,footskip=28pt]{geometry}
+\usepackage[dvipsnames,table]{xcolor}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage[most]{tcolorbox}
+\usepackage{fancyhdr}
+\usepackage{lastpage}
+\usepackage{titlesec}
+\usepackage{parskip}
+\usepackage{caption}
+\usepackage{float}
+\usepackage{graphicx}
+\usepackage{xurl}
+\usepackage{hyperref}
+
+\definecolor{DepthNavy}{HTML}{17324D}
+\definecolor{DepthBlue}{HTML}{276A9C}
+\definecolor{DepthCyan}{HTML}{DDEFF7}
+\definecolor{DepthGray}{HTML}{52514E}
+\definecolor{DepthOrange}{HTML}{A95920}
+\definecolor{DepthOrangeLight}{HTML}{FFF0E4}
+
+\hypersetup{colorlinks=true, linkcolor=DepthBlue, urlcolor=DepthBlue, citecolor=DepthBlue}
+\titleformat{\section}{\large\bfseries\color{DepthNavy}}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\normalsize\bfseries\color{DepthNavy}}{\thesubsection}{0.6em}{}
+\captionsetup{font=small, labelfont={bf,color=DepthNavy}}
+\setlist{itemsep=2pt, topsep=3pt}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\small\color{DepthGray}Seed-transfer campaign --- where the weights go (recipe 2)}
+\rhead{\small\color{DepthGray}25 November 2026}
+\cfoot{\small\color{DepthGray}\thepage\ / \pageref*{LastPage}}
+\renewcommand{\headrulewidth}{0.3pt}
+
+\graphicspath{{xfer100m_w512/}{../wd_shrinkage/}}
+\newtcolorbox{keybox}{colback=DepthCyan, colframe=DepthBlue, boxrule=0.5pt, arc=2pt, left=6pt, right=6pt, top=4pt, bottom=4pt}
+\newtcolorbox{openbox}{colback=DepthOrangeLight, colframe=DepthOrange, boxrule=0.5pt, arc=2pt, left=6pt, right=6pt, top=4pt, bottom=4pt}
+\newcommand{\dW}{\|W_T - W_0\|/\|W_0\|}
+
+\begin{document}
+
+\begin{center}
+{\LARGE\bfseries\color{DepthNavy} Where the weights go}\\[3pt]
+{\large Displacement from the initialization against depth, weight decay and attention logits in recipe 2}\\[3pt]
+{\small Stage \texttt{xfer100m\_w512} (CompleteP + Complete$^{(d)}$P, base width 256, base depth 2, width 512,
+$10^8$ tokens = 3{,}051 steps of 32{,}768 tokens), seed 0, depths 2--64, $\alpha \in \{\tfrac12, 1\}$}
+\end{center}
+
+\begin{keybox}
+\textbf{Summary.}
+\begin{enumerate}[leftmargin=14pt]
+  \item \textbf{The per-step rule holds, the end-of-training exponent does not.} Depth-$\mu$P sets the size of one update
+        of a hidden matrix: $\propto L^{\alpha-1}$. After 3{,}051 steps the hidden weights have moved 1.8--5.5 times their
+        initial size, and at $\eta_\text{base}=10^{-2}$ the displacement $\dW$ falls as $L^{-0.38\pm0.02}$ at
+        $\alpha=\frac12$ (per-step theory $L^{-1/2}$) and $L^{-0.08\pm0.01}$ at $\alpha=1$ (theory $L^0$). Times the
+        branch multiplier --- what each block changes in the residual stream --- the depth-$\mu$P picture is recovered:
+        $L^{-0.88}$ and $L^{-1.08}$ against $L^{-1}$.
+  \item \textbf{A random walk capped by weight decay explains it, with no fitted parameter.} Successive Adam updates are
+        nearly uncorrelated, so they add up as $\sqrt{k}$, not $k$: an aligned sum would give 95--540 initial sizes,
+        the measurement is 1.8--5.5. Weight decay pulls the walk back to an equilibrium size $\sqrt{\eta/2\lambda}$.
+        The model $\mathrm{Var} = \sum_t \eta_t^2\prod_{s>t}(1-\eta_s\lambda)^2$ reproduces every depth within about 10\%
+        and the exponent exactly ($-0.38$ against $-0.38$).
+  \item \textbf{So the exponent depends on how much decay acts, i.e.\ on depth, LR, horizon and the decay rule.} With our
+        ``relative'' rule $\eta\lambda T$ of the hidden matrices is 1.53 at $\alpha = 1$ at every depth, but falls to
+        0.05 at depth 64 at $\alpha=\frac12$: shallow networks sit at the decay cap (exponent 0), deep $\alpha=\frac12$
+        ones walk freely (exponent $-\frac12$), and the fit mixes the two. Predictions: the exponent flattens with the
+        LR (measured: $-0.44 \to -0.30$ from $5\times10^{-3}$ to $2\times10^{-2}$) and with the horizon ($-0.44$ at 25M
+        tokens, $-0.28$ at 400M), and depends on the decay rule ($-0.36$ coupled, $-0.42$ independent).
+  \item \textbf{Per module.} V, attention output and the three MLP matrices follow the model; embedding and readout do not
+        move with depth (exponent 0, as predicted). \textbf{Q and K are the exception}: flatter at $\alpha=\frac12$
+        ($-0.24$ to $-0.33$), and, unlike every other matrix, flatter at \emph{low} LR. Their displacement is
+        concentrated in a few directions (stable rank 4--17 against 128): they grow coherently toward a target, while
+        the other matrices mostly walk (73--90\% of their displacement outside the top 8 directions).
+  \item \textbf{Attention logits have a depth-independent target.} At $\eta_\text{base}=10^{-2}$ the typical largest
+        attention logit per layer is 17.5--20.7 at every depth and both $\alpha$ (0.08 at initialization). Q and K must grow
+        to reach it whatever their per-step LR, which is the candidate explanation of their flatter exponent.
+  \item \textbf{The stability edges are attention-logit blow-ups.} Past its edge, $\alpha=1$ (at $4\times10^{-2}$) and
+        $\alpha=\frac12$ (at $0.08$--$0.11$) reach logits of $10^3$--$5\times10^4$ and attention entropies of 0--1.7
+        nats; below it, 30--90 and 2.3--4.3. Attention sinks stay small everywhere (0.007--0.024). QK-norm, which caps
+        these logits, should therefore move the edges rather than the optimum.
+  \item \textbf{The same model explains recipe 1} (1{,}327 runs, correlation 0.996, $\alpha=\frac12$ exponent $-0.42$
+        measured and modelled). Recipe 1 decayed weakly everywhere ($\eta\lambda T$ 0.2--0.5), so it sat in the
+        free-walk regime where the per-step exponent survives; that is why its theory checks looked like the
+        parametrization's prediction. In depth, Wang--Aitchison and Kosson ask for the independent rule; CompleteP and
+        Complete$^{(d)}$P use the coupled one (recipe 1); our relative rule (recipe 2) is neither
+        (Section~\ref{sec:recipes}).
+  \item \textbf{26 November: Adam's step and the decay are measured on every run} (Section~\ref{sec:measured}). Adam's
+        normalized update has rms 0.21, the pure-noise value for $\beta_1 = 0.9$; its momentum correlation makes it
+        diffuse like 0.92-size unit steps, which is the measured 0.88--0.94 of the walk model. Decay acts through
+        $S_T = \sum\eta_k\lambda$ alone (all 477 runs on one curve) and is negligible below $S_T \approx 0.1$: with our
+        rule at $\alpha=\frac12$, beyond depth $\approx 34\,\eta_\text{base}/10^{-2}$.
+  \item \textbf{A uniform gradient norm across depths is not a test of the tuning}: the late gradient norm is set by the
+        LR ($\propto \eta^{-0.4}$) and is the same at every depth up to each edge.
+\end{enumerate}
+\end{keybox}
+
+\section{The question}
+
+Depth-$\mu$P and CompleteP set the learning rate of the hidden matrices as $\eta\, m_N^{-1} m_L^{\alpha-1}$ (here $m_N = 2$,
+$m_L = L/2$) and multiply each residual branch by $m_L^{-\alpha}$. With Adam, one update changes each entry by about its
+learning rate, so one step moves a hidden matrix, relative to its initial size $\sigma_0$, by $\propto L^{\alpha-1}$:
+$L^{-1/2}$ at $\alpha=\frac12$, $L^0$ at $\alpha=1$ (protocol hypothesis B10). Times the branch multiplier, each block
+changes the residual stream by $\propto L^{-1}$, and the $L$ blocks together by $O(1)$: feature learning that survives
+depth. Does the \emph{trained} network show these exponents?
+
+Measured on the final checkpoints against the initialization snapshots of the LR-transfer stage
+(\url{cluster/weight_displacement.py}): $\dW$ (Frobenius), the part of $W_T-W_0$ orthogonal to $W_0$ (which weight
+decay cannot produce, since decay only rescales), and the norm ratio $\|W_T\|/\|W_0\|$.
+
+\section{What is measured}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{displacement.png}
+\caption{\textbf{Hidden matrices (all attention and MLP matrices pooled), $\eta_\text{base} = 10^{-2}$, seed 0.} Left:
+$\dW$ against depth; dashed, its part orthogonal to $W_0$ (on top of the total: the weights move into new directions);
+dotted, the per-step slope $L^{-1/2}$. Middle: the same times the branch multiplier $m_L^{-\alpha}$ (dotted: $L^{-1}$).
+Right: $\|W_T\|/\|W_0\|$: the weights grow 2--5.5 times.}\label{fig:disp}
+\end{figure}
+
+\begin{center}\small
+\begin{tabular}{lcccccccccc}
+\toprule
+depth & 2 & 4 & 8 & 12 & 16 & 20 & 24 & 32 & 48 & 64 \\
+\midrule
+$\alpha=\frac12$ & 5.51 & 4.94 & 4.08 & 3.51 & 3.11 & 2.81 & 2.67 & 2.38 & 1.97 & 1.76 \\
+$\alpha=1$ & 5.51 & 5.27 & 5.10 & 4.95 & 4.99 & 4.63 & 4.67 & 4.56 & 4.42 & 4.33 \\
+\bottomrule
+\end{tabular}
+\end{center}
+Fits over depths 4--64 (95\% intervals): $L^{-0.38\pm0.02}$ at $\alpha=\frac12$ ($L^{-0.41\pm0.01}$ over 8--64) and
+$L^{-0.08\pm0.01}$ at $\alpha=1$; times $m_L^{-\alpha}$, $L^{-0.88\pm0.02}$ and $L^{-1.08\pm0.01}$. At the best LR of
+each depth the $\alpha=\frac12$ exponent is $-0.25$. The local slope at $\alpha=\frac12$ steepens with depth: $-0.28$
+from 4 to 8, $-0.39$ from 8 to 16, $-0.44$ from 32 to 64, towards $-\frac12$.
+
+\section{Why: a random walk capped by weight decay}
+
+\subsection{The model}
+Write one AdamW step for an entry of a hidden matrix as $w \leftarrow w(1-\eta_t\lambda) + \eta_t u_t$, with $\eta_t$ the
+scheduled LR of the hidden matrices, $\lambda$ their decay, and $u_t$ Adam's normalized update. Two facts:
+\begin{itemize}
+  \item $u_t$ has a root-mean-square of order 1 per entry, and successive $u_t$ are nearly uncorrelated. For noisy
+        gradients, momentum makes each $u_t$ smaller (RMS $\approx\sqrt{(1-\beta_1)/(1+\beta_1)}$) and correlated over
+        $\approx (1+\beta_1)/(1-\beta_1)$ steps; the two effects cancel, and the walk diffuses like independent unit steps.
+  \item Then, per entry,
+        \[
+          \mathrm{Var}\big(w_T - D\,w_0\big) = \sum_{t} \eta_t^2 \prod_{s>t}(1-\eta_s\lambda)^2, \qquad
+          D = \prod_t (1-\eta_t\lambda), \qquad
+          \dW \approx \frac{\sqrt{\mathrm{Var} + (1-D)^2\sigma_0^2}}{\sigma_0}.
+        \]
+\end{itemize}
+Everything is known from the configuration: $\eta_t$ from the schedule (10\% warmup, linear decay to 0), $\lambda$ and
+$\sigma_0$ from the parametrization. There is no free parameter (\texttt{cluster/displacement\_model.py}).
+
+\textbf{Two limits.}
+\begin{itemize}
+  \item \emph{Free walk} ($\eta\lambda T \ll 1$): $\dW \approx \eta\sqrt{T}/\sigma_0$, with the depth exponent of $\eta$,
+        i.e.\ $\alpha-1$: the per-step exponent survives.
+  \item \emph{Decay-capped} ($\eta\lambda T \gtrsim 1$): the walk saturates at $\sqrt{\eta/2\lambda}$ (the AdamW
+        equilibrium of Kosson et al.), so $\dW \approx \sqrt{\eta/2\lambda}/\sigma_0$, whose depth exponent is set by
+        the \emph{decay rule}: 0 for ours (``relative'', $\lambda \propto m_L^{\alpha-1}$ like $\eta$),
+        $(\alpha-1)/2$ for CompleteP's ``coupled'', $\alpha-1$ for Kosson's ``independent''.
+\end{itemize}
+
+\textbf{The role of the number of steps $k$.} The number of steps $k$ enters, but as $\sqrt{k}$ (a walk), and only until
+the decay cap. If the 3{,}051 updates were aligned the displacement would be $k\eta/\sigma_0 = 95$--540 initial sizes;
+it is 1.8--5.5. The walk is what training does to these matrices, and the cap is what weight decay does to the walk.
+
+\subsection{Check}
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{displacement_model.png}
+\caption{\textbf{Left:} measured (dots) against the model (lines), $\eta_\text{base}=10^{-2}$. \textbf{Middle:} the
+model at $\alpha=\frac12$ under the three depth rules for the weight decay. \textbf{Right:} the model's depth exponent
+(depths 4--64) against the training horizon, with the LR centred by the duration rule $\eta\propto T^{-1/2}$ (the
+horizon ladder of the Jean-Zay plan).}\label{fig:model}
+\end{figure}
+
+\begin{center}\small
+\begin{tabular}{lcccccc}
+\toprule
+depth & 2 & 4 & 8 & 16 & 32 & 64 \\
+\midrule
+$\eta\lambda T$, $\alpha=\frac12$ (schedule mean) & 1.53 & 0.76 & 0.38 & 0.19 & 0.10 & 0.05 \\
+model, $\alpha=\frac12$ & 5.49 & 5.35 & 4.58 & 3.58 & 2.67 & 1.94 \\
+measured, $\alpha=\frac12$ & 5.51 & 4.94 & 4.08 & 3.11 & 2.38 & 1.76 \\
+\midrule
+$\eta\lambda T$, $\alpha=1$ & 1.53 & 1.53 & 1.53 & 1.53 & 1.53 & 1.53 \\
+model, $\alpha=1$ & 5.49 & 5.49 & 5.49 & 5.49 & 5.49 & 5.49 \\
+measured, $\alpha=1$ & 5.51 & 5.27 & 5.10 & 4.99 & 4.56 & 4.33 \\
+\bottomrule
+\end{tabular}
+\end{center}
+Exponents over depths 4--64: model $-0.38$, measured $-0.38$ ($\alpha=\frac12$); model $0.00$, measured $-0.08$
+($\alpha=1$). The model is 5--15\% above the measurement at intermediate depths, and misses the small $\alpha=1$
+decrease: the parts of the updates that are \emph{not} a random walk (gradient directions that persist, shrinking with
+depth) are not in it.
+
+\subsection{How strong the decay is}
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\linewidth]{wd_timescale.png}
+\caption{\textbf{Left:} $\eta\lambda T$ of the hidden matrices (schedule mean, $\eta_\text{base}=10^{-2}$) for the three
+depth rules; below 1 (grey) decay acts on less than one timescale. Horizontal: CompleteP's choice ($\tau_\text{EMA}=0.14$,
+3.55 in these units). \textbf{Right:} $e^{-\eta\lambda T}$, the shrink factor of decay alone over the run.}\label{fig:wd}
+\end{figure}
+At $\alpha=1$ every rule gives 1.53, half of CompleteP's choice. At $\alpha=\frac12$ our rule leaves the hidden matrices of
+depths 16--64 almost undecayed ($e^{-\eta\lambda T} = 0.83$--$0.95$). This is a confound in every $\alpha=\frac12$ against
+$\alpha=1$ comparison of the campaign, and the \texttt{sx\_wd} stage on Jean-Zay (coupled and independent rules at
+$\alpha=\frac12$, $\lambda = 0.25$ at both $\alpha$) tests it. The model predicts its displacement exponents:
+$-0.36$ (coupled) and $-0.42$ (independent) at $\eta_\text{base}=10^{-2}$.
+
+\section{Per module}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{displacement_modules.png}
+\caption{\textbf{Left column:} depth exponent of $\dW$ (depths 4--64, 95\% intervals) against the LR, per module; dotted:
+the per-step theory for the hidden matrices. \textbf{Right column:} $\dW$ against depth at $\eta_\text{base}=10^{-2}$.
+Top $\alpha=\frac12$, bottom $\alpha=1$. Q, K, V are the row blocks of \texttt{w\_qkv}, gate and up those of
+\texttt{w\_gate\_up}.}\label{fig:modules}
+\end{figure}
+
+\begin{center}\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{llccccccccc}
+\toprule
+$\alpha$ & $\eta_\text{base}$ & Q & K & V & attn out & MLP gate & MLP up & MLP down & embedding & readout \\
+\midrule
+$\frac12$ & $5\times10^{-3}$ & $-0.24$ & $-0.24$ & $-0.45$ & $-0.44$ & $-0.44$ & $-0.44$ & $-0.44$ & $+0.02$ & $+0.01$ \\
+$\frac12$ & $10^{-2}$ & $-0.29$ & $-0.29$ & $-0.45$ & $-0.44$ & $-0.39$ & $-0.42$ & $-0.42$ & $+0.02$ & $-0.01$ \\
+$\frac12$ & $2\times10^{-2}$ & $-0.33$ & $-0.33$ & $-0.30$ & $-0.30$ & $-0.30$ & $-0.31$ & $-0.30$ & $-0.00$ & $-0.01$ \\
+\midrule
+1 & $5\times10^{-3}$ & $-0.04$ & $-0.04$ & $-0.08$ & $-0.08$ & $-0.05$ & $-0.05$ & $-0.05$ & $+0.03$ & $+0.01$ \\
+1 & $10^{-2}$ & $-0.07$ & $-0.07$ & $-0.04$ & $-0.03$ & $-0.09$ & $-0.08$ & $-0.09$ & $+0.00$ & $-0.00$ \\
+1 & $2\times10^{-2}$ & $-0.06$ & $-0.05$ & $-0.03$ & $-0.02$ & $-0.09$ & $-0.13$ & $-0.09$ & $-0.00$ & $-0.00$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item \textbf{V, attention output, MLP} at $\alpha=\frac12$: close to $-\frac12$ at low LR, flatter at high LR, as the
+        model says (more LR, more decay, more capping).
+  \item \textbf{Embedding and readout}: exponent 0 at every LR. Their LR has no depth factor, and their displacement does
+        not depend on depth.
+  \item \textbf{Q and K} behave the other way: flatter at low LR ($-0.24$) than at high LR ($-0.33$), and they move most
+        at shallow depth (8--9 initial sizes at depths 2--4).
+  \item \textbf{At $\alpha=1$} every hidden matrix is within $0.13$ of 0; the MLP matrices drift lower near the edge.
+  \item The norm gains move by less than their initial size (0.3--0.6); the block gains are flatter than the
+        matrices at $\alpha=\frac12$.
+\end{itemize}
+
+\section{Attention logits}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{attn_logits.png}
+\caption{\textbf{Attention logits at the end of training} (\texttt{cluster/attn\_logit\_check.py}, 16 probe sequences of
+512 tokens; depthlab.model.attention\_logit\_stats). Left: largest $|q\cdot k\times\text{scale}|$ over all blocks against the
+LR (dotted: initialization, 0.08). Middle: mean attention entropy (5.3 nats at initialization). Right: largest logit of
+each block at $\eta_\text{base}=10^{-2}$ against its relative depth. Solid $\alpha=1$, dashed $\alpha=\frac12$; one GPU type
+per depth.}\label{fig:logits}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{A depth-independent logit target.} At $\eta_\text{base}=10^{-2}$ the median over blocks of the largest
+        logit per block is 17.5--20.7 at depths 8, 16, 32, 64 and both $\alpha$. The attention sharpens to the same
+        degree at every depth, from 0.08 at initialization. Since the logit is quadratic in Q and K, these matrices must
+        grow by an amount fixed by the task, not by the per-step LR: a target, not a walk. This explains their flatter
+        exponent, and why it is flattest at low LR (where reaching the target takes the largest share of the run);
+        the spectra of Section~\ref{sec:qk} confirm the coherent growth.
+  \item \textbf{Edges are logit blow-ups.}
+        \begin{itemize}
+          \item $\alpha=1$ at $4\times10^{-2}$, depths 16--64: largest logit $2.6$--$5.3\times10^3$, entropy 0.5--1.7
+                (at $2.8\times10^{-2}$: 36--91, 3.2--3.5). Depth 8 does not blow up at $4\times10^{-2}$ (31--57), as its
+                loss edge is above the grid.
+          \item $\alpha=\frac12$: depth 8 at $0.08$ ($1.3\times10^4$, entropy 0.67) and $0.113$ ($4.7\times10^4$, 0.01);
+                depth 16 at $0.08$ (704, 1.7); depth 32 at $0.113$ ($9.5\times10^3$, 0.19); depth 64 still 141 at
+                $0.113$. The blow-up LR rises with depth exactly like the $\alpha=\frac12$ stability edge.
+        \end{itemize}
+  \item \textbf{Sinks are small}: 0.007--0.024 everywhere, so they do not reveal the blow-up; the logits do.
+  \item \textbf{Inert blocks at $\alpha=1$, depth 64}: a few blocks in the lower third have largest logits $10^{-3}$--$0.7$,
+        i.e.\ nearly uniform attention after training. To be checked against the Jean-Zay runs, which log the logits of
+        every block at every evaluation.
+\end{itemize}
+\textbf{Consequence for the $\epsilon\times$QK-norm stage.} QK-norm caps exactly the quantity that blows up at the
+edges, and does not change the logit target of the optimum. Prediction: it raises the stability edges (most for
+$\alpha=1$) and leaves the optimum and its drift nearly unchanged.
+
+\section{Q and K: random walk or coherent growth?}\label{sec:qk}
+
+\textbf{Test} (\texttt{cluster/displacement\_spectra.py}). A random walk of many updates in varying directions spreads
+$W_T - W_0$ over many singular directions: stable rank $\|W_T-W_0\|_F^2/\sigma_1^2$ near that of a Gaussian matrix of
+the same shape (128 for $512\times512$, 199 for the $1408\times512$ MLP matrices; the initializations measure 128--130
+and 201--202; a synthetic walk of sign-like steps gives 130). Growth toward a target piles up in few directions (a
+synthetic rank-4 push gives 3).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{displacement_spectra.png}
+\caption{\textbf{Spectrum of the displacement $W_T - W_0$}, median over blocks, $\eta_\text{base}=10^{-2}$. Left and
+middle: stable rank against depth (dotted: Gaussian $512\times512$; the MLP matrices' Gaussian reference is 199). Right:
+share of $\|W_T-W_0\|_F^2$ in the top 8 singular directions, per block, depth 32, $\alpha=\frac12$.}\label{fig:spectra}
+\end{figure}
+
+\begin{center}\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lcccc}
+\toprule
+ & Q, K & V, attn out & MLP gate & MLP up, down \\
+\midrule
+stable rank of $W_T - W_0$ (all cells) & 4--17 & 21--43 & 7--33 & 16--65 \\
+share in the top 8 directions & 0.24--0.61 & 0.15--0.27 & 0.13--0.23 & 0.10--0.17 \\
+$\alpha=\frac12$, depth 32, $\eta=5\times10^{-3}$: stable rank / top-8 share & 4.2 / 0.61 & 37, 32 / 0.17 & 29 / 0.13 & 59, 46 / 0.10 \\
+$\alpha=\frac12$, depth 32, $\eta=2\times10^{-2}$: stable rank / top-8 share & 14 / 0.32 & 25, 21 / 0.26 & 17 / 0.17 & 49, 37 / 0.12 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{keybox}
+\textbf{Result: Q and K grow coherently, the other matrices mostly walk.}
+\begin{itemize}
+  \item \textbf{Q and K:} stable rank 4--17 (against 128), with 24--61\% of their displacement in 8 directions. They
+        are most concentrated exactly where their depth exponent is flattest: at low LR and at depth (depth 32,
+        $\alpha=\frac12$, $5\times10^{-3}$: stable rank 4.2, 61\% in 8 directions). This is the signature of growth toward
+        a target --- the depth-independent logit size of the previous section --- and it explains why the random-walk
+        exponent does not apply to them.
+  \item \textbf{V, attention output, MLP up and down:} 73--90\% of the displacement lies outside the top 8 directions, in
+        a broad bulk. The bulk is what the random walk describes, which is why the model gets their size right. They are
+        not a pure Gaussian walk (stable rank 16--65 against 128--199): a modest structured part sits on top.
+  \item \textbf{MLP gate} is in between, and becomes concentrated near the $\alpha=1$ edge (stable rank 6.8--7.6 at
+        $2\times10^{-2}$, depths 8 and 32).
+\end{itemize}
+\end{keybox}
+
+\section{Gradient norm}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{grad_norm.png}
+\caption{\textbf{Total gradient norm} (\texttt{cluster/xfer\_diagnostics.py}). Left: along training at
+$\eta_\text{base}=10^{-2}$ (solid $\alpha=1$, dashed $\alpha=\frac12$). Middle: mean over the last 10\% of steps against depth,
+at three LRs. Right: the same against the LR at depths 8, 32, 64.}\label{fig:grad}
+\end{figure}
+\begin{itemize}
+  \item Late in training the gradient norm is nearly the same at every depth (0.18--0.27 at $10^{-2}$), and falls with the
+        LR as $\eta^{-0.4}$; every depth lies on the same curve up to its edge, where it jumps by $10$--$10^3$.
+  \item It rises again in the second half of training, while the LR decays: the usual interplay of a decaying LR with
+        weight decay, not an instability.
+  \item \textbf{Why a uniform gradient norm is not a test of the tuning.} The total norm is dominated by parameters with
+        no depth factor (embedding, readout): under CompleteP each block's gradient carries $m_L^{-\alpha}$, so the
+        hidden part of the norm shrinks with depth at $\alpha=1$. And Adam's step does not depend on the gradient's size.
+        What tests the tuning is the loss against the LR and the per-module update ratios. The Jean-Zay runs log those
+        (\texttt{mon/<module>/upd\_ratio}, \texttt{disp\_init}, every 50 steps), with the attention and output logits at
+        every evaluation.
+\end{itemize}
+
+\section{Weight decay in the two recipes, and in the literature}\label{sec:recipes}
+
+\subsection{The two recipes}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lXX@{}}
+\toprule
+ & Recipe 1 (seed-transfer stages, 7--20 Nov.) & Recipe 2 (\texttt{xfer100m\_w512}, 20--25 Nov.) \\
+\midrule
+decayed matrices & hidden only & embedding, hidden, readout \\
+$\lambda$ & 0.1 & 0.1 \\
+width rule & $\lambda\,m_N$ (width 256 = base width: no effect) & $\lambda\,m_N$ on hidden and readout ($m_N = 2$) \\
+depth rule & \emph{coupled} (CompleteP's Table 1): $\lambda$ has no depth factor & \emph{relative}: $\lambda\,m_L^{\alpha-1}$ \\
+base depth, steps, schedule & 8; 1{,}525 steps; 10\% warmup, linear decay to $0.1\times$ & 2; 3{,}051 steps; 10\% warmup, linear decay to 0 \\
+centre $\eta_\text{base}$ & $4\times10^{-3}$ & $10^{-2}$ \\
+$\eta\lambda T$ of the hidden matrices (schedule mean, centre LR) & $\alpha=1$: 0.33 at every depth; $\alpha=\frac12$: 0.47 (depth 4) to 0.19 (depth 24) & $\alpha=1$: 1.53 at every depth; $\alpha=\frac12$: 1.53 (depth 2) to 0.05 (depth 64) \\
+Wang--Aitchison $\tau = 1/(\eta\lambda T)$ at the peak LR, $\alpha=1$ & 1.6 & 0.33 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+Recipe 1 had weak decay everywhere: about one tenth of CompleteP's choice ($\tau = 0.14$). Recipe 2 has about 40\%
+of it at $\alpha=1$, but almost none on the deep $\alpha=\frac12$ hidden matrices. Neither recipe follows the
+literature's rules in depth at $\alpha=\frac12$ (next subsection).
+
+\subsection{The literature's principles, and where each recipe stands}
+\begin{itemize}
+  \item \textbf{Wang \& Aitchison (2024).} AdamW's weights are an exponential moving average of the updates, over
+        $\tau_\text{iter} = 1/(\eta\lambda)$ iterations. Keep $\tau = \tau_\text{iter}/T$, the fraction of training that
+        average spans, fixed as model and data grow; with $\mu$P's LR $\propto 1/m_N$ this means $\lambda \propto m_N$.
+        \emph{Both recipes follow it in width.} Carried over to depth, it asks for $\eta\lambda$ to be the same at every
+        depth, i.e.\ the \emph{independent} rule. At $\alpha=\frac12$ recipe 1 (coupled) violates it by $m_L^{1/2}$ and
+        recipe 2 (relative) by $m_L$; at $\alpha=1$ every rule satisfies it.
+  \item \textbf{CompleteP (Dey et al.\ 2025).} Table 1: hidden decay $\times m_N$, no depth factor (\emph{coupled}). The
+        strength is set through Wang--Aitchison: $\tau_\text{EMA} = 0.14$ (their Figure 2 uses no decay). \emph{Recipe 1
+        uses CompleteP's depth rule, at one tenth of its strength.}
+  \item \textbf{Complete$^{(d)}$P (Mlodozeniec et al.\ 2025).} Table 1: hidden and readout decay $\times m_N$, embedding
+        unscaled (\emph{recipe 2 follows this}), no depth factor (coupled). For batch and horizon, $\eta$ and $\lambda$
+        both scale as $\sqrt{m_B/m_D}$ with iterations $\propto m_D/m_B$, so $\eta\lambda T$ is invariant: the same
+        principle as Wang--Aitchison, derived from the AdamW SDE.
+  \item \textbf{Kosson et al.\ (2025).} The equilibrium of a normalized weight under AdamW has size $\sqrt{\eta/2\lambda}$
+        and relative update $\sqrt{2\eta\lambda}$ per step. They find that \emph{independent} decay ($\eta\lambda$ fixed
+        across widths) is what stabilizes the update dynamics late in training, more than $\mu$P's LR rule.
+  \item \textbf{Our ``relative'' rule} ($\lambda\,m_L^{\alpha-1}$) is ours alone: it keeps the equilibrium \emph{size}
+        $\sqrt{\eta/2\lambda}$ depth-free, at the cost of the timescale. At $\alpha=\frac12$ that cost is the near-absence
+        of decay at depth (Figure~\ref{fig:wd}).
+\end{itemize}
+
+\subsection{The displacement in view of the decay: both recipes}
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{wd_recipes.png}
+\caption{\textbf{The random walk + decay model on both recipes} (\texttt{cluster/wd\_recipes.py}). Left: model against
+measurement, 1{,}327 recipe-1 runs (median over hidden tensors of the relative change, from the theory checks of
+15--16 November) and 110 recipe-2 runs; every run's model uses its own configuration, nothing is fitted. Middle:
+$\eta\lambda T$ of the hidden matrices at the centre LR. Right: displacement against depth at the centre LR, width 256
+(recipe 1) and 512 (recipe 2); lines: model.}\label{fig:recipes}
+\end{figure}
+\begin{itemize}
+  \item \textbf{One model, both recipes.} Correlation (log) 0.996 on recipe 1, 0.991 on recipe 2. The model is above the
+        measurement by a constant factor, 1.18 [1.15, 1.22] and 1.13 [1.08, 1.16] (median, quartiles): Adam's steps
+        diffuse a little less than unit steps. The recipe-1 theory checks recorded Adam's normalized update directly:
+        its RMS per entry is about 0.22 at the end of training, the $\sqrt{(1-\beta_1)/(1+\beta_1)} = 0.23$ the model
+        assumes for $\beta_1 = 0.9$.
+  \item \textbf{Exponents.} Recipe 1, width 256, centre LR: $\alpha=\frac12$ measured $-0.42$, model $-0.42$ (depths
+        4--24); $\alpha=\frac34$ $-0.19$ against $-0.21$; $\alpha=1$ $+0.03$ against 0. Recipe 2: $-0.38$ against $-0.38$.
+  \item \textbf{Why recipe 1 looked closer to the per-step theory.} The theory checks of 16 November found $L^{-0.49}$ at
+        $\alpha=\frac12$ (lowest LR) and concluded that the displacement ``scales as the parametrization predicts''.
+        The model shows why: with $\eta\lambda T$ of 0.2--0.5, recipe 1 is in the free-walk regime, where the per-step
+        exponent survives. Recipe 2's stronger decay at shallow depth caps the walk and flattens the exponent. The
+        per-step rule was never the end-of-training law; recipe 1 happened to be in the regime where the two
+        coincide.
+  \item \textbf{What the recipes' choices mean for transfer.} Under the relative rule at $\alpha=\frac12$, deep networks
+        get almost no decay, shallow ones some: the proxy and the target do not train under the same decay regime.
+        Under the independent rule (Wang--Aitchison and Kosson in depth) they would: same $\eta\lambda T$, same
+        position relative to the cap. That is the rule \texttt{sx\_wd} tests against ours.
+  \item \textbf{The horizon ladder}, as designed, keeps $\lambda$ fixed while $\eta \propto T^{-1/2}$, so $\eta\lambda T
+        \propto \sqrt{T}$, against both Wang--Aitchison and Complete$^{(d)}$P, who keep it fixed. Complete$^{(d)}$P's
+        horizon rule would also scale $\lambda \propto T^{-1/2}$. Either the ladder adopts that rule, so that only the
+        horizon changes, or the report of the ladder states the confound.
+\end{itemize}
+
+\section{Measured on every run: Adam's step, the decay factor and a depth threshold (26 November)}\label{sec:measured}
+
+\textbf{What is measured} (\texttt{cluster/wd\_shrinkage.py}, Ceremade CPU, every finished run of
+\texttt{xfer100m\_w512} and of the seed stages, plus every intermediate checkpoint that still holds Adam's moments).
+With $\eta_k$ the scheduled LR and $\lambda$ the decay of a role, AdamW gives
+$W_K = p_K W_0 - \sum_{k<K}\eta_k\big(\prod_{k<j<K}(1-\eta_j\lambda)\big)U_k$, with $p_K = \prod_{k<K}(1-\eta_k\lambda)$.
+\begin{itemize}
+  \item the shrinkage $S_T = \sum_k \eta_k\lambda$ and $p_T \approx e^{-S_T}$, exact from the configuration;
+  \item one step against the init, $\|\eta_k U_k\|_F/\|W_0\|_F = \eta_k\,\mathrm{rms}(U_k)/\sigma_0$, with $\mathrm{rms}(U)$
+        read from the moments $\hat m/(\sqrt{\hat v}+\epsilon)$ of the last update;
+  \item the displacement net of decay, $\|W_T - p_T W_0\|_F/\|W_0\|_F$ (the accumulated updates alone).
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{wd_shrinkage.png}
+\caption{$\eta_\text{base}=10^{-2}$. \textbf{Left:} $S_T$ of the hidden matrices under the three depth rules, and of
+embedding and readout; right axis $p_T$. \textbf{Middle:} one Adam step against the init at the peak LR: bound
+$\eta/\sigma_0$ (rms $U=1$, solid) and with the measured rms $U = 0.21$ (dashed). \textbf{Right:} hidden
+$\|W_T-p_TW_0\|/\|W_0\|$ and $\dW$ (they coincide), embedding, the walk model and $p_T$.}\label{fig:shrink}
+\end{figure}
+
+\begin{center}\small
+\begin{tabular}{lcccccc}
+\toprule
+depth & 2 & 4 & 8 & 16 & 32 & 64 \\
+\midrule
+$S_T$ hidden, $\alpha=\frac12$ (ours, relative) & 1.53 & 0.76 & 0.38 & 0.19 & 0.095 & 0.048 \\
+$p_T$, $\alpha=\frac12$ & 0.22 & 0.47 & 0.68 & 0.83 & 0.91 & 0.95 \\
+$S_T$ hidden, $\alpha=\frac12$, coupled / independent & 1.53 / 1.53 & 1.08 / 1.53 & 0.76 / 1.53 & 0.54 / 1.53 & 0.38 / 1.53 & 0.27 / 1.53 \\
+$S_T$ hidden, $\alpha=1$ (every rule); embedding, readout (every $\alpha$) & \multicolumn{6}{c}{1.53 at every depth ($p_T=0.22$)} \\
+\midrule
+one step, hidden, $\alpha=\frac12$, peak LR, measured rms $U$ & 0.075 & 0.053 & 0.038 & 0.027 & 0.019 & 0.013 \\
+one step, hidden, $\alpha=1$ & \multicolumn{6}{c}{0.075 at every depth (embedding, readout: 0.10)} \\
+\bottomrule
+\end{tabular}
+\end{center}
+$S_T$ scales linearly with $\eta_\text{base}$. The full table, every LR and module, is in
+\texttt{results/wd\_shrinkage/wd\_shrinkage.json}.
+
+\begin{keybox}
+\textbf{Results.}
+\begin{enumerate}[leftmargin=14pt]
+  \item \textbf{The decayed init is negligible.} $\|W_T - p_T W_0\|$ equals $\|W_T - W_0\|$ to 1\% at every depth, LR and
+        $\alpha$: the updates have accumulated to 1--20 initial norms and $p_T W_0$ is at most one. Decay acts by capping
+        the walk of the updates, not by removing the initialization.
+  \item \textbf{Adam's step is measured: rms $U = 0.21$.} Hidden matrices 0.20--0.22 (V 0.17--0.19), embedding 0.19,
+        readout 0.20, at depths 4, 8 and 64, both $\alpha$, steps 500--2{,}500 (8 checkpoints so far; job 65277 adds the
+        rest). This is the pure-noise value of Adam with $\beta_1=0.9$, $\sqrt{(1-\beta_1)/(1+\beta_1)} = 0.229$: per
+        coordinate, the gradient is dominated by minibatch noise, so $\hat v \approx \mathbb E g^2 \approx$ the noise
+        variance, and $\hat m$ is that noise averaged over $\approx 19$ steps. The step against the init is therefore
+        0.21 times the bound $\eta/\sigma_0$ (table).
+  \item \textbf{The walk's factor 0.9 follows.} Momentum-filtered noise is correlated over
+        $(1+\beta_1)/(1-\beta_1) = 19$ steps, so it diffuses as unit uncorrelated steps of size
+        $0.21\sqrt{19} = 0.92$. The measured displacement over the model is 0.88--0.94 in every bin of $S_T$ from 0 to 3
+        (477 runs). The ``unit steps, uncorrelated'' assumption of Section~\ref{sec:recipes}'s model is thus not an
+        approximation of convenience: it is what Adam does with noise-dominated gradients.
+  \item \textbf{Decay acts through $S_T$ alone.} Divided by the no-decay walk $\sqrt{\sum\eta_k^2}/\sigma_0$, every run
+        (both $\alpha$, all depths, LRs, the decay variants E2/E3 and the seed stages) falls on one curve $0.92\,f(S_T)$,
+        where $f$ is the model's decay factor for our schedule (Figure~\ref{fig:collapse}). Off the curve: above it at
+        small $S$ (deep, low-LR $\alpha=\frac12$: the coherent Q/K growth), below it at $S > 3$ (the highest LRs, near
+        the stability edge, where steps anti-correlate).
+  \item \textbf{Depth threshold.} Decay changes the displacement by less than 5\% for $S_T < 0.09$, 10\% for
+        $S_T < 0.19$, 20\% for $S_T < 0.40$. With our rule at $\alpha=\frac12$, $S_T = 1.53\,(\eta_\text{base}/10^{-2})
+        (2/L)$, so decay is negligible (5\%) beyond $L^* = 34\,(\eta_\text{base}/10^{-2})$ and minor (10\%) beyond
+        $16\,(\eta_\text{base}/10^{-2})$: at the $\alpha=\frac12$ optimum ($1.45\times10^{-2}$), $L^* \approx 50$ and 24.
+        Beyond $L^*$ all depths share one regime (free walk, the per-step exponent $-\frac12$ survives); below it the
+        decay compresses the shallow models, base depth 2 included, by up to $f(1.53) = 0.49$. At $\alpha=1$ there is no
+        threshold: $S_T$ is the same at every depth, so every depth has the same decay regime, set by $\eta_\text{base}$.
+        $S_T \propto T$ at fixed $\eta$, and $\propto\sqrt T$ in the horizon ladder, so $L^*$ grows with the horizon.
+\end{enumerate}
+\end{keybox}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{wd_collapse.png}
+\caption{\textbf{Left:} hidden $\|W_T - p_TW_0\|$ over the no-decay walk against $S_T$, every completed run; solid: the
+model's decay factor $f(S)$; dashed: $0.92\,f(S)$; vertical: 5\% and 10\% thresholds. \textbf{Middle:} measured over
+model, $\eta_\text{base}\le 2\times10^{-2}$. \textbf{Right:} per module over the walk model, $\alpha=\frac12$,
+$\eta_\text{base} = 10^{-2}$.}\label{fig:collapse}
+\end{figure}
+
+\textbf{Per module} (right panel, and \texttt{wd\_shrinkage.json}). MLP: 0.80--0.93 of the walk, the pure-noise value.
+V and attention output: 0.64--0.85, with a lower rms $U$ (0.17--0.19) and some step-to-step cancellation. Q and K:
+1.0--1.5 at $10^{-2}$, up to 2.4 at $\times0.35$ and depth 64 ($\alpha=\frac12$): a coherent drift on top of the noise,
+the same matrices whose displacement is low-rank (Section~\ref{sec:qk}). Near the $\alpha=1$ edge ($\times4$) the MLP falls to
+0.5--0.6: the steps cancel.
+
+\subsection{Why the theory does not predict a random walk, and what the literature says}
+\begin{itemize}
+  \item \textbf{What the theory controls.} $\mu$P and depth-$\mu$P (Yang \& Hu; Bordelon et al.; Yang et al., TP VI;
+        CompleteP) fix the size of \emph{one} update so that its effect on the activations, $\Delta W\,h$, is of the right
+        order, assuming the update is \emph{aligned} with the incoming activations (Yang, Simon \& Bernstein's spectral
+        condition). Their limits hold a fixed number of steps; they say nothing about how $T \to \infty$ steps add up,
+        and they measure the update by its action on $h$, not by its Frobenius norm.
+  \item \textbf{Where the walk comes from.} Per coordinate, a minibatch gradient of a $512\times512$ matrix has a small
+        signal-to-noise ratio. Adam normalizes each coordinate by $\sqrt{\hat v}$, i.e.\ by the noise, so $U$ is
+        normalized noise (rms 0.21, item 2) plus a small drift. Over $T$ steps the noise adds as $\sqrt T$ and the drift
+        as $T$; the Frobenius norm counts every coordinate, so it is dominated by the noise unless the per-coordinate
+        signal-to-noise ratio exceeds about $1/\sqrt{T_\text{eff}}$, with $T_\text{eff} = \min(T, 1/\eta\lambda)$.
+        The SDE view of Adam (Malladi et al., NeurIPS 2022) is this noise-dominated regime.
+  \item \textbf{The noise is functionally small.} A random-sign update acting on an activation adds coordinates with random
+        signs ($\propto\sqrt n$), an aligned one coherently ($\propto n$). So the walk dominates $\|\Delta W\|_F$ while
+        the low-rank coherent part dominates what the network computes. Everett et al.\ (ICML 2024) measured that this
+        alignment changes during training and per layer; Kosson et al.\ (arXiv:2510.19093, ICLR 2026) find that
+        $\mu$P's alignment assumptions hold only briefly at the start of LLM training, after which the relative update
+        size is set by the weight-decay equilibrium, which is what makes the LR transfer in width.
+  \item \textbf{Decay and the walk.} The equilibrium $\sqrt{\eta/2\lambda}$ per entry and the rotation
+        $\sqrt{2\eta\lambda}$ per step are derived for exactly this random-walk picture (Kosson, Messmer \& Jaggi,
+        ``Rotational equilibrium'', ICML 2024); Wang \& Aitchison (ICML 2025) read AdamW's weights as an EMA of the
+        updates over $1/(\eta\lambda)$ steps; Li, Lyu \& Arora (NeurIPS 2020) showed that the time to equilibrium scales
+        as $1/(\eta\lambda)$. Our $S_T$ is the number of such timescales in the run.
+  \item \textbf{The departures.} The Q/K excess is coherent growth toward the depth-independent logit size
+        (Section~\ref{sec:qk}). The deficit at high LR fits the river-valley picture (Wen et al., ICLR 2025): at a large
+        LR the iterate oscillates across sharp directions, successive steps cancel, and the walk is shorter.
+\end{itemize}
+
+\textbf{Open (needs runs).} The time-correlation of $U$ is inferred from rms $U$ and the end-point, not observed. A probe
+that logs, per module, rms $U_k$ and the coherence $\|\sum_{k\in w}U_k\|^2/\sum_{k\in w}\|U_k\|^2$ over windows
+$w = 1, 2, \ldots, 1024$ steps, in the bulk and in the top singular directions, would separate noise (flat at 19
+beyond the momentum time), coherent drift ($\propto w$) and oscillation ($< 19$). A batch-size arm tests the noise
+origin: a larger batch raises the per-coordinate signal-to-noise ratio, so rms $U$ should rise above 0.21 and the
+displacement above the walk.
+
+\section{What this changes}
+\begin{enumerate}[leftmargin=14pt]
+  \item \textbf{State depth-$\mu$P's predictions per step, not at the end.} After training, the measured exponents are
+        those of a capped random walk. The per-step rule is what the parametrization controls; the end-of-training
+        displacement also depends on the horizon, the LR and the weight-decay rule, through $\eta\lambda T$.
+  \item \textbf{Weight decay is part of the parametrization question.} At $\alpha=\frac12$ our rule switches decay off at
+        depth, and every $\alpha=\frac12$ result of recipe 2 carries that. \texttt{sx\_wd} (Jean-Zay) measures what
+        changes, and the model predicts the displacement exponents of each arm.
+  \item \textbf{Testable predictions} for the Jean-Zay stages, written before the runs:
+        \begin{itemize}
+          \item \texttt{sx\_wd}: displacement exponent at $\alpha=\frac12$, $\eta_\text{base}=10^{-2}$: $-0.36$ (coupled),
+                $-0.42$ (independent); at $\alpha = 1$ unchanged by the rule.
+          \item horizon ladder: $\alpha=\frac12$ exponent $-0.44$ (25M), $-0.41$ (50M), $-0.38$ (100M), $-0.33$ (200M),
+                $-0.28$ (400M tokens); $\alpha=1$ near 0 at every horizon.
+          \item \texttt{sx\_epsqk}: QK-norm raises the stability edges and leaves the optimum and its drift nearly
+                unchanged.
+        \end{itemize}
+  \item \textbf{Monitoring.} The per-module update and displacement ratios and the attention-logit statistics are now
+        logged by depthlab (\texttt{train.log\_module\_stats}, evaluation); a uniform gradient norm is not used as a
+        tuning check.
+\end{enumerate}
+
+\textbf{Caveats.} One seed; the model assumes unit-RMS, uncorrelated Adam steps. On 26 November rms $U$ was measured
+from intermediate checkpoints (0.21, the pure-noise value, whose momentum-correlated diffusion equals that of 0.92-size
+unit steps: Section~\ref{sec:measured}); the step-to-step correlation itself is inferred, not logged. Only the initial,
+final and a few intermediate weights are compared, so the time course of the displacement is inferred, not observed.
+
+\section*{Files}
+\small
+\begin{tabular}{@{}ll@{}}
+\texttt{cluster/weight\_displacement.py} & hidden displacement, fits, Figure~\ref{fig:disp} \\
+\texttt{cluster/displacement\_model.py} & random walk + decay model, Figure~\ref{fig:model} \\
+\texttt{cluster/displacement\_modules.py} & per module and LR, Figure~\ref{fig:modules} \\
+\texttt{cluster/xfer\_diagnostics.py} & $\eta\lambda T$ and gradient norm, Figures~\ref{fig:wd}, \ref{fig:grad} \\
+\texttt{cluster/attn\_logit\_check.py} & attention logits on the checkpoints, Figure~\ref{fig:logits} \\
+\texttt{cluster/displacement\_spectra.py} & stable rank of the displacement, Figure~\ref{fig:spectra} \\
+\texttt{cluster/wd\_recipes.py} & decay in both recipes, the model on both, Figure~\ref{fig:recipes} \\
+\texttt{cluster/wd\_shrinkage.py} & $S_T$, $p_T$, rms $U$, $\|W_T-p_TW_0\|$, collapse, Figures~\ref{fig:shrink}, \ref{fig:collapse} \\
+\texttt{depthlab/monitor.py}, \texttt{depthlab/model.py} & per-module and logit monitoring for new runs \\
+\end{tabular}
+
+\end{document}

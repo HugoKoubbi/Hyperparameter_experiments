@@ -1,0 +1,586 @@
+% Note: why W_Q and W_K are rescaled under muP / depth-muP, and what the effective scaling of the attention products is.
+% Heuristic (coordinate-size) derivation; Tensor Programs IV-VI make it rigorous. Matches the code's conventions
+% (depthlab/model.py: w_qkv is (3D, D), w_out is (D, D), heads are views of head_dim channels, n_heads = D / head_dim;
+% docs/parameterization_spec.md: hidden_matrix rule, model.attn_scale = inv_head_dim, residual multiplier m_L^-alpha).
+% Version 3 (23 Nov 2026): the width limit is D -> infinity at FIXED head_dim (more heads), as in the code. Version 2
+% modelled it as d -> infinity. The passages of version 2 that this changes are kept in red, each followed by the
+% corrected text.
+% Version 4 (23 Nov 2026): new Section 3 -- the 1/D scale freezes every head; general width analysis of
+% (W_Q, W_K, logit scale) under AdamW, its exact gauge symmetry, the classification of the muP choices, a muP-consistent
+% 1/D scale, the QK-norm and depth counterparts, and what the campaign can measure. Nothing of version 3 is withdrawn.
+% Build from this directory:
+%   latexmk -pdf -interaction=nonstopmode -halt-on-error attention_qk_scaling.tex && latexmk -c
+
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[english]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[a4paper,margin=2.2cm]{geometry}
+\usepackage[dvipsnames]{xcolor}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage[most]{tcolorbox}
+\usepackage{parskip}
+\usepackage{xurl}
+\usepackage{hyperref}
+
+\definecolor{DepthNavy}{HTML}{17324D}
+\definecolor{DepthCyan}{HTML}{DDEFF7}
+\definecolor{OldRed}{HTML}{C0141B}
+\hypersetup{colorlinks=true,linkcolor=DepthNavy,citecolor=DepthNavy,urlcolor=DepthNavy}
+
+\newtcolorbox{takeaway}{colback=DepthCyan,colframe=DepthNavy,boxrule=0.6pt,arc=2pt,left=6pt,right=6pt,top=4pt,bottom=4pt}
+\newtcolorbox{oldtakeaway}{colback=OldRed!4,colframe=OldRed,coltext=OldRed,boxrule=0.6pt,arc=2pt,left=6pt,right=6pt,top=4pt,bottom=4pt}
+
+% Previous text (version 2), kept for comparison.
+\newenvironment{before}{\par\begingroup\color{OldRed}\noindent\textbf{[Before]}\ }{\par\endgroup\medskip}
+\newcommand{\old}[1]{\textcolor{OldRed}{#1}}
+
+\newcommand{\Th}{\Theta}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\WQ}{W_Q}
+\newcommand{\WK}{W_K}
+\newcommand{\WV}{W_V}
+\newcommand{\WO}{W_O}
+\newcommand{\h}{^{(h)}}
+
+\title{\textbf{Scaling the attention matrices under $\mu$P and depth-$\mu$P}\\[2pt]
+\large Why $W_Q, W_K$ are rescaled, and the effective scaling of the attention products}
+\author{}
+\date{23 November 2026 (version 4)}
+
+\begin{document}
+\maketitle
+\vspace{-2.5em}
+
+\begin{tcolorbox}[colback=white,colframe=OldRed,boxrule=0.6pt,arc=2pt,left=6pt,right=6pt,top=4pt,bottom=4pt]
+\textbf{Correction.} Version 2 treated the width limit as if the head dimension $d$ grew with width, and built
+its argument for the $1/d$ attention scale on $d\to\infty$. That is not what the code does. The attention is
+multi-head, each head works in $d = $ \texttt{head\_dim} channels, and $d$ is \emph{fixed} when the width $D$ grows:
+\texttt{n\_heads = D / head\_dim}, so widening adds heads. The correct limit is $D\to\infty$, $H = D/d\to\infty$ at fixed
+$d$. With this modelling the logit scale $s$ is a width-independent constant, and $\WQ, \WK$ are rescaled for exactly
+the same reason as $\WV, \WO$. \old{Text in red} is version 2, kept for comparison; the black text after each red
+passage replaces it. Sections without red passages are unchanged.
+
+\textbf{Version 4} adds Section~\ref{sec:class}: the $1/D$ logit scale freezes every head, and a general width
+analysis of $(\WQ, \WK, s)$ classifies the parametrizations that satisfy $\mu$P, including a $\mu$P-consistent
+$1/D$ scale. It withdraws nothing from version 3, so it has no red text.
+\end{tcolorbox}
+
+\section*{Notation}
+
+Width (model dimension) $D$, head dimension $d$, number of heads $H$ with $D = Hd$, depth $L$. Width and depth
+multipliers $m_w = D/D_0$ and $m_L = L/L_0$ relative to a base model. \textbf{Width scaling is at fixed $d$}: $D$ and
+$H$ grow together, $d$ is a constant of the stage (64 in the base family, 32 in the deep one, 16 or 64 in the
+width $\times$ head-dim factorial). Residual-stream vectors $x, x' \in \R^D$ have $\Th(1)$ coordinates. As in
+\texttt{depthlab/model.py}, the attention parameters are four $D\times D$ matrices:
+\[
+  q = \WQ x,\qquad k = \WK x',\qquad v = \WV x',\qquad \WQ,\WK,\WV,\WO \in \R^{D\times D}.
+\]
+The heads are not separate parameters: $q, k, v \in \R^D$ are cut into $H$ consecutive slices of $d$ channels,
+\[
+  q = \big(q^{(1)}, \dots, q^{(H)}\big),\qquad q\h = \WQ\h x \in \R^d ,
+\]
+where $\WQ\h \in \R^{d\times D}$ is the block of $d$ rows of $\WQ$ that produces head $h$ (likewise $\WK\h, \WV\h$).
+Symmetrically, $\WO\h \in \R^{D\times d}$ is the block of $d$ columns of $\WO$ that reads head $h$. The logit of head
+$h$ only contracts its own slice:
+\[
+  \ell\h = \frac{1}{s}\, q^{(h)\top} k\h = \frac1s \sum_{a=1}^{d} q\h_a\, k\h_a ,
+\]
+\begin{before}
+with $s$ the attention scale ($s=\sqrt d$ in standard practice, $s=d$ under $\mu$P, \texttt{inv\_head\_dim} in the
+code).
+\end{before}
+with $s$ the attention scale: $s=d$ in the code (\texttt{inv\_head\_dim}), $s=\sqrt d$ in standard practice. Since $d$
+is fixed when $D$ grows, \emph{$s$ does not change with width} whichever convention is used.
+
+Hidden matrices are initialised with entries of variance $\sigma^2/\text{fan-in} = \sigma^2/D$, so $q, k, v$ have
+$\Th(1)$ coordinates at init. The optimiser is Adam(W). Everything below is a coordinate-size heuristic for one step;
+Tensor Programs IV--VI \cite{tp4,tp5,tp6} make it rigorous.
+
+\section{Why $W_Q$ and $W_K$ are rescaled at all}
+
+\subsection{They are ordinary hidden matrices}
+
+As far as width is concerned, $\WQ$ and $\WK$ need no special rule: they are $D\times D$ hidden matrices with fan-in
+$D$, exactly like $\WV$ and $\WO$. $\mu$P gives all four init variance $\propto 1/D$ and Adam LR $\propto 1/D$, which
+is the \texttt{hidden\_matrix} rule of \texttt{docs/parameterization\_spec.md}.
+
+The reason for the Adam LR $\propto 1/D$ is the same as for every hidden matrix. An Adam update $\Delta\WQ$ has
+$\Th(\eta_Q)$ entries and is (close to) low rank, with its row space aligned with the inputs $x$ it was computed on.
+So the change of each query coordinate,
+\[
+  \Delta q_a = \sum_{j=1}^{D} (\Delta\WQ)_{aj}\, x_j ,
+\]
+is a sum of $D$ \emph{correlated} terms of size $\eta_Q$, hence $\Th(\eta_Q\, D)$ by the law of large numbers.
+With $\eta_Q = \eta/D$ the query moves by $\Th(\eta)$ per coordinate at every width, which is the $\mu$P
+requirement. This is the only place where width enters the logits: through the fan-in $D$ of $\WQ$ and $\WK$, never
+through the per-head contraction.
+
+\subsection{The softmax does not protect them}
+
+It is tempting to think that $\WQ$ and $\WK$ could be exempt because they only reach the output through a softmax,
+which is bounded. But the bound is on the output of the softmax, not on its input. The softmax has two ways to fail as
+width grows:
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{Logits grow with width.} Attention saturates to one-hot, the softmax Jacobian goes to $0$ and the
+        head stops learning. This is the attention-entropy collapse that QK-norm is used to fix. Without the
+        $1/D$ Adam LR on $\WQ, \WK$, $\Delta q$ and $\Delta k$ grow like $D$ and this is what happens.
+  \item \textbf{Logit updates shrink with width.} Attention stays at its initial pattern: in the wide limit the model
+        never learns where to attend.
+\end{itemize}
+The $\mu$P requirement for the logits is therefore the same as for any feature: $\Delta\ell\h = \Th(1)$ per step,
+uniformly in width.
+
+\subsection{The logit contraction is over a fixed $d$}
+
+\begin{before}
+\textbf{The part that is specific to attention: the $1/d$.}
+The logit $\ell\h = \frac1s\sum_{a=1}^{d} q\h_a k\h_a$ is a contraction over the $d$ channels of one head, and
+\emph{no weight matrix owns it}: $k\h$ is an activation, not a parameter. The $1/\text{fan-in}$ that a weight
+matrix gets from its parameterisation is therefore missing, and it has to be supplied by hand through $s$. Note that
+the contraction length is $d$, not $D$: $\WQ$ and $\WK$ are $D\times D$, but the logits never contract the full
+$q^\top k$ over $D$ channels, only each head's slice.
+
+\textbf{At init.} $q\h$ and $k\h$ come from independent matrices, so the $d$ terms $q\h_a k\h_a$ are roughly
+independent with zero mean and $q^{(h)\top} k\h = \Th(\sqrt d)$ (central limit theorem). This is where $s=\sqrt d$
+comes from.
+
+\textbf{After an update.} [\dots] $\Delta q^{(h)\top} k\h = \Th(d)$ (law of large numbers, not CLT). [\dots] Hence
+$\Delta \ell\h = \Th(d/s)$, and $s = d$ is the only choice that keeps $\Delta\ell\h = \Th(1)$ as $d$ grows. With
+$s=\sqrt d$ the logit update is $\Th(\sqrt d)$: the LR has to shrink with $d$ to avoid saturation, so it does not
+transfer.
+
+\textbf{The readout analogy.} This is the same argument as for the $\mu$P output layer $f = w^\top z$,
+$w,z\in\R^D$: at init $f = \Th(\sqrt D)$, but once $w$ has been updated in the direction of $z$ the change is
+$\Th(D)$, so $\mu$P puts a $1/D$ multiplier on the readout instead of $1/\sqrt D$. In attention, $k\h$ plays the
+role of the readout vector and $q\h$ the role of the feature, with length $d$.
+\end{before}
+
+The logit $\ell\h = \frac1s\sum_{a=1}^{d} q\h_a k\h_a$ contracts the $d$ channels of one head. $\WQ$ and $\WK$ are
+$D\times D$, but the logits never contract the full $q^\top k$ over $D$ channels, only each head's slice, and the
+length of that slice does not grow with width.
+
+\paragraph{At init.} $q\h$ and $k\h$ come from independent matrices, so $q^{(h)\top} k\h = \Th(\sqrt d)$ and
+$\ell\h = \Th(\sqrt d/s)$: a constant of the base shape, the same at every width.
+
+\paragraph{After an update.} The gradient of the loss with respect to the query slice is
+\[
+  \frac{\partial \mathcal L}{\partial q\h} = \frac1s \sum_{j} \frac{\partial \mathcal L}{\partial \ell\h_j}\, k\h_j ,
+\]
+a combination of the keys of the same head, so $\Delta q\h$ is aligned with them and
+$\Delta q^{(h)\top} k\h = \Th(d)$; likewise for $q^{(h)\top}\Delta k\h$ and $\Delta q^{(h)\top}\Delta k\h$. Since
+$\Delta q\h, \Delta k\h$ are $\Th(1)$ per coordinate at every width (Section 1.1),
+\[
+  \Delta \ell\h = \Th\!\left(\frac{d}{s}\right) = \Th(1)\quad\text{in } D, \text{ for any constant } s .
+\]
+So the logits need \emph{no width-dependent factor}. $s$ is not a $\mu$P multiplier in this setup: it is a fixed
+constant of the base model, like an attention temperature, and the base and target models use the same value because
+they have the same $d$.
+
+\paragraph{No readout analogy.} The $\mu$P output layer needs $1/D$ instead of $1/\sqrt D$ because it contracts a
+vector whose length grows with width. The per-head logit contracts a vector of fixed length $d$, so the distinction
+between $1/d$ and $1/\sqrt d$ is a constant factor (8 at $d = 64$), absorbed in the tuned base hyperparameters.
+
+\begin{oldtakeaway}
+\textbf{[Before] Rule.} Every contraction whose two sides become correlated during training needs a normalisation by
+$1/(\text{its length})$. For a weight matrix the init variance and the $1/\text{fan-in}$ Adam LR provide it. The
+query--key product within a head is the one contraction in a transformer with no weight matrix on either side, so it
+needs the explicit $s=d$.
+\end{oldtakeaway}
+
+\begin{takeaway}
+\textbf{Answer at fixed $d$.} $\WQ$ and $\WK$ are rescaled for exactly the same reason as $\WV$ and $\WO$: they are
+$D\times D$ hidden matrices whose fan-in $D$ grows with width, and the bounded softmax does not exempt them. The
+per-head logit contracts a fixed number $d$ of channels, so it needs no width-dependent factor: $s$ is a constant.
+\end{takeaway}
+
+\subsection{Consequences}\label{sec:consequences}
+
+\begin{before}
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{It only matters if $d$ grows.} If $D$ grows by adding heads at fixed $d$, then $1/d$ and $1/\sqrt d$
+        differ by a constant and $\WQ, \WK$ are just ordinary hidden matrices. If $d$ grows (fixed $H$, or the
+        width $\times$ head-dim factorials of the seed-transfer campaign), $s=d$ is needed.
+  \item \textbf{Uniform attention at init.} With $s=d$ the initial logits are $\Th(\sqrt d/d) = \Th(1/\sqrt d)$, so
+        attention is uniform at init in the large-$d$ limit and the learned part of the logits dominates. This is why
+        $\mu$P suggests zero-initialising $\WQ$ \cite{tp5}: it changes nothing in the limit and makes it exact at
+        finite width.
+\end{itemize}
+\end{before}
+
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{Width transfer does not involve $s$.} In every width sweep of the campaign $d$ is fixed, so $1/d$
+        versus $1/\sqrt d$ is a constant factor on the logits and plays no role in whether the LR transfers across
+        width. What carries width transfer in attention is the $1/D$ init and Adam LR of the four $D\times D$ matrices.
+  \item \textbf{Where $s$ does matter: across head dimension.} The width $\times$ head-dim factorial (\texttt{var}:
+        $d = 16$ and $64$) and the deep family ($d = 32$ against $64$) compare different $d$. There the heuristic
+        $\Delta\ell\h = \Th(d/s)$ says that with $s = d$ the logit update per step does not depend on $d$, while with
+        $s = \sqrt d$ it grows like $\sqrt d$. This, not width, is the argument for \texttt{inv\_head\_dim} in the
+        code. It is a large-$d$ argument applied at $d = 16$--$64$, so it predicts a trend, not an exact invariance.
+  \item \textbf{The contraction length is $d$, not $D$.} A scale $1/D$ at fixed $d$ (one literal reading of
+        ``$Q^\top K/N$'' in CompleteP, see item~4 of \texttt{parameterization\_spec.md}) would give
+        $\Delta\ell\h = \Th(d/D) = \Th(1/H) \to 0$: attention would be frozen in the wide limit. (With a single head,
+        $d = D$ and the two readings coincide.) Section~\ref{sec:class} develops this.
+  \item \textbf{Attention is not uniform at init.} The initial logits are $\Th(\sqrt d/s)$, a width-independent
+        constant: with $s=d=64$ and $q,k$ coordinates of variance $\sigma_q^2,\sigma_k^2$, their standard deviation is
+        $\sigma_q\sigma_k/8$ at every width. Zero-initialising $\WQ$ is an option, not something the limit implies.
+  \item \textbf{Heads stay distinct.} Each head is a finite-$d$ object driven by its own random blocks
+        $\WQ\h, \WK\h, \WV\h$, so the heads remain random and different from each other as $H\to\infty$; $\WO$ averages
+        over them. In the $d\to\infty$ limit of version 2, each head's logits would become deterministic (law of large
+        numbers over $d$) and, the heads being exchangeable, all heads would follow the same dynamics.
+        Bordelon, Chaudhry and Pehlevan \cite{bordelonheads} analyse both limits.
+\end{itemize}
+
+\section{The effective form when there are several products}
+
+Write the attention layer as a sum over heads, each with two $D\times D$ matrices of rank at most $d$:
+\[
+  \mathrm{Attn}(X) = \sum_{h=1}^{H} \mathrm{softmax}\!\big(X\, W_{QK}\h\, X^\top\big)\, X\, W_{OV}^{(h)\top},
+  \qquad
+  W_{QK}\h = \frac{1}{s}\,\WQ^{(h)\top} \WK\h,\qquad W_{OV}\h = \WO\h \WV\h .
+\]
+The logits of head $h$ are the bilinear form $\ell\h = x^\top W_{QK}\h\, x'$. The full product
+$\WQ^\top\WK = \sum_h \WQ^{(h)\top}\WK\h$ never appears as such: each head uses only its own $d$-dimensional term.
+When width grows, the rank $d$ of each term is fixed and the number $H$ of terms grows.
+
+\paragraph{The value path $W_{OV}\h$.} This is a two-layer linear network, $x' \mapsto \WO\h\,\WV\h x'$ (after
+averaging over tokens with the attention weights, which sum to one and so need no rescaling), summed over heads. Each
+contraction is owned by a weight matrix: the sum over $D$ in $\WV x'$ by $\WV$ (fan-in $D$), and the sum over all
+$D = Hd$ concatenated head channels in $\WO(\cdot)$ by $\WO$ (fan-in $D$). The growing number of heads is therefore
+absorbed by $\WO$'s fan-in: the sum over $H$ heads is part of its contraction over $D$. So the per-matrix $\mu$P rule
+is enough, and
+\[
+  \Delta(\WO\WV) = \Delta\WO\,\WV + \WO\,\Delta\WV + \Delta\WO\,\Delta\WV
+\]
+has all three terms $\Th(1)$ on $x'$, with no extra multiplier.
+
+\paragraph{The logit path $W_{QK}\h$.} The condition is $x^\top \Delta W_{QK}\h\, x' = \Th(1)$, with
+\[
+  \Delta W_{QK}\h = \frac1s\Big(\Delta\WQ^{(h)\top} \WK\h + \WQ^{(h)\top} \Delta\WK\h + \Delta\WQ^{(h)\top} \Delta\WK\h\Big).
+\]
+\begin{before}
+Each factor is a block of a $D\times D$ hidden matrix and follows its per-matrix rule, which makes
+$\Delta q, \Delta k, q, k$ all $\Th(1)$ per coordinate. The inner contraction over the $d$ channels of the head is
+the one left unnormalised, and $s=d$ supplies it.
+\end{before}
+Each factor is a $d\times D$ block of a $D\times D$ hidden matrix and follows its per-matrix rule (fan-in $D$), which
+makes $\Delta q\h, \Delta k\h, q\h, k\h$ all $\Th(1)$ per coordinate at every width. The inner contraction is over
+the fixed $d$ channels of the head, so each of the three terms is $\Th(d/s)$, a width-independent constant. The
+per-matrix rule alone gives $\Delta\ell\h = \Th(1)$.
+
+\begin{oldtakeaway}
+\textbf{[Before] Effective form.} Per-matrix $\mu$P for the four $D\times D$ matrices $\WQ, \WK, \WV, \WO$ (init var.\
+and Adam LR $\propto 1/D$), plus one multiplier $1/d$ on the per-head contraction between $\WQ$ and $\WK$. The value
+product $\WO\WV$ needs nothing extra.
+\end{oldtakeaway}
+
+\begin{takeaway}
+\textbf{Effective form at fixed $d$.} Per-matrix $\mu$P for the four $D\times D$ matrices $\WQ, \WK, \WV, \WO$ (init
+var.\ and Adam LR $\propto 1/D$), and nothing else. The logit scale $s$ is a width-independent constant (it matters
+only when $d$ changes), and the growing number of heads is absorbed by the fan-in $D$ of $\WO$.
+\end{takeaway}
+
+\begin{center}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+ & contraction & owned by & normalisation \\
+\midrule
+$q = \WQ x$, $k = \WK x'$, $v = \WV x'$ & over $D$ & $\WQ, \WK, \WV$ & init $1/D$, Adam LR $1/D$ \\
+\old{$\ell\h = q^{(h)\top} k\h / s$} & \old{over $d$ (one head)} & \old{nobody} & \old{$s = d$} \\
+$\ell\h = q^{(h)\top} k\h / s$ & over $d$ (fixed) & nobody & constant $s$ \\
+$\sum_j A\h_{ij} v\h_j$ & over tokens & softmax weights & none (weights sum to $1$) \\
+$\WO\,[\text{heads}]$ & over $D = Hd$ & $\WO$ & init $1/D$, Adam LR $1/D$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section{The $1/D$ logit scale, and the $\mu$P parametrizations of attention}\label{sec:class}
+
+The $1/D$ bullet of Section~\ref{sec:consequences} can be pushed further. This section shows what the $1/D$ scale does
+to each head (\S\ref{sec:remark}), sets up a general width scaling of $(\WQ, \WK, s)$ and solves the $\mu$P conditions
+for it (\S\ref{sec:general}), lists the parametrizations that satisfy them at fixed $d$, among which a $\mu$P-consistent
+$1/D$ scale (\S\ref{sec:reps}), and gives the QK-norm (\S\ref{sec:qknorm}) and depth (\S\ref{sec:depthremark})
+counterparts. \S\ref{sec:measure} says what the campaign can measure. Write $\tau = 1/s$ for the logit multiplier, so
+$\ell\h = \tau\, q^{(h)\top}k\h$. As before, the optimiser is AdamW and the arguments are coordinate-size heuristics.
+
+\subsection{The remark: $1/D$ freezes every head}\label{sec:remark}
+
+Take the code's shapes ($d$ fixed, $H = D/d$) and the hidden rule for $\WQ, \WK$, so that $q\h, k\h, \Delta q\h,
+\Delta k\h$ all have $\Th(1)$ coordinates (Section~1.1), but set $\tau = 1/D$. Then
+\[
+  \ell\h_0 = \Th\!\Big(\frac{\sqrt d}{D}\Big) = \Th\!\Big(\frac{1}{H\sqrt d}\Big),
+  \qquad
+  \Delta\ell\h = \Th\!\Big(\frac{d}{D}\Big) = \Th\!\Big(\frac1H\Big)\ \text{per step},
+\]
+so after $T$ steps $|\ell\h_T - \ell\h_0| = O(T/H)$. At any fixed training horizon, as $H\to\infty$ every head of
+every layer stays at uniform causal attention, $A\h_{ij} \to \mathbb 1[j\le i]/i$, and the attention layer converges
+to a fixed linear token mixer:
+\[
+  \mathrm{Attn}(X)_i \;\longrightarrow\; \sum_{h} \WO\h \WV\h\, \bar x_i = \WO\WV\,\bar x_i,
+  \qquad \bar x_i = \frac1i \sum_{j\le i} x_j .
+\]
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{What is kept.} $\WV$ and $\WO$ still learn at the $\mu$P rate, through the product $\WO\WV$ applied to
+        the causal prefix mean $\bar x_i$. The MLPs and embeddings are unaffected.
+  \item \textbf{What is lost.} Any dependence of the mixing weights on content or position: no copy or induction
+        heads, no local attention. RoPE has no effect, since it acts only through the logits.
+  \item \textbf{The backward pass too.} The gradient that the logits send back to the residual stream through $\WQ$
+        and $\WK$ has the size of the logits (\S\ref{sec:general}, ``Backward''), so it is $\Th(1/H)$: the query--key
+        path stops contributing to the learning of earlier layers as well.
+\end{itemize}
+Since $1/D = (1/H)(1/d)$, this is \texttt{inv\_head\_dim} with $\WQ$ and $\WK$ each multiplied by $H^{-1/2}$, in their
+init \emph{and} in their per-step updates. It is an under-parametrization of $Q$ and $K$ by $\sqrt H$ each, not a
+different attention scale. The learning rate cannot repair it: under Adam the per-step $\Delta q$ is set by the LR
+alone, and an LR large enough to move the logits by $\Th(1)$ moves every other matrix in the block too much. At the
+widths the campaign runs, the logits are $D/d$ times colder than with \texttt{inv\_head\_dim} (4 at $D=256$, 16 at
+$D = 1024$, for $d = 64$), and they move $D/d$ times less per step.
+
+\subsection{General width scaling of $(\WQ, \WK, \tau)$}\label{sec:general}
+
+Let $D\to\infty$ with $d = \Th(D^\gamma)$ and $H = \Th(D^{1-\gamma})$, $\gamma\in[0,1]$. $\gamma = 0$ is the code (fixed
+$d$, more heads), $\gamma = 1$ a fixed number of heads. Measure every choice against the hidden rule with exponents
+$u_W, v_W$ for $W\in\{\WQ,\WK\}$ and a logit exponent $t$:
+\[
+  \text{init std of } W \propto D^{-1/2-u_W},\qquad
+  \text{Adam LR of } W \propto D^{-1-v_W},\qquad
+  \tau \propto D^{-t}.
+\]
+$u = v = 0$ is the hidden rule, $u = \infty$ a zero init. By the argument of Section~1.1, $q\h$ has coordinates of
+size $D^{-u_Q}$ at init and moves by $D^{-v_Q}$ per step; likewise $k\h$ with $u_K, v_K$. The initial logit is a sum of
+$d$ independent terms (central limit theorem); the three update terms are sums of $d$ aligned terms (law of large
+numbers, Section~1.3). Their sizes are $D^E$ with:
+\begin{center}
+\begin{tabular}{@{}lll@{}}
+\toprule
+term & size & exponent $E$ \\
+\midrule
+$\tau\, q_0^{(h)\top} k_0\h$ (init) & $\tau\sqrt d\, D^{-u_Q-u_K}$ & $E_0 = -t + \gamma/2 - u_Q - u_K$ \\
+$\tau\, \Delta q^{(h)\top} k\h$ & $\tau\, d\, D^{-v_Q-u_K}$ & $E_Q = -t + \gamma - v_Q - u_K$ \\
+$\tau\, q^{(h)\top} \Delta k\h$ & $\tau\, d\, D^{-u_Q-v_K}$ & $E_K = -t + \gamma - u_Q - v_K$ \\
+$\tau\, \Delta q^{(h)\top} \Delta k\h$ & $\tau\, d\, D^{-v_Q-v_K}$ & $E_{QK} = -t + \gamma - v_Q - v_K$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+The last row assumes $\Delta q\h$ and $\Delta k\h$ are correlated, which holds after the first few steps since each
+moves along the other ($\partial\mathcal L/\partial q\h \propto k\h$, $\partial\mathcal L/\partial k\h \propto q\h$). At
+$\gamma = 0$ the difference between $\sqrt d$ and $d$ is a constant and none of these alignment questions matter: the
+only width dependence is through $u, v, t$.
+
+\paragraph{Backward.} Head $h$ sends the gradient $g_{\ell\h}\,\tau\,\WQ^{(h)\top}k\h$ (plus the symmetric key term)
+to the residual stream, where $g_{\ell\h}$ is the gradient on its logit. For a residual gradient with coordinates
+$|g|$, at init $g_{\ell\h} = \Th(\sqrt d\,|g|)$ (a contraction of $\WO^{(h)\top}g$ with $v\h_j - \bar v\h$ over $d$
+channels), $\tau\,\WQ^{(h)\top}k\h$ has coordinates $\tau\sqrt d\, D^{-1/2-u_Q-u_K}$, and summing $H$ independent heads
+gives $\Th(|g|\,D^{E_0})$, using $dH = D$. The value path returns $\Th(|g|)$. So the share of the query--key path in the
+backward pass has the exponent $E_0$ of the initial logits, and its stability is covered by $E_0 \le 0$.
+
+\paragraph{Gauge symmetry.} Multiply $\WQ$ by $c = D^\theta$: its init std and Adam LR by $c$, its AdamW weight decay
+and Adam $\varepsilon$ by $1/c$, and $\tau$ by $1/c$. Then $\WQ' = c\,\WQ$ at every step and the logits, hence the
+whole training trajectory, are unchanged. By induction: the function is the same, the gradient of $\WQ'$ is the
+gradient of $\WQ$ divided by $c$, Adam's update $\text{LR}\cdot m/(\sqrt v + \varepsilon)$ is then multiplied by $c$
+exactly when $\varepsilon$ is divided by $c$, and decoupled decay $-\text{LR}\cdot\lambda\cdot W$ is multiplied by $c$
+exactly when $\lambda$ is divided by $c$. In exponents $(u_Q, v_Q, t)\mapsto(u_Q-\theta, v_Q-\theta, t+\theta)$, which
+leaves $E_0, E_Q, E_K, E_{QK}$ unchanged; likewise for $\WK$. So only gauge classes matter. (Under SGD the gauge is not
+exact, because the gradient scale enters the update.)
+
+\paragraph{Conditions.} Require
+\begin{itemize}[leftmargin=2.2em]
+  \item[(S)] \textbf{stability:} $E_0, E_Q, E_K, E_{QK} \le 0$, so neither the logits nor the backward pass blow up;
+  \item[(L)] \textbf{both matrices learn:} the update of $\WQ$ moves the logits by $\Th(1)$, i.e.
+        $\max(E_Q, E_{QK}) = 0$, and likewise $\max(E_K, E_{QK}) = 0$ for $\WK$.
+\end{itemize}
+
+\begin{tcolorbox}[colback=white,colframe=DepthNavy,boxrule=0.6pt,arc=2pt,left=6pt,right=6pt,top=4pt,bottom=4pt]
+\textbf{Proposition.} In the gauge $v_Q = v_K = 0$ (hidden-rule Adam LR for $\WQ, \WK$), (S) and (L) hold if and only if
+one of the following holds:
+\begin{itemize}[leftmargin=2.2em]
+  \item[(i)] \textbf{$\mu$P class:} $t = \gamma$ and $u_Q, u_K \ge 0$. That is, $\tau = \Th(1/d)$ and an init no larger
+        than the hidden rule. In an arbitrary gauge: $t = \gamma - v_Q - v_K$, $u_Q \ge v_Q$, $u_K \ge v_K$.
+  \item[(ii)] \textbf{lazy query--key:} $t = \gamma + \lambda$ and $u_Q = u_K = -\lambda$ with $0 < \lambda \le \gamma/2$.
+\end{itemize}
+\textit{Proof.} If $E_{QK} = 0$ then $t = \gamma$, so $E_Q = -u_K$, $E_K = -u_Q$ and $E_0 = -\gamma/2 - u_Q - u_K$, and (S)
+is $u_Q, u_K \ge 0$: case (i). If $E_{QK} < 0$, i.e.\ $t > \gamma$, then (L) needs $E_Q = E_K = 0$, i.e.\
+$u_Q = u_K = \gamma - t =: -\lambda < 0$, and $E_0 = \lambda - \gamma/2 \le 0$: case (ii). \hfill$\square$
+\end{tcolorbox}
+
+\paragraph{Reading the two classes.} In (i) the term $\Delta q^{(h)\top}\Delta k\h$ is $\Th(1)$: $q$ and $k$ change by
+as much as their init ($u = 0$) or more ($u > 0$, where the init part vanishes in the limit). This is feature learning
+of the query--key representations. In (ii) $q$ and $k$ change by a vanishing fraction $D^{-\lambda}$ of their init, so
+the logits move only linearly in $(\Delta\WQ, \Delta\WK)$: the query--key features are lazy, as the hidden features
+are in the NTK regime. A natural member of (ii), at $\lambda = \gamma/2$ and moved by the gauge to $u = 0$, is the
+standard scale $\tau = 1/\sqrt d$ with the hidden-rule init and the Adam LR of $\WQ, \WK$ divided by $\sqrt d$.
+
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{Corollary A (fixed $d$, the code).} At $\gamma = 0$ class (ii) is empty. Every stable parametrization in
+        which both $\WQ$ and $\WK$ drive the logits is gauge-equivalent to $\tau = \Th(1)$ with the hidden rule and an
+        init no larger than the hidden rule. At fixed $d$ there is no lazy alternative: a choice is either in the $\mu$P
+        class, frozen, or unstable. (Dropping (L) for one of the two matrices allows degenerate solutions, e.g.\
+        $\WK$ initialised $D^{t}$ times larger than the hidden rule and frozen as a large random projection while only
+        $\WQ$ learns.)
+  \item \textbf{Corollary B (the remark).} $\tau = 1/D$ is $t = 1$. In class (i) this needs $v_Q + v_K = \gamma - 1$: the
+        Adam LRs of $\WQ$ and $\WK$ must together be $D^{1-\gamma} = H$ times the hidden rule, with inits to match
+        ($u\ge v$), for instance $\sqrt H$ each. With the hidden rule ($u = v = 0$) all three update exponents equal
+        $\gamma - 1$, so $\Delta\ell = \Th(1/H)$, which is \S\ref{sec:remark}. Only with a fixed number of heads
+        ($\gamma = 1$) is $1/D$ the same as $1/d$.
+\end{itemize}
+
+\subsection{The $\mu$P parametrizations at fixed $d$}\label{sec:reps}
+
+Corollaries A and B give the following representatives. Base values $\sigma, \eta, \lambda, \varepsilon$ are those of
+the base model; every row also carries the depth factors of the code, Adam LR $\times m_L^{\alpha-1}$ and Adam
+$\varepsilon\times m_L^{-\alpha}$. ``Mult.'' is a forward multiplier on $q$ and on $k$ (applied to $\WQ x$ and $\WK x$).
+
+\begin{center}\small
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+ & $\tau$ & mult. & init std of $\WQ,\WK$ & Adam LR & AdamW WD & Adam $\varepsilon$ \\
+\midrule
+R1: code, \texttt{inv\_head\_dim} & $1/d$ & $1$ & $\sigma/\sqrt{m_w}$ & $\eta/m_w$ & $\lambda m_w$ & $\varepsilon/m_w$ \\
+R2: $1/D$, multiplier gauge & $1/D$ & $\sqrt{m_w}$ & $\sigma/\sqrt{m_w}$ & $\eta/m_w$ & $\lambda m_w$ & $\varepsilon/m_w$ \\
+R3: $1/D$, weight gauge & $1/D$ & $1$ & $\sigma$ & $\eta/\sqrt{m_w}$ & $\lambda \sqrt{m_w}$ & $\varepsilon\, m_w^{-3/2}$ \\
+R4: zero-init query & $1/d$ & $1$ & $\WQ$: $0$, $\WK$: $\sigma/\sqrt{m_w}$ & $\eta/m_w$ & $\lambda m_w$ & $\varepsilon/m_w$ \\
+\midrule
+\texttt{inv\_width} (frozen) & $1/D$ & $1$ & $\sigma/\sqrt{m_w}$ & $\eta/m_w$ & $\lambda m_w$ & $\varepsilon/m_w$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{R1} is the code: class (i) with $u_Q = u_K = 0$.
+  \item \textbf{R2} puts the missing $\sqrt H$ of Corollary B in forward multipliers, anchored at the base width:
+        $\sqrt{m_w}$ on $q$ and on $k$. A forward multiplier on a weight is a gauge transformation that adjusts the
+        effective LR, $\varepsilon$ and weight decay by itself, so nothing else changes. Since
+        $\tau\, m_w = 1/D_0$, R2 is literally the attention scale \emph{frozen at its base value} $1/D_0$: the
+        $\mu$P-consistent reading of ``$Q^\top K/N$'' is $N$ = the \emph{base} width. R2 is in the same class as R1 and
+        differs from it by the constant temperature $d/D_0$ ($\tfrac14$ for $D_0 = 256$, $d = 64$), a base hyperparameter.
+        Across head dimensions R1 keeps $\Delta\ell$ independent of $d$ and R2 does not
+        (Section~\ref{sec:consequences}), so R1 is the better representative where $d$ varies.
+  \item \textbf{R3} is R2 with the factor $\sqrt{m_w}$ moved into the weights by the gauge of \S\ref{sec:general}
+        ($c = \sqrt{m_w}$ on each of $\WQ, \WK$): it keeps the literal $\tau = 1/D$ at every width and trains exactly
+        like R2 under AdamW. Its $q, k$ coordinates grow like $\sqrt{m_w}$. With the default $\varepsilon = 10^{-16}$ the
+        $\varepsilon$ factor is immaterial. The equivalence fails with QK-norm (\S\ref{sec:qknorm}).
+  \item \textbf{R4} is class (i) with $u_Q = \infty$, the zero-init query of Tensor Programs V \cite{tp5}. The logits are
+        exactly $0$ at init at every width; at the first step only $\WQ$ moves ($\partial\mathcal L/\partial k\h
+        \propto q\h = 0$), and both move from the second step on. It is a different model from R1 but also $\mu$P. An
+        init smaller than the hidden rule by a power of width, $0 < u_Q < \infty$, has R4's limit.
+  \item \textbf{\texttt{inv\_width}} as implemented (\texttt{model.attn\_scale = inv\_width} with the hidden rule) is
+        Corollary B with $u = v = 0$: frozen. At $m_w = 1$ it coincides with R2 and R3.
+\end{itemize}
+
+\subsection{With QK-norm}\label{sec:qknorm}
+
+With QK-norm, $\hat q\h = g_q\odot q\h/\mathrm{rms}(q\h)$ has $\Th(1)$ coordinates whatever the scale of $\WQ$, so the
+weight gauge of \S\ref{sec:general} no longer reaches the logits and R3 stops working. The gains $g_q, g_k\in\R^d$ take
+over the role of the matrices: the gauge acts on them (init and Adam LR $\times c$, $\varepsilon\times 1/c$, no weight
+decay on gains) with $\tau\times 1/c$ for each. With $\tau = 1/D$, $\mu$P needs $c = \sqrt{m_w}$ on each gain: gains
+initialised at $\sqrt{m_w}$ instead of $1$, Adam LR $\sqrt{m_w}\, m_L^{\alpha-1}$, $\varepsilon\, m_w^{-1/2} m_L^{-\alpha}$,
+or, more simply, R2 ($\tau = 1/D_0$). With the gains at their code rule and $\tau = 1/D$, the logits are $\Th(1/H)$ at
+every step, now whatever the parametrization of $\WQ$ and $\WK$.
+
+\subsection{The depth counterpart}\label{sec:depthremark}
+
+The remark has a depth analogue that no gauge removes. When a block's logits move by $\Delta\ell$, its attention output
+moves by $\Th(\Delta\ell)$ (the softmax Jacobian is $\Th(1)$), and the residual branch multiplies that by $m_L^{-\alpha}$.
+The $L$ blocks' changes are aligned with the same loss gradient, so they add coherently, and the residual stream moves
+by $\Th(L\, m_L^{-\alpha}\,\Delta\ell)$ per step. Its stability caps the per-layer logit update at
+\[
+  \Delta\ell\h = O\big(L^{\alpha-1}\big)
+\]
+whatever the parametrization of $\WQ, \WK, \tau$. The cap comes from the residual budget, not from a redundancy, so
+it is not a gauge artefact. For $\alpha < 1$ each layer's attention patterns freeze as $L\to\infty$, the way each head
+freezes as $H\to\infty$ under $1/D$, at rate $L^{\alpha-1}$ ($L^{-1/2}$ at $\alpha = \tfrac12$) instead of $H^{-1}$. Only
+$\alpha = 1$ lets every layer's attention move by $\Th(1)$.
+
+\subsection{What the campaign can measure}\label{sec:measure}
+
+\paragraph{Existing data.} The \texttt{abl\_attn} arm ran \texttt{inv\_width} at width 256 ($d = 64$, logits 4 times
+colder than \texttt{inv\_head\_dim}), $\alpha = 1$, 4 seeds. At $L = 4$, the only depth in
+\path{results/seed_transfer/ablation/analysis.json}, its best loss is 3.976 against 3.949 for the baseline, and the
+vertex of its LR parabola is 0.54 times the centre LR (CI 0.52--0.56) against 0.48. At $m_w = 1$, \texttt{inv\_width},
+R2 and R3 are the same model, so this compares two base temperatures ($1/256$ against $1/64$), not two width
+scalings. It says nothing yet about frozen heads.
+
+\paragraph{Width test.} R1, \texttt{inv\_width} and R2 at widths 128, 256 and 512 with $d$ fixed, on the same LR
+grid. Predictions: R1 and R2 have LR optima that do not move with width, R2 offset by its temperature;
+\texttt{inv\_width} equals R2 at 256, is hotter at 128 and colder at 512, its loss gap to R2 grows with width and its
+LR optimum drifts upward.
+
+\paragraph{Direct probe.} The per-head attention entropy divided by its uniform value $\log i$. Under
+\texttt{inv\_width} it should approach $1$ as width grows, at every step. Under R1 and R2 it should not depend on width.
+
+\paragraph{Implementation check.} R2 and R3 should give the same trajectory up to floating point, since the gauge is
+exact under AdamW with the stated $\varepsilon$ and weight-decay factors. A short CPU run of both tests the gauge
+argument and the optimizer-group code.
+
+\begin{takeaway}
+\textbf{Summary at fixed $d$.} (1) The literal $1/D$ scale with the hidden rule freezes every head:
+$\Delta\ell = \Th(1/H)$, and the layer tends to the token mixer $\WO\WV\bar x$. (2) Up to an exact AdamW gauge, the stable
+parametrizations in which both $\WQ$ and $\WK$ drive the logits are $\tau = $ constant with the hidden-rule LR and an
+init no larger than the hidden rule; there is no lazy alternative. (3) A $\mu$P-consistent $1/D$ exists: $\sqrt{m_w}$ on
+$q$ and $k$, i.e.\ $\tau = 1/D_0$ (R2), or the same factor carried by the weights (R3). (4) In depth, the per-layer logit
+update is capped at $L^{\alpha-1}$ by the residual budget; only $\alpha = 1$ keeps every layer's attention learning.
+\end{takeaway}
+
+\section{Depth (depth-$\mu$P and CompleteP)}
+
+This section is unchanged: its argument never used $d\to\infty$. Section~\ref{sec:depthremark} shows that the cap on
+the per-layer logit update derived here cannot be removed by reparametrizing $\WQ, \WK$ or $s$.
+
+Each residual branch is multiplied by $m_L^{-\alpha}$, and every matrix inside a branch gets the Adam LR
+$\eta\, m_w^{-1}\, m_L^{\alpha-1}$ \cite{tp6,bordelon,completep}. $\WQ$ and $\WK$ need no separate depth factor: the
+logits are internal to a block, there is no sum over $L$ inside them, and the branch multiplier applies to the whole
+block output. Per step:
+\begin{gather*}
+  \Delta\WQ,\ \Delta\WK,\ \Delta\WV,\ \Delta\WO \;\sim\; m_L^{\alpha-1}
+  \quad\Longrightarrow\quad
+  \Delta\ell\h \sim m_L^{\alpha-1},\\
+  \text{change of the residual from one block} \;\sim\; m_L^{-\alpha}\, m_L^{\alpha-1} = m_L^{-1}.
+\end{gather*}
+Summed over $L$ blocks the residual moves by $\Th(1)$ for every $\alpha$, so the residual budget does not distinguish
+$\alpha=\tfrac12$ from $\alpha=1$. What distinguishes them is how much the \emph{inside} of each block moves, and there
+the relevant split is not $Q,K$ versus $V,O$ but linear versus nonlinear dependence on the parameters:
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{$\alpha = \tfrac12$.} $\Delta\ell\h \sim L^{-1/2}$: each block's attention pattern moves by a vanishing
+        amount, so the softmax is linearised around its current logits,
+        $A(\ell+\Delta\ell) = A(\ell) + J_A\,\Delta\ell + O(L^{-1})$. Each block becomes lazy with respect to its own
+        parameters. For the linear value path this only drops the second-order term $\Delta\WO\,\Delta\WV$. For the
+        softmax (and the MLP nonlinearity) it means the nonlinear part of the block's learning disappears in the limit.
+  \item \textbf{$\alpha = 1$ (CompleteP).} The per-block LR is $\Th(1)$ in depth, so the logits and the attention
+        patterns move by $\Th(1)$ in every layer. Keeping the nonlinear internals moving is CompleteP's
+        ``complete feature learning'' argument \cite{completep}.
+\end{itemize}
+
+\section{Remark: QK-norm}
+
+With QK-norm, $\hat q\h = g\odot q\h/\mathrm{rms}(q\h)$ per head and likewise for $k$, so the logits no longer depend
+on the scale of $\WQ$ and $\WK$; the Adam update of $\WQ$ only rotates each $q\h$. The logit scale is then set by the
+norm gains $g\in\R^d$ (or a fixed temperature), which take over the role of $s$.
+\begin{before}
+The $d$-contraction argument is unchanged: $\hat q\h$ and $\hat k\h$ still have $\Th(1)$ coordinates and become
+correlated, so $s = d$ is still the scale that keeps $\Delta\ell\h = \Th(1)$. In the code the gains have role
+\texttt{qk\_norm}: LR $m_L^{\alpha-1}$, no width factor.
+\end{before}
+$\hat q\h$ and $\hat k\h$ still have $\Th(1)$ coordinates and a fixed length $d$, so the logits are $\Th(1)$ at every
+width for any constant $s$. The gains have size $d$, which does not grow with width; this is why the code gives them
+role \texttt{qk\_norm} with LR $m_L^{\alpha-1}$ and no width factor. Section~\ref{sec:qknorm} gives the QK-norm version
+of the $1/D$ analysis.
+
+\begin{thebibliography}{9}\small
+\bibitem{tp4} G.~Yang and E.~J.~Hu. Tensor Programs IV: Feature learning in infinite-width neural networks. ICML 2021.
+\bibitem{tp5} G.~Yang, E.~J.~Hu et al. Tensor Programs V: Tuning large neural networks via zero-shot hyperparameter
+  transfer. arXiv:2203.03466, 2022.
+\bibitem{tp6} G.~Yang, D.~Yu, C.~Zhu and S.~Hayou. Tensor Programs VI: Feature learning in infinite-depth neural
+  networks. ICLR 2024.
+\bibitem{bordelon} B.~Bordelon, L.~Noci, M.~Li, B.~Hanin and C.~Pehlevan. Depthwise hyperparameter transfer in residual
+  networks: dynamics and scaling limit. ICLR 2024.
+\bibitem{bordelonheads} B.~Bordelon, H.~T.~Chaudhry and C.~Pehlevan. Infinite limits of multi-head transformer
+  dynamics. NeurIPS 2024.
+\bibitem{completep} N.~Dey et al. Don't be lazy: CompleteP enables compute-efficient deep transformers.
+  arXiv:2505.01618, 2025.
+\end{thebibliography}
+
+\end{document}

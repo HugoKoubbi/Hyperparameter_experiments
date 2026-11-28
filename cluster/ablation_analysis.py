@@ -128,25 +128,62 @@ def analyse_arm(runs, seeds, rng):
     return res
 
 
-def figure(out, path):
+BASE_LR = 4e-3  # the LR multipliers are relative to eta_base = 4e-3
+
+
+def alpha_tex(a):
+    return {0.5: "1/2", 0.75: "3/4", 1.0: "1"}.get(a, f"{a:g}")
+
+
+def figure(out, raw, path):
+    """Complete^(d)P house style (transfer_style): one panel per (arm, alpha), alpha = 1 first, every seed of the
+    analysis (seeds 0-3, complete at every LR) a dot coloured by depth, the smooth curve through the seed means, a
+    cross at the parabola vertex (best grid point at an edge). One y-range for every panel."""
     sys.path.insert(0, str(ROOT / "cluster"))
-    import seed_transfer_analysis as sta
     import seed_transfer_stage_s as S
+    import transfer_style as ts
+    from matplotlib.ticker import NullFormatter
     plt = S._plt()
+    ts.apply_rc()
+    colors = dict(zip(DEPTHS, ts.size_colors(len(DEPTHS))))
     arms = [k for k in out if k != "baseline_8seeds" and out[k]]
-    fig, axes = plt.subplots(1, len(arms), figsize=(3.2 * len(arms), 3.3), sharey=True, squeeze=False)
-    for ax, arm in zip(axes[0], arms):
-        for r in out[arm]:
-            for L, ls in zip(DEPTHS, ("--", "-")):
-                if L in r["depths"]:
-                    ax.plot(MULTS, r["depths"][L]["mean"], ls, marker="o", ms=3, lw=1.3, color=sta.ALPHA_COLOR[r["alpha"]],
-                            label=f"α = {r['alpha']:g}, L = {L}")
-        ax.set_xscale("log", base=2)
-        ax.set_title(arm, fontsize=9)
-        ax.set_xlabel("LR multiplier (× 4e-3)")
-        ax.grid(True, color=sta.GRID, linewidth=0.6)
-    axes[0][0].set_ylabel("final val loss, seed mean")
-    axes[0][0].legend(frameon=False, fontsize=6.5)
+    alphas = sorted({r["alpha"] for arm in arms for r in out[arm]}, key=lambda a: (a != 1.0, a))
+    panels = []
+    for a in alphas:
+        for arm in arms:
+            for r in out[arm]:
+                if r["alpha"] != a:
+                    continue
+                groups = []
+                for L in DEPTHS:
+                    p = r["depths"].get(L)
+                    if p is None:
+                        continue
+                    ok, loss, _ = cell(raw[arm], a, L, p["seeds"])
+                    groups.append({"label": str(L), "color": colors[L],
+                                   "x": np.tile(np.array(MULTS) * BASE_LR, len(ok)), "y": loss.ravel(),
+                                   "opt": None if p["vertex"] is None else p["vertex"] * BASE_LR})
+                panels.append((arm, a, groups, min(p["best_loss"] for p in r["depths"].values())))
+    ys = np.concatenate([g["y"] for _, _, gs, _ in panels for g in gs])
+    ymin, ymax = ys.min() - 0.05, 4.32  # one range: the arms' minima differ by up to 0.4 nats
+    ncol = 4
+    nrow = -(-len(panels) // ncol)
+    fig, axes = plt.subplots(nrow, ncol, figsize=(2.6 * ncol, 2.35 * nrow), squeeze=False)
+    for k, ax in enumerate(axes.flat):
+        if k >= len(panels):
+            ax.remove()
+            continue
+        arm, a, groups, best = panels[k]
+        ts.transfer_panel(ax, groups, legend_title="Depth", ymin=ymin, ymax=ymax,
+                          xlabel=r"learning rate $\eta_{base}$" if k + ncol >= len(panels) else None,
+                          ylabel="final validation loss" if k % ncol == 0 else None,
+                          title=f"{arm} ($\\alpha = {alpha_tex(a)}$)", legend_loc="best", min_note=False)
+        # the Min note bottom left (transfer_panel puts it bottom right, where some arms have their optimum)
+        ax.text(0.02, 0.02, f"Min: {best:.3f}", transform=ax.transAxes, ha="left", va="bottom", fontsize=6.5,
+                color=ts.MUTED)
+        ax.set_xlim(MULTS[0] * BASE_LR / 1.3, MULTS[-1] * BASE_LR * 1.3)
+        ax.set_xticks([2e-3, 4e-3, 8e-3], ["0.002", "0.004", "0.008"])
+        ax.xaxis.set_minor_formatter(NullFormatter())
     fig.tight_layout()
     for ext in ("png", "pdf"):
         fig.savefig(path.with_suffix("." + ext), dpi=200, bbox_inches="tight")
@@ -156,9 +193,9 @@ def figure(out, path):
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     rng = np.random.default_rng(0)
-    out = {}
+    out, raw = {}, {}
     for arm, stages in ARMS.items():
-        runs = runs_of(stages)
+        runs = raw[arm] = runs_of(stages)
         if arm == "baseline":
             out["baseline_8seeds"] = analyse_arm(runs, range(8), rng)
         out[arm] = analyse_arm(runs, range(4), rng) if runs else []
@@ -172,7 +209,7 @@ def main():
                               f"(n {len(p['seeds'])})" for L, p in r["depths"].items())
             print(f"{arm:16s} a{r['alpha']:<4g} drift {fmt(d.get('value'))} {np.round(d.get('ci') or [], 2).tolist()}"
                   f"  drift(eta_c) {fmt(dc.get('value'))}  |  {cells}")
-    figure(out, OUT / "figA1_ablation_landscapes")
+    figure(out, raw, OUT / "figA1_ablation_landscapes")
 
 
 if __name__ == "__main__":

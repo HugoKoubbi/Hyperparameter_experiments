@@ -16,6 +16,7 @@ from pathlib import Path
 import torch
 
 from . import checkpoint as ckpt
+from .init_state import load_init
 from .config import RunConfig, from_dict, validate
 from .data import fixed_windows
 from .model import Transformer, build_model
@@ -40,13 +41,14 @@ def _drift(z0: torch.Tensor, zt: torch.Tensor) -> dict:
 
 
 SINK = ".attn.attn_sink"
+LOGITS = ".attn.attn_logits"
 
 
 class _SinkTrace(dict):
-    """A trace that keeps only the attention-sink statistics, so a full-size forward stays cheap."""
+    """A trace that keeps only the attention-sink and attention-logit statistics, so a full-size forward stays cheap."""
 
     def __setitem__(self, key, value):
-        if key.endswith(SINK):
+        if key.endswith(SINK) or key.endswith(LOGITS):
             super().__setitem__(key, value)
 
 
@@ -55,14 +57,27 @@ def attention_sinks(model: torch.nn.Module, cfg: RunConfig) -> dict:
     """First-token attention per block on the fixed probe windows (Qiu et al. 2025's attention-sink measure).
 
     `attn_sink/<block>` is the mean over heads, probe sequences and query positions t >= 1 of the
-    attention probability on position 0; `attn_sink` averages the blocks. Uses no RNG.
+    attention probability on position 0; `attn_sink` averages the blocks. Also, per block, the attention logits
+    (model.attention_logit_stats): `attn_logit_max/<block>` the largest |q.k * scale| over heads and causal pairs,
+    `attn_logit_std/<block>` their sd (mean over heads), `attn_entropy/<block>` the mean attention entropy (nats);
+    `attn_logit_max` is the largest over blocks, `attn_entropy` the mean. Uses no RNG.
     """
     length = min(cfg.data.probe_length, cfg.model.context_length)
     x, _, _ = fixed_windows(cfg.data.manifest, "val", cfg.data.probe_sequences, length)
     trace = _SinkTrace()
     model(x.to(next(model.parameters()).device), trace)
-    per_block = {f"attn_sink/{key.removesuffix(SINK)}": value.mean().item() for key, value in trace.items()}
-    return {"attn_sink": sum(per_block.values()) / len(per_block), **per_block}
+    per_block = {f"attn_sink/{key.removesuffix(SINK)}": value.mean().item() for key, value in trace.items()
+                 if key.endswith(SINK)}
+    logits = {key.removesuffix(LOGITS): value for key, value in trace.items() if key.endswith(LOGITS)}
+    out = {"attn_sink": sum(per_block.values()) / len(per_block), **per_block}
+    if logits:
+        out["attn_logit_max"] = max(v[:, 0].max().item() for v in logits.values())
+        out["attn_entropy"] = sum(v[:, 2].mean().item() for v in logits.values()) / len(logits)
+        for b, v in logits.items():
+            out[f"attn_logit_max/{b}"] = v[:, 0].max().item()
+            out[f"attn_logit_std/{b}"] = v[:, 1].mean().item()
+            out[f"attn_entropy/{b}"] = v[:, 2].mean().item()
+    return out
 
 
 @torch.no_grad()
@@ -70,7 +85,7 @@ def probe_report(run_dir: Path, target: Path | None = None, reference: str = "in
     run_dir = Path(run_dir)
     target = target or ckpt.latest_full(run_dir)
     tgt = ckpt.load(target, "full")
-    ref = ckpt.load(run_dir / "snapshots" / reference, "weights")
+    ref = load_init(run_dir) if reference == "init" else ckpt.load(run_dir / "snapshots" / reference, "weights")
     cfg = from_dict(tgt["config"])
     validate(cfg)
     if ref["config_hash"] != tgt["config_hash"]:
@@ -92,6 +107,8 @@ def probe_report(run_dir: Path, target: Path | None = None, reference: str = "in
         position = None if block is None else (loop or 0) * depth + block
         rel_depth = None if position is None else (position / (applied - 1) if applied > 1 else 0.0)
         where = {"name": key, "loop": loop, "block": block, "relative_depth": rel_depth}
+        if key.endswith(LOGITS):  # summary statistics, not an activation
+            continue
         if key.endswith(SINK):  # per-head probabilities, not an activation: reported as values, not drift
             sinks.append({**where, "ref": trace0[key].mean().item(), "target": trace_t[key].mean().item(),
                           "target_per_head": trace_t[key].tolist()})
