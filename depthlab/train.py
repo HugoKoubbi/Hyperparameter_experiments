@@ -23,7 +23,7 @@ from .data import TokenStream, fixed_windows, load_manifest
 from .model import build_model, lm_loss, z_loss_term
 from .optim import build_optimizer, check_groups, lr_scale, set_lr
 from .parameterization import format_report, init_parameters, parameterization_report, scaling_for
-from .monitor import ModuleMonitor
+from .monitor import ModuleMonitor, group_of
 from .probe import attention_sinks
 
 
@@ -242,14 +242,27 @@ def train(cfg: RunConfig | None, run_dir: Path, resume: bool = False, overrides:
     _set_status(run_dir, "running", step=step)
     model.train()
     start = time.perf_counter()
-    noise = {"micro": 0.0, "full": 0.0, "n": 0}  # gradient-noise sums since the last logged step
+    # Gradient-noise sums since the last logged step, per module group (depthlab.monitor.group_of). "micro": squared
+    # norm of each microbatch's own gradient, averaged over every microbatch of the step (g_k = difference of the
+    # accumulated gradient before and after microbatch k, kept in noise_prev: one fp32 copy of the parameters);
+    # "full": squared norm of the step's full-batch gradient, before clipping. E|g_b|^2 = |G|^2 + tr(Sigma)/b.
+    noise_named = ([(group_of(n)[0], p) for n, p in model.named_parameters() if p.requires_grad]
+                   if t.log_grad_noise else [])
+    noise_groups = sorted({g for g, _ in noise_named})
+    noise_index = [noise_groups.index(g) for g, _ in noise_named]
+    noise_prev = [torch.zeros_like(p, dtype=torch.float32) for _, p in noise_named]
+    noise = {"micro": torch.zeros(len(noise_groups), dtype=torch.float64, device=device),
+             "full": torch.zeros(len(noise_groups), dtype=torch.float64, device=device), "n": 0}
     try:
         while step < total_steps:
             scale = lr_scale(tokens, cfg)
             set_lr(optimizer, cfg.optim.lr, scale)
 
             loss_sum = torch.zeros((), device=device)
-            noise_first = True
+            if t.log_grad_noise:
+                step_micro = torch.zeros(len(noise_groups), dtype=torch.float64, device=device)
+                for prev in noise_prev:
+                    prev.zero_()
             for _ in range(accum):
                 x, y = stream.batch(cursor, mb)
                 cursor += mb
@@ -262,18 +275,26 @@ def train(cfg: RunConfig | None, run_dir: Path, resume: bool = False, overrides:
                 del logits
                 scaler.scale(objective / accum).backward()
                 loss_sum += loss.detach()
-                if t.log_grad_noise and noise_first:
-                    # the accumulated gradient is g_1 / accum here: squared norm of one microbatch's gradient
-                    noise["micro"] += (float(sum(p.grad.float().pow(2).sum() for p in params if p.grad is not None))
-                                       * accum**2 / scaler.get_scale() ** 2)
-                    noise_first = False
+                if t.log_grad_noise:
+                    # the accumulated gradient grew by g_k * scale / accum: squared norm of this microbatch's gradient
+                    unit = (accum / scaler.get_scale()) ** 2
+                    for i, (_, p), prev in zip(noise_index, noise_named, noise_prev):
+                        if p.grad is not None:
+                            step_micro[i] += (p.grad.float() - prev).pow(2).sum().double() * unit
+                            prev.copy_(p.grad)
 
             clip = cfg.optim.grad_clip
             scaler.unscale_(optimizer)  # no-op unless fp16
+            if t.log_grad_noise:
+                step_full = torch.zeros(len(noise_groups), dtype=torch.float64, device=device)
+                for i, (_, p) in zip(noise_index, noise_named):
+                    if p.grad is not None:
+                        step_full[i] += p.grad.float().pow(2).sum().double()
             grad_norm = torch.nn.utils.clip_grad_norm_(params, clip if clip is not None else float("inf"))
             skipped = fp16 and not torch.isfinite(grad_norm).item()
             if t.log_grad_noise and not skipped:
-                noise["full"] += float(grad_norm) ** 2
+                noise["micro"] += step_micro / accum
+                noise["full"] += step_full
                 noise["n"] += 1
             watch = monitor is not None and not skipped and monitor.due(step + 1)
             if watch:
@@ -308,10 +329,17 @@ def train(cfg: RunConfig | None, run_dir: Path, resume: bool = False, overrides:
                 if t.log_grad_noise and noise["n"]:
                     # B_small = microbatch tokens, B_big = global batch tokens; |G|^2 and tr(Sigma) follow from
                     # E|g_B|^2 = |G|^2 + tr(Sigma)/B (McCandlish et al. 2018, App. A)
-                    record.update(grad_sq_micro=noise["micro"] / noise["n"], grad_sq_full=noise["full"] / noise["n"],
+                    # per group: grad_sq_micro/<group>, grad_sq_full/<group>; the totals are their sums. Since 28 Nov.
+                    # 2026 grad_sq_micro averages every microbatch (before: the first one only; same expectation).
+                    micro, full = (noise["micro"] / noise["n"]).tolist(), (noise["full"] / noise["n"]).tolist()
+                    record.update(grad_sq_micro=sum(micro), grad_sq_full=sum(full),
                                   grad_noise_steps=noise["n"], micro_tokens=mb * cfg.model.context_length,
                                   batch_tokens=gbt)
-                    noise.update(micro=0.0, full=0.0, n=0)
+                    record.update({f"grad_sq_micro/{g}": v for g, v in zip(noise_groups, micro)})
+                    record.update({f"grad_sq_full/{g}": v for g, v in zip(noise_groups, full)})
+                    noise["micro"].zero_()
+                    noise["full"].zero_()
+                    noise["n"] = 0
                 if fp16:
                     record.update(loss_scale=scaler.get_scale(), skipped_steps=skips["since_log"],
                                   skipped_total=skips["total"])

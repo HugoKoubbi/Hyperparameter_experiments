@@ -1,0 +1,274 @@
+% Build from this directory with latexmk -pdf -interaction=nonstopmode -halt-on-error attention_depth_and_adamh.tex
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[english]{babel}
+\usepackage{lmodern,microtype}
+\usepackage[a4paper,top=23mm,bottom=22mm,left=23mm,right=23mm,headheight=15pt,footskip=25pt]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{array,booktabs,tabularx}
+\usepackage{enumitem,fancyhdr,lastpage,parskip,titlesec,xcolor,xurl}
+\usepackage{hyperref}
+
+\definecolor{Navy}{HTML}{17324D}
+\definecolor{Blue}{HTML}{24658C}
+\definecolor{Slate}{HTML}{4D5963}
+\hypersetup{colorlinks=true,linkcolor=Blue,urlcolor=Blue,
+  pdftitle={Attention depth scaling and AdamH},pdfsubject={Theory and experiment guide for depthlab}}
+\titleformat{\section}{\Large\bfseries\color{Navy}}{\thesection}{0.55em}{}
+\titleformat{\subsection}{\normalsize\bfseries\color{Navy}}{}{0em}{}
+\titlespacing*{\section}{0pt}{0.85em}{0.45em}
+\titlespacing*{\subsection}{0pt}{0.65em}{0.25em}
+\setlist{topsep=3pt,itemsep=3pt,parsep=0pt,leftmargin=*}
+\setlength{\parskip}{0.52em}
+\setlength{\emergencystretch}{1.25em}
+\renewcommand{\arraystretch}{1.2}
+\raggedbottom
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\small\color{Slate}\texttt{depthlab}}
+\rhead{\small\color{Slate}Theory and experiment guide}
+\cfoot{\small\color{Slate}\thepage\ / \pageref*{LastPage}}
+\renewcommand{\headrulewidth}{0.3pt}
+
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fnorm}[1]{\lVert #1\rVert_{\mathrm F}}
+\newenvironment{sourceblock}{\par\smallskip\small\color{Slate}}{\par}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+
+\begin{document}
+
+{\huge\bfseries\color{Navy}Attention depth scaling and AdamH\par}
+\smallskip
+{\large\color{Slate}Why Q and K share the hidden learning rate, and how to tune a decay-free experiment\par}
+
+\section{How Q, K and V change the residual stream}
+
+Q and K determine \emph{which values} attention reads. V determines \emph{what those values contain}. An optimizer step on any of the three can change what a block writes to the residual stream, so the depth rule applies to all of them.
+
+\subsection{Forward scaling}
+
+Suppress the batch and head axes. In one head with $T$ tokens, $Q,K,V\in\mathbb R^{T\times d_h}$. Here Q and K are the activations after optional QK-norm and RoPE. In recipe~2 the dot-product scale is $c=1/d_h$. With causal mask $M$, the attention logits $S$ and probabilities $P$ have shape $T\times T$.
+\[
+S=cQK^\top+M,\qquad P=\operatorname{softmax}_{\text{row}}(S),\qquad Y=PV.
+\]
+After concatenating the heads and applying $W_O$, the block adds the result with scale $b=m_L^{-\alpha}$.
+\[
+h^+=h+b\,\operatorname{Concat}_{\text{heads}}(Y)W_O^\top,
+\qquad m_L=\frac{L}{L_0}.
+\]
+The code counts block applications in $L$, including repeated applications of looped blocks. At fixed Q and K, $P(bV)=b(PV)$, so V can carry the forward scale in ordinary attention. Scaling Q or K inside the dot product changes the softmax temperature. The implementation multiplies the output at the residual addition.
+
+\subsection{Parameter updates}
+
+Hold the block input and output projection fixed and take a first-order perturbation on the unmasked positions.
+\begin{align*}
+\delta Y &= P\,\delta V+\delta P\,V,\\
+\delta P &= J_{\mathrm{softmax}}(S)\big[c\,(\delta Q\,K^\top+Q\,\delta K^\top)\big].
+\end{align*}
+The V term changes the content. The Q and K term redistributes the weights on existing values. For example, changing a query's probabilities from $(0.5,0.5)$ to $(0.6,0.4)$ changes the output by $0.1(V_1-V_2)$ even with both values fixed. Both terms pass through $W_O$ and acquire $b$ at the residual addition. An update to $W_O$ acquires that factor as well.
+
+Write $A$ for the unscaled branch and $G$ for the loss gradient arriving at its residual addition. By the chain rule, $\nabla_{W_i}\mathcal L=b(D_{W_i}A)^*G$ for each of Q, K, V and O. If a positive scalar multiplies a whole gradient history, Adam's first moment and square root of its second moment inherit the same scalar. It approximately cancels when $\epsilon$ is small relative to $\sqrt{\hat v}$. The raw gradient's factor $b$ and the configured learning rate therefore play separate roles.
+
+\begin{sourceblock}
+Implementation in \path{depthlab/model.py} and \path{depthlab/parameterization.py}.
+\end{sourceblock}
+
+\clearpage
+\section{Where the depth learning rate comes from}
+
+At fixed width, suppose a small hidden-weight step of size $r$ changes each unscaled branch by $O(r)$ and the downstream Jacobians preserve this order. Each residual contribution changes by $O(br)$. Summing magnitudes gives a network-level scale of $O(Lbr)$, attained in order when contributions align. Keeping this scale order one yields
+\[
+r\propto\frac{1}{Lb}\propto m_L^{\alpha-1}\equiv D_L
+\qquad\text{at fixed }L_0.
+\]
+This motivates the shared exponent for every matrix inside a residual branch. Actual sensitivity depends on the softmax, the downstream Jacobians and how changes from different layers add. CompleteP uses this hidden-weight exponent for AdamW. HyperP derives the same depth scaling when the update and weight norms are both normalized.
+
+\subsection{Factors in recipe 2}
+
+\begin{tabularx}{\linewidth}{@{}l c Y@{}}
+\toprule
+Quantity & Factor & Where it applies \\
+\midrule
+Forward branch output & $b=m_L^{-\alpha}$ & Attention and MLP outputs at the residual adds \\
+AdamW hidden LR & $D_L/m_w$ & All attention and MLP matrices \\
+AdamH hidden trial step & $D_L$ & Same matrices, measured relative to their radii \\
+AdamH readout trial step & $1$ & Single readout outside the residual stack \\
+\bottomrule
+\end{tabularx}
+
+Here $m_w=\mathrm{width}/\mathrm{base\ width}$. The table assumes the default module factors and fixed batch and training horizon.
+
+\begin{tabularx}{\linewidth}{@{}Y cc cc@{}}
+\toprule
+& \multicolumn{2}{c}{Depth 8} & \multicolumn{2}{c}{Depth 64} \\
+\cmidrule(lr){2-3}\cmidrule(l){4-5}
+With $L_0=2$ & Forward $b$ & LR $D_L$ & Forward $b$ & LR $D_L$ \\
+\midrule
+$\alpha=1$ & $0.25$ & $1$ & $0.03125$ & $1$ \\
+$\alpha=1/2$ & $0.5$ & $0.5$ & $0.177$ & $0.177$ \\
+\bottomrule
+\end{tabularx}
+
+At $\alpha=1/2$ the two exponents happen to coincide. At $\alpha=1$ the forward multiplier shrinks with depth while the LR factor stays at one.
+
+\subsection{What a V-only learning-rate rule would test}
+
+At $\alpha=1/2$, applying $D_L$ only to V within Q/K/V would raise the Q/K-to-V LR ratio by $\sqrt{m_L}$. That favors faster changes in routing as depth increases. It could help when Q and K under-update, or sharpen attention too quickly. The repo's displacement study observed different Q/K behavior from V and large logits near the AdamW stability edge. A controlled test would measure validation loss, attention logits and entropy, and the movements of Q, K and V separately.
+
+AdamH normalizes the Q, K and V slices of \code{w_qkv} separately, with a radius for each slice and a shared LR coefficient. The configured attention multiplier also applies to \code{w_out}. A V-only experiment would require different coefficients for the packed slices or separate optimizer parameters.
+
+\begin{sourceblock}
+\href{https://arxiv.org/html/2505.01618v4}{CompleteP, Table 1 and Appendix C} and \href{https://arxiv.org/html/2603.28743v1#S3.SS3}{HyperP, Theorem 3}. Repo sources include \path{depthlab/optim.py} and \path{results/hp_transfer/report_2026-11-25_displacement.tex}.
+\end{sourceblock}
+
+\clearpage
+\section{Weight decay and what AdamH changes}
+
+Under AdamW, the decay-only update multiplies a weight by $(1-\eta_t\lambda)$. Cumulative shrinkage is approximately $e^{-x}$ for small per-step shrinkage, where $x=\lambda\sum_t\eta_t$. Sweeping LR changes $x$ at fixed $\lambda$. Over a sufficiently long, noise-dominated run at fixed width, the same model gives an equilibrium weight RMS proportional to $\sqrt{\eta/\lambda}$ and a relative step proportional to $\sqrt{\eta\lambda}$.
+
+Recipe~2 uses hidden LR $\eta_{\mathrm{base}}s(t)D_L/m_w$ and a hidden decay coefficient $\lambda_{\mathrm{base}}m_w D_L$. Here $s(t)$ is the schedule multiplier and equals one at peak. The repo's three depth rules preserve different quantities.
+
+\begin{tabularx}{\linewidth}{@{}Y c c c@{}}
+\toprule
+\code{param.depth_weight_decay} & Decay factor & Exposure $x$ factor & Equilibrium RMS factor \\
+\midrule
+\code{coupled} & $1$ & $D_L$ & $\sqrt{D_L}$ \\
+\code{independent} & $1/D_L$ & $1$ & $D_L$ \\
+\code{relative} (recipe 2) & $D_L$ & $D_L^2$ & $1$ \\
+\bottomrule
+\end{tabularx}
+
+At base LR $0.01$, nominal decay $0.1$ and about $10^8$ tokens, recipe~2 gives $x\approx0.38$ at depth 8 and $0.05$ at depth 64 for $\alpha=1/2$. At $\alpha=1$ both depths get $x\approx1.53$. The same decay setting can therefore affect shallow and deep models quite differently. The repo's E2 ablation increased the best LR by $0.2$--$0.5$ octaves when switching to the independent rule at $\alpha=1/2$ and depths 8--12. In E3, zero-decay AdamW was unstable at LR $0.04$ for $\alpha=1$ and depths 4--8.
+
+\subsection{Replacing radial shrinkage with a fixed radius}
+
+For each matrix or packed slice, AdamH forms the bias-corrected Adam direction $u_t=\hat m_t/(\sqrt{\hat v_t}+\epsilon)$, then takes a relative trial step $\rho_t$ and projects onto the sphere with radius $R=\fnorm{W_0}$.
+\[
+\widetilde W=W_t-\rho_t R\frac{u_t}{\fnorm{u_t}},
+\qquad W_{t+1}=R\frac{\widetilde W}{\fnorm{\widetilde W}}.
+\]
+For a nonzero direction the trial displacement has norm $\rho_t R$. If $c$ is the cosine between the direction and the weight matrix, the realized relative displacement after projection is
+\[
+\frac{\fnorm{W_{t+1}-W_t}}{R}=\rho_t\sqrt{1-c^2}+O(\rho_t^2).
+\]
+To first order, projection keeps the tangent component of the update and discards the radial shrinkage from decay. AdamH thus removes the hidden decay coefficient from the tuning problem. Initialization now chooses the radius for the full run. A fixed Frobenius norm still allows changes in singular values and alignment. Q/K logits can also grow as the input activations and norm gains change.
+
+\begin{sourceblock}
+\href{https://arxiv.org/html/2606.16899v2#S2}{Hyperball, Algorithm 1} and \href{https://arxiv.org/html/2603.28743v1#S3.SS1}{HyperP, Section 3.1}.\\
+Repo derivations and ablations in \code{docs/weight_decay_theory.tex} and \code{docs/hp_recipes.tex}.\\
+Implementation notes in \code{docs/hyperball.tex}.
+\end{sourceblock}
+
+\clearpage
+\section{Set up the AdamH pilot}
+
+Start with a matched recipe-2 config. Keep the initialization, data order, token budget, batch, head size, attention scale, QK-norm, z-loss, hardware and precision fixed across the optimizer arms. The reference recipe uses width 512, base width 256, base depth 2, head dimension 64, 32,768 tokens per optimizer step and 99,975,168 training tokens. Its QK-norm is off.
+
+\begin{tabularx}{\linewidth}{@{}p{0.31\linewidth} Y@{}}
+\toprule
+Setting & Starting choice and effect \\
+\midrule
+\code{optim.name} & Set to \code{"adam_h"}. Hidden matrices use AdamH. Q, K and V each have a sphere, as do the gate and up slices. Embeddings and norm gains use AdamW. \\
+\code{optim.hyperball_lr} & Set explicitly and sweep it. Hidden trial steps are $\rho_t=\eta_H s(t)D_L$ for recipe~2. The relative step has no width multiplier. A \code{null} value uses \code{optim.lr} as its base. \\
+\code{optim.lr} & Start at \code{0.01} as in the existing sweep. It sets the base LR for the AdamW groups, before role and schedule multipliers. \\
+\code{optim.hyperball_readout} & The repo sweep uses \code{true}, with readout trial step $\eta_H s(t)$. Set \code{false} for AdamW on the readout. Under \code{complete_d_p}, its scheduled AdamW LR is $\eta_{\mathrm{base}}s(t)/m_w$. \\
+Weight decay & Set \code{weight_decay}, \code{embedding_weight_decay} and \code{readout_weight_decay} to \code{0.0} for the decay-free control. Hidden decay and constrained readout decay must be zero. AdamW embeddings and an unconstrained readout can have decay in a separate ablation. \\
+Adam direction & Start with betas $(0.9,0.95)$, base epsilon \code{1e-8} and \code{grad_clip: null}. Epsilon is role-scaled and acts before update normalization. Clipping acts before the Adam moments. \\
+Schedule and radius & Use the configs' 10\% token warmup followed by linear decay toward zero. Keep \code{init_std} fixed in the optimizer comparison. Each constrained slice needs a positive initial norm. \\
+\bottomrule
+\end{tabularx}
+
+\subsection{Verify the actual coefficients}
+
+Run the report command from the repository root with the repo's Python environment active.
+\begin{verbatim}
+python -m depthlab report --json --config \
+  configs/seed_xfer/sx_hyper_cm/a6000_a0.5_L8_s0_x2.83_adamh.json
+\end{verbatim}
+Read \code{hyperball_lr} and \code{hyperball_lr_mult} at the top level, and apply any module override and the shared schedule. The per-tensor \code{lr_mult} records the AdamW role rule. In this example the peak hidden trial step is $0.028284\times0.5=0.014142$ and the readout's is $0.028284$.
+
+Check schedule parity when reusing runs. The seed-depth report describes decay over the final 20\% of training. The saved baseline and AdamH configs specify \code{decay: "linear"} after warmup.
+
+\begin{sourceblock}
+Configuration code in \path{depthlab/config.py}, \path{depthlab/parameterization.py}, \path{depthlab/optim.py} and \path{cluster/seed_xfer.py}.
+\end{sourceblock}
+
+\clearpage
+\section{Choose the two learning rates}
+
+\subsection{Calibrate the hidden trial step}
+
+Log $\fnorm{\Delta W}/\fnorm{W}$ near peak LR in a healthy AdamW baseline. Divide the hidden-group ratio by $D_L$ to obtain a first AdamH base LR when $s(t)\approx1$ and the direction is predominantly tangential. Use the resulting numbers to center a sweep.
+
+\begin{tabularx}{\linewidth}{@{}Y l l l@{}}
+\toprule
+Reference case & $D_L$ & Hidden ratio & Trial base $\eta_H$ \\
+\midrule
+$\alpha=1$, depth 8, AdamW base LR $0.01$ & $1$ & $0.016$ & $0.016$ \\
+$\alpha=1/2$, depth 8, AdamW base LR $0.01$ & $0.5$ & $0.013$ & $0.026$ \\
+$\alpha=1/2$, depth 64, AdamW base LR $0.01$ & $0.177$ & $0.0084$ & $0.048$ \\
+$\alpha=1/2$, depth 64, near AdamW optimum & $0.177$ & $\approx0.015$ & $0.085$ \\
+\bottomrule
+\end{tabularx}
+
+The final row uses the repo's inferred step near the AdamW optimum. A depth-transferring AdamH base LR could remain near the depth-8 estimate. The following base $\eta_H$ values bracket both possibilities at depths 8 and 64.
+\begin{itemize}
+  \item $\alpha=1/2$ \quad $0.0141$, $0.0283$, $0.0566$, $0.113$.
+  \item $\alpha=1$ \quad $0.01$, $0.0141$, $0.02$, $0.0283$.
+\end{itemize}
+The full existing recipe uses $0.01\,2^{k/2}$ with $k=-1,\ldots,5$ at $\alpha=1$ and $k=-1,\ldots,7$ at $\alpha=1/2$. Refine the best stable region with half-octave spacing. Extend a minimum at the edge of the grid before estimating a transfer slope.
+
+\subsection{Control the readout during a hidden sweep}
+
+The stock sweep shares $\eta_H$ with the readout. At depth 64 and $\alpha=1/2$, base $\eta_H=0.085$ makes the hidden trial step about $0.015$ and the readout step $0.085$ at peak. A sensitive readout can shift the apparent optimum of the hidden matrices. At the recipe-2 batch and horizon, hold the readout trial step fixed by setting
+\[
+\texttt{optim.module\_lr\_mults.readout}
+=\frac{\text{target readout trial step at peak}}{\texttt{optim.hyperball\_lr}}.
+\]
+The AdamW readout's measured relative step near $0.012$ provides one scale to try. Another control is an AdamW readout with the same LR and decay across arms, held fixed as the hidden LR varies.
+
+\subsection{Retune the AdamW groups}
+
+After bracketing $\eta_H$, try \code{optim.lr} values such as $0.005$, $0.01$ and $0.02$ with the Hyperball LR explicit. Watch embedding and gain updates. If the selected AdamW rate moves, rerun its best neighboring hidden LR settings. Evaluate held-out loss at matched token budgets and repeat central and near-edge cells with paired seeds.
+
+\begin{sourceblock}
+Calibration in \code{docs/hyperball.tex} and readout override in \code{depthlab/optim.py}.\\
+Seed variability in \code{results/seed_xfer/report_2026-11-29_sx_depth.tex}.
+\end{sourceblock}
+
+\clearpage
+\section{Compare the arms and read the diagnostics}
+
+\begin{tabularx}{\linewidth}{@{}p{0.34\linewidth} Y@{}}
+\toprule
+Arm & What the comparison measures \\
+\midrule
+Recipe-2 AdamW with decay & The reference loss, transfer slope and stability edge. \\
+Same AdamW with zero decay & The effect of removing decay and allowing the norms to evolve at matched AdamW learning rates. \\
+AdamH with zero decay & The joint effect of fixing the radii and normalizing updates relative to zero-decay AdamW. \\
+\bottomrule
+\end{tabularx}
+
+The A6000 configs \code{sx_hyper_cm} and \code{sx_nowd_cm} cover depths 8, 16, 32 and 64. The Turing configs \code{sx_wdfree_tu} define all three arms at depths 4 and 8. Each design starts at seed 0. AdamH sweep outcomes remain unverified in this checkout.
+
+For transfer, fit the best \emph{base} $\eta_H$ against depth on a log-log scale. At $\alpha=1/2$, a flat optimum is consistent with the $m_L^{-1/2}$ hidden trial-step rule. A slope near $+1/2$ is consistent with an optimal \emph{effective} hidden step that is constant across depth. For an end-to-end optimizer comparison, tune each arm's own stable LR and compare validation loss and throughput.
+
+\subsection{Diagnostics and follow-up ablations}
+
+\begin{itemize}
+  \item Set \code{train.log_module_stats: 50} to measure \code{upd_ratio}, \code{w_rms}, gradient norms and displacement from initialization. The monitor pools Q/K/V. Inspect individual checkpoint slices to compare their movement. Keep a full optimizer checkpoint for exact continuation, since it stores the radii and Adam moments.
+  \item Compare attention-logit maxima, standard deviations and entropies on fixed probe windows, alongside validation loss, training-loss spikes, gradient norms and tokens per second. AdamH uses a per-tensor optimizer loop in this repo, so compare throughput on matched hardware.
+  \item If logits spike, try QK-norm as a separate intervention. For gradient outliers, try clipping and inspect \code{clip_multiplier}. If logits are controlled and loss is poor, check embedding and gain movement and the sphere radii. An initialization-scale sweep changes both the initial forward pass and the radii.
+\end{itemize}
+
+\subsection{Changing width, batch or training horizon}
+
+Keep head dimension fixed for an initial width check. With \code{param.base_batch_tokens} and \code{param.base_train_tokens} configured, the repo multiplies the AdamH rate by $\sqrt{(B/B_0)/(T/T_0)}$, rescales epsilon inversely, and multiplies $1-\beta$ by $(B/B_0)/(T/T_0)$. Here $B$ counts tokens per optimizer step and $T$ counts training tokens. Delphi uses a projection rule proportional to $\sqrt{B/B_0}(T_0/T)^{0.3}$, separate scalar and embedding rates, a warmup-stable-decay schedule and clipping at $0.1$. Its reference projection and Adam LRs are $0.00630$ and $0.000656$ for its Qwen3 recipe. Calibrate your reference at the intended schedule and bracket the target horizon.
+
+\begin{sourceblock}
+\href{https://marin.community/blog/2026/05/11/delphi/}{Marin's Delphi tuning recipe}. Repo diagnostics in \path{depthlab/monitor.py}, \path{depthlab/probe.py} and \path{depthlab/train.py}.
+\end{sourceblock}
+
+\end{document}

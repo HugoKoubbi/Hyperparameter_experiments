@@ -62,6 +62,8 @@ class Scaling:
     m_B: float = 1.0  # Complete^(d)P batch ratio (1 unless param.base_batch_tokens is set)
     m_D: float = 1.0  # Complete^(d)P token-count ratio
     betas: tuple[float, float] = (0.9, 0.95)  # after the (1 - beta) x m_B/m_D rule
+    # optim.name = "adam_h": LR multiplier of each hyperball role (a relative step, so no width factor; see hyperball_mults)
+    hyperball_lr_mult: dict | None = None
 
 
 def attention_scale(cfg: RunConfig) -> float:
@@ -124,6 +126,7 @@ def scaling_for(cfg: RunConfig) -> Scaling:
         betas = tuple(1.0 - (1.0 - b) * m_B / m_D for b in betas)
         if not all(0.0 <= b < 1.0 for b in betas):
             raise ValueError(f"(1 - beta) x m_B/m_D leaves [0, 1): betas {betas}")
+    hb = hyperball_mults(cfg, depth_lr, math.sqrt(m_B / m_D)) if o.name == "adam_h" else None
     return Scaling(
         preset=p.preset,
         alpha=p.alpha,
@@ -136,7 +139,24 @@ def scaling_for(cfg: RunConfig) -> Scaling:
         m_B=m_B,
         m_D=m_D,
         betas=betas,
+        hyperball_lr_mult=hb,
     )
+
+
+def hyperball_mults(cfg: RunConfig, depth_lr: float, sde: float) -> dict[str, float]:
+    """LR multipliers of the hyperball roles (docs/hyperball.tex, Sec. 3). The hyperball LR is the relative step
+    ||W_{t+1} - W_t||_F / ||W_t||_F, so:
+      - width: no factor. The radius ||W_0||_F already carries the init scale, and Delphi (Open Athena 2026) and HyperP
+        (Ren et al. arXiv:2603.28743, Thm 2) drop the 1/m_w of muP's Adam LR for that reason.
+      - depth: m_L^(alpha - 1) on the residual-branch matrices, the hidden LR factor of depth-muP / CompleteP. HyperP
+        Thm 3: eta_l = O(1 / (L alpha_L)) with branch multiplier alpha_L = m_L^-alpha. The readout is outside the
+        branches: no depth factor.
+      - batch / horizon: the Complete^(d)P SDE factor sqrt(m_B / m_D) when param.base_batch_tokens is set (Delphi uses
+        sqrt(B / B0) on the projections), 1 otherwise."""
+    mults = {"hidden_matrix": depth_lr * sde}
+    if cfg.optim.hyperball_readout:
+        mults["readout"] = sde
+    return mults
 
 
 @torch.no_grad()
@@ -206,6 +226,8 @@ def parameterization_report(model: nn.Module, cfg: RunConfig) -> dict:
            if cfg.param.base_batch_tokens is not None else {})
     abl = {k: v for k, v in (("embedding_multiplier", m.embedding_multiplier), ("module_lr_mults", cfg.optim.module_lr_mults))
            if v not in (1.0, None)}
+    hb = ({"hyperball_lr": cfg.optim.hyperball_lr or cfg.optim.lr, "hyperball_lr_mult": scaling.hyperball_lr_mult}
+          if scaling.hyperball_lr_mult else {})
     return {
         "preset": scaling.preset,
         "alpha": scaling.alpha,
@@ -218,6 +240,7 @@ def parameterization_report(model: nn.Module, cfg: RunConfig) -> dict:
         **qk,
         **sde,
         **abl,
+        **hb,
         "m_w": scaling.m_w,
         "m_L": scaling.m_L,
         "residual_multiplier": scaling.residual_multiplier,

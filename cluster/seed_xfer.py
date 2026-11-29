@@ -27,6 +27,8 @@ Every run evaluates 50 times (val_sequences 256 as in recipe 2), for the seed sp
   .venv/bin/python cluster/seed_xfer.py --pilot --submit      # first: one run per shape (throughput, memory)
   .venv/bin/python cluster/seed_xfer.py --submit [--after JOB] # on a Jean-Zay login node (or: jz.sh run '...')
   .venv/bin/python cluster/seed_xfer.py --stage sx_depth_cm --submit   # Ceremade A6000: depths 8, 16 (24 Nov.)
+  .venv/bin/python cluster/seed_xfer.py --stage STAGE --status      # finished / to run / broken
+  .venv/bin/python cluster/seed_xfer.py --stage STAGE --resubmit    # only the unfinished runs (never redoes one)
 """
 
 from __future__ import annotations
@@ -84,7 +86,37 @@ STAGES = {
     # Ceremade A6000 (clust12), seed 0 only: the base arm is recipe 2's own A6000 seed-0 curves (xfer100m_w512:
     # depths 8 (bridge), 16, 32, 64, x0.35..x4, and x5.66 at alpha 1/2 from a6000_hi), same precision and grid.
     "sx_wd_cm": {"phase": 0, "cls": "a6000", "time": "0-06:00:00", "parallel": 1},
+    # Ceremade P4s, 28 Nov.: seed spread under Kosson's independent decay rule (alpha 1/2, lambda x m_L^(1/2)). The
+    # AdamW rescaling symmetry maps alpha 1/2 + independent onto alpha 1 at equilibrium (register O23), so it predicts
+    # alpha 1's seed spread (1.9x alpha 1/2-relative's on the P4). Depth 8, seeds 0-15, x1 and x1.41 (the optima of all
+    # three arms at depth 8 lie in x1-x2); the relative-rule and alpha-1 cells are sx_depth_p4's, same GPU, fp32, bitwise.
+    "sx_kosson_p4": {"phase": 0, "cls": "p4", "time": "0-12:00:00", "parallel": 2},  # 65162 lowered to %4
+    # Ceremade A6000, 28 Nov.: the gradient noise scale B_noise = tr(Sigma)/|G|^2 per module group along training
+    # (train.log_grad_noise, every microbatch), so that the batch with SNR = delta is delta x B_noise. Depths 8-64,
+    # alpha 1/2 (relative and independent decay) and alpha 1, seed 0, x1, 10^8 tokens; microbatch at most 32 (the
+    # estimator needs two microbatches or more per step).
+    "sx_noise_cm": {"phase": 0, "cls": "a6000", "time": "0-03:00:00", "parallel": 1},
+    # Ceremade A6000, 29 Nov.: is weight decay the confounder of the alpha-1/2 drift? Two decay-free arms, seed 0, depths
+    # 8-64, both alphas, against recipe 2's own A6000 seed-0 curves (xfer100m_w512, same init and data order):
+    #   sx_hyper_cm  AdamH (optim.name = adam_h, Marin/Delphi): hidden matrices and readout on their init-norm sphere,
+    #                relative step eta_H x m_L^(alpha-1), no decay anywhere; eta_H swept over 7.1e-3 .. 5.66e-2 (0.113 at alpha 1/2; recipe 2's
+    #                measured peak relative step is 0.008-0.017), AdamW groups (embedding, gains) fixed at lr 1e-2.
+    #   sx_nowd_cm   recipe 2 with lambda = 0 everywhere (AdamW, same scaling): the weights grow freely.
+    # Docs: docs/hyperball.tex.
+    "sx_hyper_cm": {"phase": 0, "cls": "a6000", "time": "0-03:00:00", "parallel": 1},
+    "sx_nowd_cm": {"phase": 0, "cls": "a6000", "time": "0-03:00:00", "parallel": 1},
+    # Ceremade Turing pool (clust1, clust2: T4; clust11: Quadro RTX 4000), 29 Nov.: the three arms (recipe 2's relative
+    # decay, lambda = 0, AdamH) side by side at depths 4 and 8, seed 0, on one bitwise-interchangeable GPU type (fp32,
+    # the P4 microbatches): the shallow end, where the P4 seed series has the strongest drift (b = +0.42 at alpha 1/2).
+    "sx_wdfree_tu": {"phase": 0, "cls": "turing", "time": "0-12:00:00", "parallel": 3},
 }
+# The Turing cards are idle GPUs outside the P4 / A6000 classes of hp_transfer. Checked 29 Nov.: T4 and RTX 4000 give
+# bitwise-identical fp32 losses (30 steps of p4_a1_L8_s7_x1), different from the P4 at 1e-7. Memory as the P4 (8 GB on
+# the RTX 4000), hence its microbatches; the TFLOP/s is a guess (fp32 peak 8.1 / 7.1 against the P4's 5.5) until measured.
+hx.ALL_CLASSES.setdefault("turing", {
+    "device": "turing", "precision": "fp32", "compile": False, "memory_gb": 5.0,
+    "select": ["--exclude=clust3,clust4,clust5,clust6,clust7,clust8,clust12"], "depths": (4, 8),
+    "time": "0-12:00:00", "tflops": 2.8, "parallel": 3})
 W0_ANALYSIS = ROOT / "results" / "seed_xfer" / "sx_w0" / "analysis.json"  # {"centres": {"<width>": lr}}
 
 
@@ -144,7 +176,14 @@ WD_ARMS = {"wdcoup": ({"param.depth_weight_decay": "coupled"}, (0.5,)),
            "wdind": ({"param.depth_weight_decay": "independent"}, (0.5,)),
            "wd025": ({"optim.weight_decay": 0.25, "optim.embedding_weight_decay": 0.25,
                       "optim.readout_weight_decay": 0.25}, (0.5, 1.0))}
-ARMS = {**EPSQK_ARMS, **{k: v for k, (v, _) in WD_ARMS.items()}}
+NO_DECAY = {"optim.weight_decay": 0.0, "optim.embedding_weight_decay": 0.0, "optim.readout_weight_decay": 0.0}
+# adamh: the swept LR (lr(k)) is eta_H, the hyperball relative step; the AdamW groups keep CENTER_LR (run() below).
+DECAY_FREE_ARMS = {"adamh": {**NO_DECAY, "optim.name": "adam_h"}, "nowd": dict(NO_DECAY)}
+ARMS = {**EPSQK_ARMS, **{k: v for k, (v, _) in WD_ARMS.items()}, **DECAY_FREE_ARMS}
+# eta_H = 1e-2 x 2^(k/2). alpha 1: 7.1e-3 .. 5.66e-2 (7 values, centre 2e-2). alpha 1/2: up to 0.113 (9 values): recipe 2's
+# realized relative step at its optimum is depth-free (~0.015 at depths 8 and 64), which under m_L^(-1/2) would put the
+# depth-64 optimum at eta_H ~ 0.085; the grid must reach it to tell HyperP's rule from a depth-free step.
+HYPER_K = {0.5: tuple(range(-1, 8)), 1.0: tuple(range(-1, 6))}
 EPSQK_DEPTHS = (8, 16, 32, 64)
 EPSQK_K = {0.5: tuple(range(-3, 6)), 1.0: tuple(range(-3, 5))}  # x0.35 .. x5.66 (alpha 1/2: its optimum drifts up)
 
@@ -183,9 +222,13 @@ def run(stage: str, alpha: float, depth: int, seed: int, k: float, T: int = BASE
                  "train.eval_interval_steps": max(1, steps // N_EVALS), "logging.project": PROJECT,
                  "model.d_model": width, "model.head_dim": head_dim, "model.ffn_dim": ffn}
     overrides.update(ARMS[arm] if arm else {})
+    if arm == "adamh":  # the grid sweeps eta_H; embeddings and norm gains stay on AdamW at the recipe's centre LR
+        overrides["optim.hyperball_lr"] = rate
+        rate = CENTER_LR
     if cls == "jz":  # per-module W&B monitoring (depthlab/monitor.py), every 50 steps; Ceremade stages predate it
         overrides["train.log_module_stats"] = 50
     raw = hx.make_config(name, cls, alpha, depth, rate, seed, overrides)
+    rate = overrides.get("optim.hyperball_lr", rate)  # the record's lr is the swept one
     mb = microbatch(depth, width, ffn, cls)
     raw["data"].update(microbatch_sequences=mb, accumulation_steps=hx.GLOBAL_SEQUENCES // mb)
     raw["logging"]["name"] = f"seed_xfer-{stage}-{name}"
@@ -267,6 +310,36 @@ def design(stage: str, reuse: bool = True) -> list[dict]:
                                      if alpha in al]
                             if stage == "sx_wd_cm" and not in_xfer_a6000(depth, alpha, ks[i]):
                                 runs.append(run(stage, alpha, depth, seed, ks[i], arm="base"))
+    elif stage == "sx_kosson_p4":
+        for block in seed_blocks(list(range(16))):
+            for k in (0, 1):
+                runs += [run(stage, 0.5, 8, s, k, arm="wdind") for s in block]
+    elif stage == "sx_noise_cm":
+        for depth in (64, 32, 16, 8):
+            for alpha, arm in ((0.5, None), (1.0, None), (0.5, "wdind")):
+                r = run(stage, alpha, depth, 0, 0, arm=arm)
+                mb = min(r["raw"]["data"]["microbatch_sequences"], hx.GLOBAL_SEQUENCES // 2)
+                r["raw"]["data"].update(microbatch_sequences=mb, accumulation_steps=hx.GLOBAL_SEQUENCES // mb)
+                r["raw"]["train"]["log_grad_noise"] = True
+                validate(from_dict(copy.deepcopy(r["raw"])))
+                runs.append(r)
+    elif stage in ("sx_hyper_cm", "sx_nowd_cm"):
+        arm, ks = ("adamh", HYPER_K) if stage == "sx_hyper_cm" else ("nowd", {0.5: K_DEPTH, 1.0: K_DEPTH})
+        for i in range(max(len(v) for v in ks.values())):
+            for depth in sorted(EPSQK_DEPTHS, reverse=True):
+                for alpha in (0.5, 1.0):
+                    order = centre_first(ks[alpha])
+                    if i < len(order):
+                        runs.append(run(stage, alpha, depth, 0, order[i], arm=arm))
+    elif stage == "sx_wdfree_tu":
+        grids = {None: {0.5: K_DEPTH, 1.0: K_DEPTH}, "nowd": {0.5: K_DEPTH, 1.0: K_DEPTH}, "adamh": HYPER_K}
+        for i in range(max(len(g[a]) for g in grids.values() for a in (0.5, 1.0))):
+            for depth in (8, 4):
+                for alpha in (0.5, 1.0):
+                    for arm, g in grids.items():
+                        order = centre_first(g[alpha])
+                        if i < len(order):
+                            runs.append(run(stage, alpha, depth, 0, order[i], arm=arm))
     elif stage == "sx_depth_rep":
         runs = [r for r in design("sx_depth", reuse=False) if r["seed"] < 4]
         for r in runs:
@@ -351,8 +424,72 @@ def pilot(manifest: dict) -> list[dict]:
     return sorted(out, key=lambda e: -e["train_flops"])
 
 
-def submit(manifest: dict, after: str | None, only_pilot: bool = False) -> None:
+def run_status(run_dir: str) -> str:
+    """completed / diverged / resumable (has a checkpoint) / broken (directory without checkpoint) / new."""
+    d = ROOT / run_dir
+    try:
+        status = json.loads((d / "status.json").read_text()).get("status", "")
+    except (OSError, ValueError):
+        status = ""
+    if status in ("completed", "diverged"):
+        return status
+    if (d / "latest.json").exists():
+        return "resumable"
+    return "broken" if d.exists() else "new"
+
+
+def array_spec(indices: list[int]) -> str:
+    """Slurm --array list of ranges, e.g. 3-7,9,12-15."""
+    out, i = [], 0
+    while i < len(indices):
+        j = i
+        while j + 1 < len(indices) and indices[j + 1] == indices[j] + 1:
+            j += 1
+        out.append(str(indices[i]) if i == j else f"{indices[i]}-{indices[j]}")
+        i = j + 1
+    return ",".join(out)
+
+
+def unfinished(manifest: dict) -> tuple[list[int], list[str]]:
+    """Indices (lines of runs_<stage>.tsv) still to run (new or resumable), and broken run directories (a start
+    that failed before its first checkpoint: the array refuses them until they are deleted by hand)."""
+    todo, broken = [], []
+    for i, r in enumerate(manifest["runs"]):
+        st = run_status(r["run_dir"])
+        if st in ("new", "resumable"):
+            todo.append(i)
+        elif st == "broken":
+            broken.append(r["run_dir"])
+    return todo, broken
+
+
+def submit(manifest: dict, after: str | None, only_pilot: bool = False, resubmit: bool = False) -> None:
+    """--submit: the whole stage, refused once any run directory exists. --resubmit: only the runs that are not
+    completed or diverged (new ones, and those with a checkpoint, which resume); finished runs are never redone."""
     stage = manifest["stage"]
+    if resubmit:
+        todo, broken = unfinished(manifest)
+        if broken:
+            print(f"{len(broken)} run directories without a checkpoint are skipped: running now (check squeue), or a "
+                  "start that failed (delete those to rerun):")
+            print("\n".join(f"  {b}" for b in broken))
+        done = len(manifest["runs"]) - len(todo) - len(broken)
+        print(f"{stage}: {done} finished, {len(todo)} to run")
+        if not todo:
+            return
+        if cls_of(stage) == "jz":
+            raise SystemExit("--resubmit is Ceremade-only for now: on Jean-Zay resubmit the whole tsv "
+                             "(cluster/jeanzay/submit_array.sh); finished runs exit at once")
+        s = STAGES[stage]
+        cmd = ["sbatch", f"--job-name={stage}", "--partition=gpu", "--cpus-per-task=4", f"--time={s['time']}",
+               "--gres=gpu:1", *klass(stage)["select"], *([f"--dependency=afterany:{after}"] if after else []),
+               f"--array={array_spec(todo)}%{s['parallel']}", "--signal=B:USR1@300",
+               "--output=logs/cluster/%x.%A_%a.out",
+               f"--export=ALL,CAMPAIGN_RUNS={paths(stage)[0].relative_to(ROOT)}/runs_{stage}.tsv",
+               "cluster/sbatch/seed_transfer_array.sbatch"]
+        print(" ".join(cmd), flush=True)
+        subprocess.run(cmd, cwd=ROOT, check=True)
+        return
     if not (ROOT / hx.MANIFEST).exists():
         raise SystemExit(f"{hx.MANIFEST} missing: run this on the cluster (Jean-Zay: cluster/jeanzay/stage_data.sh)")
     pilots = {e["run_dir"] for e in pilot(manifest)}
@@ -388,6 +525,9 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--submit", action="store_true", help="submit (on the cluster of the stage's GPU class)")
     ap.add_argument("--after", help="start when this job id has succeeded")
     ap.add_argument("--pilot", action="store_true", help="with --submit: only the first run of every shape")
+    ap.add_argument("--resubmit", action="store_true",
+                    help="submit only the runs not yet completed or diverged (Ceremade); never redoes a finished run")
+    ap.add_argument("--status", action="store_true", help="count finished / to-run / broken runs, submit nothing")
     args = ap.parse_args(argv)
     if args.stage in ("phase1", "phase2", "phase3"):
         stages = [k for k, v in STAGES.items() if v["phase"] == int(args.stage[-1])]
@@ -407,7 +547,13 @@ def main(argv: list[str] | None = None) -> None:
         if args.pilot:
             p = pilot(m)
             print(f"{m['stage']} pilot: {len(p)} runs, {gpu_hours(p):.1f} GPU-hours")
-        if args.submit:
+        if args.status:
+            todo, broken = unfinished(m)
+            print(f"{m['stage']}: {len(m['runs']) - len(todo) - len(broken)} finished, {len(todo)} to run "
+                  f"({array_spec(todo) or '-'}), {len(broken)} without a checkpoint (running, or a failed start)")
+        if args.resubmit:
+            submit(m, args.after, resubmit=True)
+        elif args.submit:
             submit(m, args.after, args.pilot)
 
 

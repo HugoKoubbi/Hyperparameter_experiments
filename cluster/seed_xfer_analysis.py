@@ -501,6 +501,7 @@ def figures(stage: str, res: dict, out: Path) -> None:
 
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
+    import transfer_style as ts
 
     col, ink, muted = sta.ALPHA_COLOR, sta.INK, sta.MUTED
     if stage in ("sx_depth", "sx_depth_cm", "sx_depth_p4", "sx_depth_cm_all"):
@@ -521,7 +522,7 @@ def figures(stage: str, res: dict, out: Path) -> None:
                 Y = np.asarray(c["per_seed"])
                 groups.append({"label": f"{L}", "color": colors[L], "x": np.tile(lr, len(Y)), "y": Y.ravel(),
                                "opt": None if c["pop_vertex_log2"] is None else 2 ** c["pop_vertex_log2"]})
-            ts.transfer_panel(ax, groups, legend_title="Depth", span=0.12,
+            ts.transfer_panel(ax, groups, legend_title="Depth", span=0.22,
                               ylabel="final validation loss" if a == 0.5 else None,
                               title=f"Depth transfer ($\\alpha = {'1/2' if a == 0.5 else '1'}$), every seed")
         fig.tight_layout()
@@ -549,7 +550,8 @@ def figures(stage: str, res: dict, out: Path) -> None:
                 ks = sorted(int(k) for k in r["R"])
                 axes[2].plot(ks, [r["R"][str(k)] for k in ks], color=col[a], marker="o", ms=5, lw=2,
                              label=f"$\\alpha$ = {a:g}, 8 $\\to$ {r['target']}")
-        axes[0].set(xlabel="depth", ylabel=r"sd over seeds of $x^*_s$ (octaves)", title="per-seed optimum (dotted: fit noise)")
+        axes[0].set(xlabel="depth", ylabel=r"sd over seeds of $x^*_s$ (octaves)", title="per-seed optimum (dotted: fit noise)",
+                    ylim=(0, 1))  # the 6-LR parabola cannot fit alpha = 1's high-LR cliff: its fit noise runs off-scale
         axes[1].set(xlabel="depth", ylabel="sd over seeds (nats)", title="final loss at the best LR")
         axes[2].set(xlabel="proxy seeds k", ylabel="regret on fresh targets (nats)", title="R(k)", xscale="log")
         axes[2].set_xticks(list(KS), [str(k) for k in KS])
@@ -646,8 +648,34 @@ def figures(stage: str, res: dict, out: Path) -> None:
         fig.savefig(out / "epsqk.pdf")
         plt.close(fig)
     elif stage == "sx_w0":
+        # Complete(d)P house style: final loss against eta_base, one curve per width, a panel per (alpha, depth)
+        ts.apply_rc()
+        runs = [r for r in load("sx_w0") if r["final"] is not None]
         depths = sorted({r["depth"] for r in res["curves"]})
-        fig, axes = plt.subplots(1, len(depths), figsize=(5 * len(depths), 3.8), squeeze=False, sharey=True)
+        widths = sorted({r["width"] for r in res["curves"]})
+        wcol = dict(zip(widths, ts.size_colors(len(widths))))
+        vert = {(r["alpha"], r["depth"], r["width"]): r["vertex_lr"] for r in res["curves"]}
+        fig, axes = plt.subplots(2, len(depths), figsize=(4.6 * len(depths), 7.0), squeeze=False)
+        for i, a in enumerate((0.5, 1.0)):
+            for j, L in enumerate(depths):
+                groups = []
+                for W in widths:
+                    g = [r for r in runs if r["alpha"] == a and r["depth"] == L and r["width"] == W]
+                    if g:
+                        groups.append({"label": str(W), "color": wcol[W], "x": [r["lr"] for r in g],
+                                       "y": [r["final"] for r in g], "opt": vert.get((a, L, W))})
+                ts.transfer_panel(axes[i, j], groups, legend_title="Width", span=0.6,
+                                  title=f"$\\alpha = {'1/2' if a == 0.5 else '1'}$, depth {L}",
+                                  ylabel="final validation loss" if j == 0 else None,
+                                  xlabel=r"learning rate $\eta_{base}$" if i == 1 else "")
+        fig.tight_layout()
+        fig.savefig(out / "width_transfer.png", dpi=200)
+        fig.savefig(out / "width_transfer.pdf")
+        plt.close(fig)
+        # the optimum (parabola vertex, 95% bootstrap) against width; intervals clipped to the LR grid
+        fig, axes = plt.subplots(1, len(depths), figsize=(4.6 * len(depths), 3.4), squeeze=False, sharey=True)
+        grid = np.log2([r["lr"] for r in runs])
+        lo_g, hi_g = grid.min() - 0.25, grid.max() + 0.25
         for ax, L in zip(axes[0], depths):
             sta._style(ax)
             for a, dx in ((0.5, -0.03), (1.0, 0.03)):
@@ -656,18 +684,18 @@ def figures(stage: str, res: dict, out: Path) -> None:
                 if not g:
                     continue
                 W = np.log2([r["width"] for r in g]) + dx
-                y = [r["vertex_log2"] for r in g]
-                lo = [v - (r["vertex_ci"][0] if r["vertex_ci"] else v) for v, r in zip(y, g)]
-                hi = [(r["vertex_ci"][1] if r["vertex_ci"] else v) - v for v, r in zip(y, g)]
-                ax.errorbar(W, y, yerr=[lo, hi], color=col[a], marker="o", ms=5, lw=2, capsize=3,
-                            label=f"$\\alpha$ = {a:g}")
-            ax.set_xticks(np.log2([128, 256, 512, 1024]), ["128", "256", "512", "1024"])
-            ax.set(xlabel="width (d_head 64)", title=f"depth {L}")
+                y = np.array([r["vertex_log2"] for r in g])
+                ci = np.array([r["vertex_ci"] or [v, v] for v, r in zip(y, g)]).clip(lo_g, hi_g)
+                ax.errorbar(W, y, yerr=[y - ci[:, 0], ci[:, 1] - y], color=col[a], marker="o", ms=5, lw=2,
+                            capsize=3, label=f"$\\alpha$ = {a:g}")
+            ax.set_xticks(np.log2(widths), [str(w) for w in widths])
+            ax.set_ylim(lo_g, hi_g)
+            ax.set(xlabel="width ($d_{head}$ = 64)", title=f"depth {L}")
             ax.legend(fontsize=7, frameon=False)
-        axes[0, 0].set_ylabel(r"optimal $\log_2 \eta_{base}$ (parabola vertex)")
+        axes[0, 0].set_ylabel(r"optimal $\log_2 \eta_{base}$")
         fig.tight_layout()
-        fig.savefig(out / "width_transfer.png", dpi=150)
-        fig.savefig(out / "width_transfer.pdf")
+        fig.savefig(out / "width_optimum.png", dpi=200)
+        fig.savefig(out / "width_optimum.pdf")
         plt.close(fig)
 
 

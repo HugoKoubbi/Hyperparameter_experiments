@@ -1,0 +1,4 @@
+configs/seed_xfer/sx_epsqk/a100_a0.5_L64_s0_x1.41_base.json	runs/seed_xfer/sx_epsqk/a100_a0.5_L64_s0_x1.41_base
+configs/seed_xfer/sx_epsqk/a100_a0.5_L32_s0_x1.41_base.json	runs/seed_xfer/sx_epsqk/a100_a0.5_L32_s0_x1.41_base
+configs/seed_xfer/sx_epsqk/a100_a0.5_L16_s0_x1.41_base.json	runs/seed_xfer/sx_epsqk/a100_a0.5_L16_s0_x1.41_base
+configs/seed_xfer/sx_epsqk/a100_a0.5_L8_s0_x1.41_base.json	runs/seed_xfer/sx_epsqk/a100_a0.5_L8_s0_x1.41_base

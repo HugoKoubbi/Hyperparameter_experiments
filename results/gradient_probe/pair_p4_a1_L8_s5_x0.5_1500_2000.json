@@ -1,0 +1,46 @@
+{
+ "early": "runs/probe_ckpts/p4_a1_L8_s5_x0.5",
+ "late": "runs/probe_ckpts/p4_a1_L8_s5_x0.5_step2000",
+ "steps": [
+  1500,
+  2000
+ ],
+ "groups": {
+  "attn_qkv": {
+   "corr": 0.0645117600907883,
+   "energy_ratio": 0.9479298111258532,
+   "restore": 0.5250031842745145,
+   "decay_restore": 0.08801632549432495
+  },
+  "attn_out": {
+   "corr": -0.0069845596964096006,
+   "energy_ratio": 0.8641896379595105,
+   "restore": 0.8965989875586441,
+   "decay_restore": 0.061143693715341695
+  },
+  "mlp_in": {
+   "corr": -0.015144334679971724,
+   "energy_ratio": 1.0097446055614538,
+   "restore": 0.5674193377060263,
+   "decay_restore": 0.07376816341359915
+  },
+  "mlp_out": {
+   "corr": 0.01421048502325097,
+   "energy_ratio": 1.194655332258555,
+   "restore": 0.4732433544740438,
+   "decay_restore": 0.07335796017125816
+  },
+  "embedding": {
+   "corr": NaN,
+   "energy_ratio": NaN,
+   "restore": 0.5241902058770641,
+   "decay_restore": 0.054799454172973314
+  },
+  "readout": {
+   "corr": NaN,
+   "energy_ratio": -0.4081501379606335,
+   "restore": -2.4488096162230146,
+   "decay_restore": 0.030417698594500095
+  }
+ }
+}

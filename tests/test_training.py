@@ -148,3 +148,10 @@ def test_complete_d_p_run_resumes_and_logs_gradient_noise(tiny_manifest, tmp_pat
     rows = [json.loads(l) for l in (tmp_path / "a" / "metrics.jsonl").read_text().splitlines() if '"train"' in l]
     assert all({"grad_sq_micro", "grad_sq_full", "micro_tokens", "batch_tokens"} <= r.keys() for r in rows)
     assert sum(r["grad_sq_micro"] for r in rows) > sum(r["grad_sq_full"] for r in rows)
+    groups = {k.split("/", 1)[1] for k in rows[0] if k.startswith("grad_sq_full/")}
+    assert {"attn_qkv", "attn_out", "embedding", "readout"} <= groups
+    for r in rows:  # per-group fields sum to the totals; the full-batch total is the logged step's grad_norm^2
+        assert abs(sum(r[f"grad_sq_micro/{g}"] for g in groups) - r["grad_sq_micro"]) <= 1e-9 * r["grad_sq_micro"]
+        assert abs(sum(r[f"grad_sq_full/{g}"] for g in groups) - r["grad_sq_full"]) <= 1e-9 * r["grad_sq_full"]
+        if r["grad_noise_steps"] == 1:
+            assert abs(r["grad_sq_full"] - r["grad_norm"] ** 2) <= 1e-4 * r["grad_sq_full"]

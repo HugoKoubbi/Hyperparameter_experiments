@@ -1,0 +1,321 @@
+% The Ceremade seed arms of recipe 2 over depth: optimum, transfer, seed spread against the LR, per-seed optima.
+% Sources (results/seed_xfer/report_sx_depth/, from cluster/seed_depth_report.py):
+%   estimators.json, spikes.json, seed_optima.json; also results/seed_xfer/sx_depth_cm_all/analysis.json and
+%   sx_depth_p4/analysis.json (cluster/seed_xfer_analysis.py), seed_spread_interim/summary.json.
+% Build from this directory:
+%   latexmk -pdf -interaction=nonstopmode -halt-on-error report_2026-11-29_sx_depth.tex && latexmk -c
+
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[english]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[a4paper,margin=1.9cm,headheight=15pt,footskip=28pt]{geometry}
+\usepackage[dvipsnames,table]{xcolor}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage[most]{tcolorbox}
+\usepackage{fancyhdr}
+\usepackage{lastpage}
+\usepackage{titlesec}
+\usepackage{parskip}
+\usepackage{caption}
+\usepackage{float}
+\usepackage{graphicx}
+\usepackage{xurl}
+\usepackage{hyperref}
+
+\definecolor{DepthNavy}{HTML}{17324D}
+\definecolor{DepthBlue}{HTML}{276A9C}
+\definecolor{DepthCyan}{HTML}{DDEFF7}
+\definecolor{DepthGray}{HTML}{52514E}
+\definecolor{DepthOrange}{HTML}{A95920}
+\definecolor{DepthOrangeLight}{HTML}{FFF0E4}
+
+\hypersetup{colorlinks=true, linkcolor=DepthBlue, urlcolor=DepthBlue, citecolor=DepthBlue}
+\titleformat{\section}{\large\bfseries\color{DepthNavy}}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\normalsize\bfseries\color{DepthNavy}}{\thesubsection}{0.6em}{}
+\captionsetup{font=small, labelfont={bf,color=DepthNavy}}
+\setlist{itemsep=2pt, topsep=3pt}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\small\color{DepthGray}Seed-transfer campaign --- seeds over depth, Ceremade arms (recipe 2)}
+\rhead{\small\color{DepthGray}29 November 2026}
+\cfoot{\small\color{DepthGray}\thepage\ / \pageref*{LastPage}}
+\renewcommand{\headrulewidth}{0.3pt}
+
+\graphicspath{{report_sx_depth/}}
+\newtcolorbox{keybox}{colback=DepthCyan, colframe=DepthBlue, boxrule=0.5pt, arc=2pt, left=6pt, right=6pt, top=4pt, bottom=4pt}
+\newtcolorbox{openbox}{colback=DepthOrangeLight, colframe=DepthOrange, boxrule=0.5pt, arc=2pt, left=6pt, right=6pt, top=4pt, bottom=4pt}
+\newcommand{\half}{\tfrac12}
+
+\begin{document}
+
+{\LARGE\bfseries\color{DepthNavy} Seeds over depth: optimum, transfer and per-seed optima}\par\smallskip
+{\color{DepthGray}Recipe 2, width 512, $10^8$ tokens; Ceremade arms of E5 (\texttt{sx\_depth\_cm\_all}, \texttt{sx\_depth\_p4})}
+
+\begin{keybox}
+\textbf{In short.}
+\begin{itemize}[leftmargin=12pt]
+  \item The population optimum drifts as recipe 2's seed 0 said: $\eta^*\propto L^{b}$ with $b\approx+0.17$--$0.19$ at
+        $\alpha=\half$ and $-0.06$ to $-0.10$ at $\alpha=1$ (depths 8--64), whatever the estimator. Using depth 8's optimum
+        at depth 64 costs 0.011 ($\half$) and 0.008 ($\alpha=1$) nats, about one seed sd.
+  \item At $\alpha=1$ the seed spread is largest above the optimum. All 7 runs with a loss spike (out of 395) are
+        $\alpha=1$ at $\eta_{base}\ge2\times10^{-2}$, and each is the worst seed of its cell. None at $\alpha=\half$.
+  \item Per-seed optimal LRs are not a property of the seed: a seed's landscape is the population curve plus a deviation
+        that is nearly independent from one LR to the next (correlation 0.04 on the P4), so its vertex moves only as
+        far as that noise moves it (12 of 12 cells), and it does not carry over to another depth or $\alpha$.
+\end{itemize}
+\end{keybox}
+
+\section{Data and recipe}
+
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{A6000} (\texttt{sx\_depth\_cm\_all}, bf16 + compile): depths 8, 16, 32, 64; seeds 0--3; 6 LRs
+        $\eta_{base}=10^{-2}\times2^{k/2}$, $k=-2,\dots,3$ ($5\times10^{-3}$--$2.83\times10^{-2}$); both $\alpha$. 191 of
+        192 runs (missing: $\alpha=1$, depth 32, seed 3, $2.83\times10^{-2}$, running; that cell uses seeds 0--2). Seed 0 at
+        depths 32 and 64 is recipe 2's own run.
+  \item \textbf{P4} (\texttt{sx\_depth\_p4}, fp32, bitwise deterministic): depths 4 and 8, the same LRs, seeds 0--7
+        complete (204 of 384 runs; seeds 8--15 run).
+  \item \textbf{Recipe 2}: base width 256, base depth $L_0=2$ ($m_L=L/2$), AdamW $\epsilon=10^{-8}$, no QK-norm,
+        $\lambda=0.1$, linear warm-up over $10^7$ tokens and linear decay to 0 over the last 20\%.
+  \item \textbf{Weight decay: our \emph{relative} depth rule} (\texttt{param.depth\_weight\_decay = relative}). Hidden
+        matrices get $\lambda_\text{hidden}=\lambda\,m_L^{\alpha-1}$, the hidden LR's own depth factor, so
+        $\eta/\lambda$, which sets the equilibrium weight rms $\sqrt{\eta/2\lambda}$, is the same at every depth.
+        Embedding and readout keep $\lambda=0.1$. At $\alpha=1$ the factor is 1, and the relative, coupled (CompleteP)
+        and independent (Kosson) rules coincide. At $\alpha=\half$ the decay a deep network feels falls as $m_L^{-1}$:
+        $\eta\lambda T$ at $\eta_{base}=10^{-2}$ is 0.38, 0.19, 0.10, 0.05 at depths 8--64, against 1.53 at
+        $\alpha=1$ (\url{docs/hp_recipes.tex}). Decay is therefore nearly off in the deep $\alpha=\half$ networks.
+        Whether this causes the $\alpha=\half$ drift is what \texttt{sx\_wd} (Jean-Zay, running) tests.
+\end{itemize}
+
+\section{How the optimum is computed, and why the landscape figure looked noisy}
+
+\textbf{Estimator.} For each cell (GPU, $\alpha$, depth) the final validation losses form a table, seeds $\times$ 6 LRs.
+Average over seeds at each LR to get the seed-mean curve $\bar y(x)$, $x=\log_2\eta_{base}$. Fit a least-squares
+parabola $\bar y\approx ax^2+bx+c$ through the 6 points; the optimum is its vertex $x^*=-b/2a$. The drift $b$ (in
+$\eta^*\propto L^b$) is the slope of $x^*$ against $\log_2 L$. Its interval comes from resampling seeds (the same
+resampled seeds at every depth) and refitting everything. With 4 seeds there are only 35 distinct resamples, so the
+interval is optimistic.
+
+\textbf{Is it robust?} Figure~\ref{fig:opt} compares five estimators: the 6-LR parabola above; the parabola on the 4
+central LRs only; the \texttt{hp\_transfer} window fit (with 6 LRs over 2.5 octaves its window takes all 6, so it equals
+the first); the minimum of the smoothing spline drawn in the house figure; and the grid argmin.
+
+\begin{center}\small
+\begin{tabular}{lcccc}
+\toprule
+drift $b$ & A6000 $\alpha=\half$ & A6000 $\alpha=1$ & P4 $\alpha=\half$ (4$\to$8) & P4 $\alpha=1$ (4$\to$8) \\
+\midrule
+parabola, 6 LRs (reported) & $+0.19$ $[0.16, 0.22]$ & $-0.09$ $[-0.11, -0.08]$ & $+0.42$ $[0.31, 0.55]$ & $+0.25$ $[0.12, 0.39]$ \\
+parabola, 4 central LRs & $+0.17$ $[0.10, 0.24]$ & $-0.06$ & $+0.29$ $[0.06, 0.74]$ & $+0.19$ $[0.06, 0.39]$ \\
+spline minimum & $+0.18$ & $-0.07$ & $+0.30$ & $+0.19$ \\
+grid argmin & $+0.15$ & $-0.10$ & $+0.50$ & $0.00$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The sign and size of the drift do not depend on the estimator: $+0.15$ to $+0.19$ at $\alpha=\half$, $-0.06$ to $-0.10$
+at $\alpha=1$, over depths 8--64. Recipe 2's seed-0 values were $+0.19$ and $-0.04$. The level does depend a little on
+the estimator. At $\alpha=\half$, depths 16--64, the curve is flatter on the right than on the left, so the 6-LR parabola
+puts the optimum 0.1--0.2 octave higher than the central fit (1.63 against 1.42 $\times10^{-2}$ at depth 32). At
+$\alpha=1$, depth 64, the steep right side pulls it lower (0.91 against 0.99). The $\alpha=1$ central-LR interval is
+unusable because of the 3-seed depth-32 cell.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\linewidth]{optimum.pdf}
+\caption{Population optimum against depth for five estimators (thick: the 6-LR parabola, the one reported). Solid,
+filled: A6000, depths 8--64. Dashed, open: P4, depths 4--8.}
+\label{fig:opt}
+\end{figure}
+
+\textbf{Why the house landscape figure (\url{sx_depth_cm_all/landscapes.pdf}) looks noisier than the LR-transfer
+figure.} There are three reasons, and none of them is a problem with the data:
+\begin{enumerate}[leftmargin=14pt]
+  \item \emph{Zoom.} The LR-transfer figure spans $10^{-3}$--$10^{-1}$, about 6 octaves; its bowls rise by 0.1--0.5
+        nats. \texttt{sx\_depth} spans 2.5 octaves centred on the optimum, where the loss changes by only 0.02--0.05
+        nats, about 2--4 seed sd. At that zoom the seed noise is as large as the curvature.
+  \item \emph{Every seed is drawn.} Four dots per LR, each with a run-to-run sd of about 0.01, against one dot per LR
+        in the seed-0 figure.
+  \item \emph{The curve and the $\times$ came from different models.} The curve is a smoothing spline through the
+        seed means; the $\times$ was the parabola vertex placed on that spline. Where the curve is asymmetric the two
+        disagree, so the $\times$ does not sit at the bottom of its curve (depth 32, $\alpha=1$: spline minimum 1.37,
+        vertex 1.19 $\times10^{-2}$).
+\end{enumerate}
+Figure~\ref{fig:land} uses one model throughout. The points are seed means $\pm$ standard error, the curves are the
+parabolas that define the $\times$, and the bottom row subtracts each depth's own minimum, which makes the shift of the
+optimum visible. At $\alpha=\half$ the bowls move right with depth and the deep ones become steeper on the left. At
+$\alpha=1$ they stay in place, but at depth 64 the right side rises steeply (the $2\times10^{-2}$ point contains one
+spiking seed, Section~\ref{sec:spread}), and a parabola fits that poorly.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.86\linewidth]{landscapes_v2.pdf}
+\caption{A6000 landscapes. Top: seed mean $\pm$ s.e.\ (faint dots: single seeds), the 6-LR parabola and its vertex.
+Bottom: the same, minus each depth's parabola minimum; dotted lines mark the vertices. $\alpha=1$, depth 32 has 3
+seeds.}
+\label{fig:land}
+\end{figure}
+
+\textbf{Transfer.} Regret of the depth-8 optimum on the target depth's seed-mean parabola: at $\alpha=\half$ 0.001,
+0.006, 0.011 $[0.009, 0.015]$ nats at depths 16, 32, 64; at $\alpha=1$ 0.001, $\le0.01$, 0.008 $[0.004, 0.012]$. The
+seed sd at depth 64 is 0.011--0.015. On the P4 the regret of the depth-4 optimum at depth 8 is 0.0035 and 0.0015 nats.
+\textbf{The optimum does drift at $\alpha=\half$, but reusing depth 8's LR at depth 64 costs no more than drawing another
+seed.}
+
+\section{Seed spread against the LR, and loss spikes}\label{sec:spread}
+
+Figure~\ref{fig:spread} plots the seed sd of the final loss at each LR. With 4 seeds a single sd is uncertain by a factor
+of about 2, so read the pattern across depths, not single points.
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{$\alpha=\half$}: the sd is flat in LR, around 0.005--0.015, and at depths 32--64 the high LRs are the
+        quietest (0.003--0.007). The exception is the P4 at depth 4, where it rises to 0.016 and 0.027 at the two highest
+        LRs, with no spike.
+  \item \textbf{$\alpha=1$}: the sd rises above the optimum, to 0.02--0.06 at $\eta_{base}\ge2\times10^{-2}$ for depths
+        16--64. The P4 shows the same at depth 8.
+  \item \textbf{Loss spikes.} A spike here is a training-loss jump of more than 0.4 nats over the median of the previous
+        10 logs, or a gradient norm above $10\times$ its median, after 10\% of training. There are 5 in the 191 A6000
+        runs and 2 in the 204 P4 runs. Every one is at $\alpha=1$ and $\eta_{base}\ge2\times10^{-2}$; there are none at
+        $\alpha=\half$. They come at 35--70\% of training, during the constant-LR phase. The four largest raise the training loss
+        by 2.6--3.4 nats, with a gradient norm 100--2000$\times$ its median. The run recovers but ends 0.01--0.11 nats
+        (typically 0.04) above the mean of the other seeds; it is the worst seed of its cell in 6 of 7 cases. Example: depth 64, $2\times10^{-2}$, seed 2
+        (right panel), final 4.120 against 3.98--4.02.
+  \item \textbf{Without the spiking runs} the $\alpha=1$ spread at $2\times10^{-2}$ drops from 0.059 to 0.025 at depth 64
+        and from 0.034 to 0.017 on the P4 at depth 8. That is still 2--5$\times$ the $\alpha=\half$ value at the same LR.
+        At $2.83\times10^{-2}$, depth 64, no run spikes, yet the seeds end between 4.05 and 4.14: close to the stability
+        edge the outcome depends on the seed even without a visible event.
+\end{itemize}
+\textbf{Reading.} At $\alpha=1$ the stability edge lies just above the optimum, and it is fuzzy: whether, and how badly,
+a run crosses it depends on the seed. This adds to $\alpha=1$'s seed variance and makes its landscape steep and
+asymmetric on the right. It matches the attention-logit blow-up seen in W\&B for $\alpha=1$ stalls (attention-logit
+statistics were not logged in these runs, so it is not verified here). Practical consequence: at $\alpha=1$ an LR chosen
+on the right side of the optimum is a risk that one seed cannot reveal. At the central LRs $\alpha=1$ is still the noisier
+setting, by 1.2--1.7$\times$ on the A6000 and 2--2.5$\times$ on the P4, so the spikes explain part of the gap, not
+all of it.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{spread_lr.pdf}
+\caption{Left, middle: seed sd of the final loss at each LR (A6000 solid circles, P4 dashed squares, colour = depth); red
+rings mark LRs where one seed had a loss spike. Right: training loss (5-log running mean) at depth 64,
+$\eta_{base}=2\times10^{-2}$: the spiking $\alpha=1$ seed (red), the other $\alpha=1$ seeds (green), and $\alpha=\half$
+(blue).}
+\label{fig:spread}
+\end{figure}
+
+\subsection{Every final loss, and the divergences}
+Figure~\ref{fig:final} shows every run. The spread is not uniform:
+\begin{itemize}[leftmargin=12pt]
+  \item At $\alpha=\half$ the seed sd is flat in LR, apart from P4 depth 4 at the two highest LRs.
+  \item At $\alpha=1$ it rises on the high-LR side at every depth, and at depth 32 it is large even at the central LRs
+        (0.017--0.025, no spike).
+  \item At depth 64, $2.83\times10^{-2}$, no seed spikes, yet the four seeds end between 4.05 and 4.14, and all four train
+        visibly slower through the middle of training (Figure~\ref{fig:div}, last panel). This is a degraded regime near
+        the edge with no visible event.
+\end{itemize}
+The seven spiking runs (Figure~\ref{fig:div}) are all at $\alpha=1$, $\eta_{base}\ge2\times10^{-2}$; none of the 192
+$\alpha=\half$ runs spikes. Four of them are collapses: the training loss goes to the unigram plateau ($\approx7.6$),
+stays there for tens to hundreds of steps, then relearns. They end 0.01--0.11 nats above their cell. Several have a
+precursor: the gradient norm reaches 2--3$\times$ its median (0.16--0.18 in healthy runs) one log (10 steps) before the
+jump.
+
+\textbf{Seed by seed against the population at $\alpha=1$.} Each seed's own optimum (6-LR vertex) drifts with depth by
+$b_s=-0.08,-0.08,-0.11,-0.14$ (mean $-0.11$); the population drift is $-0.09$. At $\alpha=\half$ the seeds give $+0.14$
+to $+0.24$ (mean $+0.19$, population $+0.19$). The transfer cost is the same per seed and for the population. Seed $s$'s
+depth-8 optimum on seed $s$'s own depth-64 landscape costs 0.0084 nats on average at $\alpha=1$; the population's costs
+0.0080 (0.0123 and 0.0113 at $\alpha=\half$). The population optimum is also robust: the median curve gives it within
+0.01 octave, and dropping the spiking runs moves it by 0.05--0.09 octave. What makes $\alpha=1$'s population picture look
+worse is the mean at high LR. One seed in four can diverge there, and the mean then rises above the typical seed
+(Figure~\ref{fig:final}, red bars: sd without the spiking seed). A robust summary (median, or flagging diverged runs)
+removes most of it.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{final_losses.pdf}
+\caption{Every final validation loss (dots: seeds; red $\times$: a seed with a loss spike; black: mean $\pm$ sd; bar:
+median), per $\alpha$ (rows), GPU and depth (columns). Below each panel: the seed sd per LR; red ticks: the sd without
+the spiking seed.}
+\label{fig:final}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{divergence.pdf}
+\caption{Top: seeds with a loss spike per (depth, LR) cell; colour = largest training-loss jump. Middle and bottom:
+training loss and gradient norm of every $\alpha=1$ run at $\eta_{base}=2$ and $2.83\times10^{-2}$; red: runs with a
+spike. Dotted: the unigram plateau; dashed: a clip threshold of 1.0.}
+\label{fig:div}
+\end{figure}
+
+\section{Per-seed optima}
+
+The question: does each seed have its own optimal LR, so that tuning on one seed and transferring that seed's optimum
+would beat the population optimum? Figure~\ref{fig:seedopt} answers it in four steps.
+
+\textbf{(a) A seed's landscape is the population curve plus noise.} The top row of Figure~\ref{fig:seedopt} plots each
+seed's loss minus the seed mean, across the 6 LRs. If seeds had their own optima these lines would be smooth tilts or
+curves: below zero on one side, above on the other. They zig-zag instead. Pooled over every cell, a seed's deviation at
+one LR correlates with its deviation at the next LR at $r=0.04$ on the P4 (95\% null $\pm0.16$, 160 pairs) and $0.13$
+on the A6000 (null $\pm0.18$). Each (seed, LR) run is close to a fresh draw around the population curve. This is not GPU
+noise: the P4 is bitwise deterministic. Changing the LR by $\sqrt2$ changes the trajectory enough to redraw the outcome,
+as the campaign already found (same-seed correlation 0.05 between adjacent LRs, November).
+
+\textbf{(b) The per-seed vertex moves only as far as that noise moves it.} Fit all seeds of a cell jointly on the 4
+central LRs, each seed with its own level and slope and the cell sharing one curvature. The per-seed optimum is
+$x^*_s=-b_s/2a$ (bottom left). Its spread across seeds, $\mathrm{Var}_s(\log_2\eta^*_s)$, is compared with the variance
+that the fitting noise alone would produce if every seed had the same optimum, $\overline{\mathrm{Var}(b_s)}/4a^2$, with
+$\mathrm{Var}(b_s)$ from the fit's residuals (bottom, third panel). The noise-only value lies inside the measured
+variance's 95\% interval in \textbf{12 of 12 cells}, and the ratio measured/noise averages about 1 (P4: 2.0, 0.4 at
+$\alpha=\half$, depths 4, 8; 0.9, 0.9 at $\alpha=1$). The seed sd of the optimum is 0.06--0.48 octave, typically 0.15--0.2, i.e.\ a factor 1.1--1.15 in $\eta$. That is
+what the per-LR noise produces through the curvature, with nothing left for a seed-specific optimum. At $\alpha=\half$,
+depths 32--64, the seeds agree to 0.06 octave because those landscapes are the sharpest.
+
+\textbf{(c) A seed does not carry over.} The same seed in two cells (bottom right; P4, 8 seeds, null $|r|<0.71$):
+\begin{itemize}[leftmargin=12pt]
+  \item its loss offset (mean deviation over the 6 LRs) correlates at $-0.10$ and $+0.23$ between depths 4 and 8, and
+        $+0.21$, $+0.22$ between $\alpha=\half$ and $1$;
+  \item its optimum correlates at $+0.09$ and $-0.40$ between depths, $-0.04$ and $+0.68$ between the $\alpha$.
+\end{itemize}
+None is significant. The one large value, $+0.68$ for the optimum between $\alpha$'s at depth 8 ($p\approx0.06$ alone),
+is one of 8 tests. With 4 seeds the A6000 correlations range from $-1$ to $+0.7$ and carry no information. The
+seed-conditioned control of \url{seed_xfer_analysis.py} agrees: the regret of a seed's own proxy optimum is no smaller
+than that of another seed's (P4 4$\to$8: $p=0.96$, 0.30; Spearman of seed quality $-0.02$, $+0.21$).
+
+\textbf{(d) A small seed offset exists at depth 8.} A two-way analysis (seeds $\times$ LRs, permutation test) finds a
+seed main effect, a seed that is better or worse at every LR, in 3 of 12 cells: P4 depth 8 at both $\alpha$
+($p=0.02$, share about 20\% of the per-LR variance) and A6000 $\alpha=\half$ depth 32 ($p=0.005$). Three of 12 at the 5\%
+level is more than chance (binomial $p\approx0.02$). So the initialization leaves a small level shift in some cells, but
+that shift is not an LR preference, and it does not carry from depth 4 to depth 8.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{seed_optima.pdf}
+\caption{Per-seed optima. Top: each seed's loss minus the seed mean across LRs, four cells (one colour per seed). Bottom
+left: per-seed optimum (joint window fit) $\pm$ its fitting sd, bar = mean (open: P4, filled: A6000; blue $\alpha=\half$,
+green $\alpha=1$). Bottom middle: measured variance of the per-seed optimum ($\pm$95\%) against the noise-only
+prediction; dotted line $y=x$. Bottom right: correlation of a seed's deviation between neighbouring LRs (pooled) and
+between cells (P4, 8 seeds), with the 95\% null band.}
+\label{fig:seedopt}
+\end{figure}
+
+\begin{keybox}
+\textbf{Consequence for the protocol.} Per-seed LR tuning has nothing to find at this scale: a seed's optimum is
+fitting noise. The quantity that transfers is the population optimum, estimated from several seeds or, equivalently,
+from one seed over a dense LR grid. Seeds still matter for the \emph{loss} (sd 0.005--0.02 nats) and for the risk at
+high LR at $\alpha=1$. As before (A10 supported, X3).
+\end{keybox}
+
+\begin{openbox}
+\textbf{Open.} 4 seeds per A6000 cell: sd known to a factor $[0.7, 1.8]$, drift intervals optimistic. The A6000 values
+include bf16 rerun noise (same-seed sd 0.0064 at depths 8--16). Seeds 8--15 on the P4 will double the P4 cells and give
+the proxy/target split of A6. Jean-Zay \texttt{sx\_depth} (16 seeds, depths 8--32) and \texttt{sx\_wd} (decay rules)
+decide whether the $\alpha=\half$ drift is the relative rule switching decay off at depth.
+\end{openbox}
+
+\end{document}

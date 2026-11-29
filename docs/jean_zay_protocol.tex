@@ -129,7 +129,7 @@ result that meets neither is reported as inconclusive, with the number of seeds 
         effect, starting with a width-transfer check. H2/H4 are deferred to E1.
   \item \textbf{Budget} \model: core plan about 1,265 A100-hours, plus a 300-hour reserve; options up to about 1,850 of
         the 2,000.
-  \item \textbf{Decisions}: D1--D16 (Section~\ref{sec:decisions}); two taken (20 tokens per parameter; E0 run). D11's
+  \item \textbf{Decisions}: D1--D17 (Section~\ref{sec:decisions}); two taken (20 tokens per parameter; E0 run). D11's
         recommendation changed on 16 November (three LRs per depth in E2).
 \end{enumerate}
 \end{infobox}
@@ -769,6 +769,236 @@ Total & Phase 1: 563; phase 2: about 320 & $\approx$885 \\
         \end{itemize}
 \end{itemize}
 
+\paragraph{Ceremade seed arms, interim, 27 November} \measured\ \texttt{sx\_depth\_p4} (65162): 96 of 320 new runs
+plus the 64 reused, i.e.\ seeds 0--3 on all 6 LRs and seeds 4--7 on the 4 central ones, depths 4 and 8.
+\texttt{sx\_depth\_cm\_all}: depths 8 and 16 complete (seeds 0--3), depths 32 and 64 on the 3 central LRs (seeds 1--3 of
+65245 and seed 0 of recipe 2). Seed sd of the final validation loss pooled over the LRs $7.1\times10^{-3}$, $10^{-2}$,
+$1.41\times10^{-2}$ (\url{cluster/seed_spread_interim.py}, \url{results/seed_xfer/seed_spread_interim/seed_spread.pdf}).
+\begin{center}\small
+\begin{tabular}{llcccccc}
+\toprule
+GPU & $\alpha$ & $L=4$ & 8 & 16 & 32 & 64 & end / mid-training \\
+\midrule
+P4 fp32 (21 dof) & $\frac12$ & 0.0050 & 0.0066 & & & & 0.66, 0.73 \\
+ & 1 & 0.0090 & 0.0130 & & & & 1.13, 1.18 \\
+A6000 bf16 (9 dof) & $\frac12$ & & 0.0079 & 0.0082 & 0.0112 & 0.0111 & 0.84, 0.59, 0.65, 1.04 \\
+ & 1 & & 0.0074 & 0.0116 & 0.0207 & 0.0148 & 1.12, 1.23, 1.33, 1.07 \\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{$\alpha = 1$ is the noisier parametrization}, not $\alpha = \frac12$. Seed sd ratio $\alpha=1$ /
+        $\alpha=\frac12$: 1.9 on the P4 (variance ratio 3.6, $F$-test $p = 10^{-4}$; 1.8 at depth 4, 2.0 at depth 8), 1.5
+        on the A6000 ($p = 0.02$). The P4 is bitwise deterministic, so this is the seed's own effect. This runs against
+        A4's prediction (non-zero limit at $\frac12$, vanishing at 1), at least up to depth 64.
+  \item \textbf{The spread grows with depth}, more at $\alpha = 1$: A6000 depth 8 $\to$ 64, variance $\times4.0$ at
+        $\alpha=1$ ($p = 0.05$), $\times2.0$ at $\frac12$ ($p = 0.3$); P4 depth 4 $\to$ 8, $\times2.1$ and $\times1.7$ (not
+        significant).
+  \item \textbf{Late training separates the two $\alpha$.} In the second half (LR decaying to 0) the spread falls at
+        $\alpha = \frac12$ (end/mid ratio 0.59--0.84 in 5 of 6 cells, 1.04 at depth 64) and rises at $\alpha = 1$
+        (1.07--1.33 in 6 of 6). The two sets do not overlap (rank-sum $p\approx0.002$, cells treated as independent). For
+        S1: the seed effect still shrinks at the end of training at $\alpha = \frac12$, not at $\alpha = 1$; the ladder
+        decides whether either reaches a floor.
+  \item \textbf{A seed is not good or bad across LRs, depths or $\alpha$} (P4, 8 seeds): mean correlation of seed
+        deviations $+0.00$ between LRs, $-0.14$/$+0.18$ between depths 4 and 8, $\pm0.1$ between the $\alpha$ at a fixed
+        depth. Per-seed optima spread 0.04--0.28 octave, within their own fitting noise. Seed-conditioned transfer 4
+        $\to$ 8: own-proxy regret no better than another seed's ($p = 0.76$, 0.59). As O7 / X3.
+  \item \textbf{Optima and loss agree with recipe 2's seed-0 picture.} Seed-mean vertex on the central LRs: $\alpha=\frac12$
+        1.02, 1.17 (P4) and 1.13, 1.20, 1.29, $\ge$1.6 (A6000, depths 8--64) $\times10^{-2}$, rising with depth
+        ($\gamma\approx+0.2$); $\alpha = 1$ 1.05, $\approx$1.45 (P4) and 1.31, 1.06, $\ge$1.41, 1.00 (A6000), flat.
+        $\alpha=1$ is lower by 0.013--0.023 at depths 8, 32, 64, by 0.003 at 16, and higher by 0.003--0.005 at depth 4 (within the seed noise).
+        Depth 8 on both GPUs agrees to 0.002 at both $\alpha$.
+  \item \textbf{Relative error.} Normalized by the loss, $\mathrm{Var}_s(\mathcal L)/\bar{\mathcal L}^2$
+        ($\times10^{-6}$; relative sd in brackets):
+        \begin{center}\small
+        \begin{tabular}{llccccc}
+        \toprule
+        GPU & $\alpha$ & $L=4$ & 8 & 16 & 32 & 64 \\
+        \midrule
+        P4 & $\frac12$ & 1.5 (0.12\%) & 2.6 (0.16\%) & & & \\
+           & 1 & 4.6 (0.22\%) & 10.2 (0.32\%) & & & \\
+        A6000 & $\frac12$ & & 3.7 (0.19\%) & 4.1 (0.20\%) & 7.7 (0.28\%) & 7.7 (0.28\%) \\
+              & 1 & & 3.3 (0.18\%) & 8.2 (0.29\%) & 26.7 (0.52\%) & 14.0 (0.37\%) \\
+        \bottomrule
+        \end{tabular}
+        \end{center}
+        The loss changes by only 4\% over depths 4--64, so the normalization leaves every comparison above unchanged:
+        the run-to-run error is 0.1--0.5\% of the loss.
+  \item \textbf{Spread of the optimal LR} (figure, middle panel). Per-seed optimum from one joint fit per cell on the
+        window $7.1\times10^{-3}$--$2\times10^{-2}$ (per-seed level and slope, one curvature; every seed with $\ge3$ LRs:
+        8 seeds on the P4, 4 on the A6000). $\mathrm{Var}_s(\log_2\eta^*_s)$ in octave$^2$, against the variance
+        expected if every seed had the same optimum and only the per-LR noise moved its vertex:
+        \begin{center}\small
+        \begin{tabular}{llccccc}
+        \toprule
+        GPU & $\alpha$ & $L=4$ & 8 & 16 & 32 & 64 \\
+        \midrule
+        P4 & $\frac12$ & 0.063 / 0.032 & 0.016 / 0.040 & & & \\
+           & 1 & 0.024 / 0.027 & 0.039 / 0.046 & & & \\
+        A6000 & $\frac12$ & & 0.041 / 0.015 & 0.014 / 0.019 & 0.005 / 0.021 & 0.001 / 0.014 \\
+              & 1 & & 0.033 / 0.018 & 0.23 / 0.08 & unresolved & 0.022 / 0.006 \\
+        \bottomrule
+        \end{tabular}
+        \end{center}
+        The optimum's seed sd is 0.03--0.48 octave (a factor 1.02--1.4 in $\eta$), typically 0.15. In 10 of 11 cells
+        the noise-only value lies inside the 95\% interval of the measured variance (the exception, $\alpha = 1$ depth
+        64, is 4 seeds on 3 LRs). The per-seed optima are therefore consistent with one common optimum plus loss
+        noise over curvature: A10 supported, per-seed optima not identifiable (as X3). No trend with $\alpha$; at
+        $\alpha=\frac12$ the variance falls with depth on the A6000 because the landscape sharpens (curvature 0.028
+        $\to$ 0.045 nats/octave$^2$, depths 8 $\to$ 64). With 8 seeds the population optimum is known to about
+        $\pm0.1$ octave. $\alpha = 1$ depth 32 is unresolved: the landscape is flat over the window and its optimum lies
+        above $2\times10^{-2}$.
+  \item \textbf{Caveats.} 4 seeds per A6000 cell (9 dof: sd known to a factor $[0.69, 1.83]$); depths 32--64 on 3 LRs
+        only; the A6000 sd includes the bf16 rerun noise (0.0064 at depths 8--16).
+\end{itemize}
+
+\paragraph{A6000 seed series complete, 29 November} \measured\ \texttt{sx\_depth\_cm\_all} now has all 6 LRs
+($5\times10^{-3}$--$2.83\times10^{-2}$) at depths 8--64, seeds 0--3: 191 of 192 runs (missing: $\alpha=1$, depth 32,
+seed 3, $2.83\times10^{-2}$, running; that seed is left out of the 6-LR fits of its cell). \texttt{sx\_depth\_p4}: seeds
+0--7 complete on all 6 LRs (204 of 384 runs; the tail, 65864, runs). The central-LR numbers of the interim paragraph do not
+change (those runs were already in); what is new is the full landscapes at depths 32 and 64
+(\url{cluster/seed_xfer_analysis.py --stage sx_depth_cm_all --plot}, \url{results/seed_xfer/sx_depth_cm_all/}).
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{Population optimum} (vertex of the seed-mean parabola, 6 LRs), $\times10^{-2}$, depths 8, 16, 32, 64:
+        $\alpha=\frac12$ 1.17, 1.37, 1.63, 1.69; $\alpha=1$ 1.18, 1.03, 1.19, 0.91. Drift $b$ in $\eta^*\propto L^b$:
+        $+0.19$ $[0.16, 0.22]$ at $\frac12$, $-0.09$ $[-0.11, -0.08]$ at 1 (seed bootstrap; with 4 seeds the interval
+        is optimistic). Recipe 2's seed-0 values were $\gamma=+0.19$ and $-0.04$: four seeds reproduce them. A1's rule
+        accepts both ($|b|<0.25$), but at $\alpha=\frac12$ the drift is not zero. The window fit of the interim
+        ($7.1\times10^{-3}$--$2\times10^{-2}$) gives the same picture (1.12, 1.25, 1.42, 1.57 and 1.23, 1.06, 1.28, 0.99),
+        and resolves $\alpha=1$ depth 32 (1.28), which was unresolved on 3 LRs.
+  \item \textbf{Regret of the depth-8 optimum} on the target's seed-mean parabola: $\alpha=\frac12$ 0.001, 0.006,
+        0.011 $[0.009, 0.015]$ nats at depths 16, 32, 64 (shift $-0.23$, $-0.48$, $-0.53$ octave); $\alpha=1$ 0.001,
+        $\le0.01$, 0.008 $[0.004, 0.012]$ (depth 32 is irregular: 0.000 on the parabola, 0.010 on the interpolated mean
+        curve). Every regret is at most one seed sd (0.011--0.015 at depth 64): transfer from depth 8 holds at the
+        tolerance of the seed noise (T5).
+  \item \textbf{The seed spread depends on the LR, and at $\alpha=1$ it sits above the optimum.} Pooled sd over the low
+        ($5\times10^{-3}$, $7.1\times10^{-3}$), central ($10^{-2}$, $1.41\times10^{-2}$) and high ($2\times10^{-2}$,
+        $2.83\times10^{-2}$) pairs:
+        \begin{center}\small
+        \begin{tabular}{llcccc}
+        \toprule
+        & & $L=8$ & 16 & 32 & 64 \\
+        \midrule
+        $\alpha=\frac12$ & low / central / high & .010 / .007 / .012 & .005 / .010 / .006 & .017 / .013 / .007 & .013 / .011 / .005 \\
+        $\alpha=1$ & low / central / high & .008 / .009 / .014 & .009 / .012 / .030 & .016 / .021 / .018 & .014 / .014 / .051 \\
+        \bottomrule
+        \end{tabular}
+        \end{center}
+        At $\alpha=\frac12$ the high-LR side is the quietest at depths 32--64; at $\alpha=1$ it is the noisiest and grows
+        with depth (one seed of four goes to 4.12 at $2\times10^{-2}$, depth 64). The P4 shows the same at depth 8
+        ($\alpha=1$: 0.011 / 0.015 / 0.027; $\alpha=\frac12$: 0.010 / 0.006 / 0.012). The right flank of $\alpha=1$
+        steepens with depth (6-LR curvature 0.023 $\to$ 0.057 nats/octave$^2$, depths 8 $\to$ 64, against 0.024 $\to$
+        0.040 at $\frac12$), consistent with the attention-logit edge seen in W\&B. Part of $\alpha=1$'s larger seed
+        variance is this seed-dependent stability edge; at the central LRs it is still 1.2--1.7$\times$ that of
+        $\frac12$ (2--2.5$\times$ on the P4). \textbf{Loss spikes} (training loss $+0.4$ nats over its recent median or
+        gradient norm $>10\times$ its median, after 10\% of training): 7 of 395 runs, all at $\alpha=1$ and
+        $\eta_{base}\ge2\times10^{-2}$, none at $\frac12$; at 35--70\% of training; the run recovers but ends 0.01--0.11
+        nats above the other seeds (the worst seed of its cell in 6 of 7). Without them the $\alpha=1$ sd at
+        $2\times10^{-2}$, depth 64, falls from 0.059 to 0.025 (\url{results/seed_xfer/report_2026-11-29_sx_depth.pdf}).
+        Four of the seven are collapses to the unigram plateau ($\approx7.6$) followed by relearning; several have a
+        gradient-norm precursor (2--3$\times$ the median 0.16--0.18) one log before. Seed by seed and population agree at
+        $\alpha=1$: per-seed drifts $-0.08$ to $-0.14$ against $-0.09$; transfer cost 8$\to$64 0.0084 (per seed) against 0.0080
+        nats. The population optimum is robust (median: within 0.01 octave; spikes removed: 0.05--0.09). \textbf{Gradient
+        clipping:} every healthy run (377/377) exceeds a norm of 1.0 in its first 1--4\% of training, and none after warm-up.
+        A plain clip at 1.0 would therefore redraw every run; a clip active only after warm-up would touch only the spikes.
+        Proposed test: rerun the P4 spiking run (bitwise until the first clip event) with that clip.
+  \item \textbf{Loss.} At the best grid LR $\alpha=1$ is lower by 0.018, 0.003, 0.026, 0.023 at depths 8--64.
+        Depth 8 agrees across GPUs: best seed-mean loss 4.1027 / 4.1016 ($\frac12$, A6000 / P4), 4.0846 / 4.0887
+        ($\alpha=1$); optima 1.17 / 1.34 and 1.18 / 1.16 $\times10^{-2}$.
+  \item \textbf{P4, depths 4 $\to$ 8, 8 seeds}: $b=+0.42$ $[0.30, 0.55]$ ($\frac12$), $+0.25$ $[0.12, 0.39]$ ($\alpha=1$);
+        regret of the depth-4 optimum at depth 8: 0.0035 and 0.0015 nats. Below depth 8 both $\alpha$ drift upward;
+        from depth 8 on $\alpha=1$ is flat.
+  \item \textbf{Per-seed optima} are still not identifiable: sd 0.07--0.28 octave, seed quality uncorrelated across
+        depths (Spearman $-0.4$ to $+1.0$ on 4 seeds, all $p>0.07$), own-proxy regret no better than another seed's.
+        As in the interim (A10, X3).
+\end{itemize}
+
+\paragraph{Gradient noise scale along training, 28 November} \measured\ The user asked for the batch at which the
+gradient signal-to-noise ratio equals $\delta$ (e.g.\ 0.1), with the global SNR per module group. With $G$ the full-data
+gradient and $\Sigma_1$ the per-sequence covariance, a batch of $B$ sequences has $\mathrm{SNR}(B) = |G|^2/(\operatorname{tr}
+\Sigma_1/B) = B/B_\text{noise}$, $B_\text{noise} = \operatorname{tr}\Sigma_1/|G|^2$ (McCandlish et al.\ 2018), so
+$B(\delta) = \delta\,B_\text{noise}$. Batch size is not limited by memory: \texttt{data.accumulation\_steps} sums
+microbatches, and the estimator needs only running sums. Measured on the 28 runs of \texttt{batch\_depth} (A6000,
+array 65285, $4.98\times10^7$ tokens, $\eta_\text{base}=10^{-2}$, seed 0, total over all groups, first microbatch only;
+\url{cluster/noise_scale.py}, \url{results/noise_scale/batch_depth.json}):
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{$B_\text{noise}$ is set by the loss, not by depth or $\alpha$.} At batch 64: about 17 sequences at train
+        loss 6.5, 30--45 at 5.75, 65--105 at 5.25, 130--180 at 4.9, 210--340 at 4.6 (depths 8--64, both $\alpha$, within
+        the estimator's noise). The $\times4$-batch arms agree with batch 64 where their losses overlap. Local slope
+        $d\log B_\text{noise}/d\log\mathcal L\approx -7$ to $-9$.
+  \item \textbf{Our batch of 64 has SNR $>1$ only early.} SNR = $64/B_\text{noise}$: about 2.5 at 15\% of the tokens,
+        0.45 at mid-training, 0.2 at 88\%; with the LR going to 0 the last 5\% gives $B_\text{noise}$ in the thousands
+        (the weights settle in the valley, $|G|^2\to$ small; the estimate there is noise-dominated). Consistent with
+        the probes' global SNR 0.15--0.6 at mid-training (Section~\ref{sec:wdarch}).
+  \item \textbf{Hence $\delta = 0.1$ needs a smaller batch than ours, not a larger one}: about 2.5 sequences at 15\%,
+        14 at mid-training, 40 at 88\%. $\delta = 1$ needs $\approx2$--$6\times$ our batch from mid-training on.
+  \item \textbf{Not yet known:} the per-group values (embedding expected lowest, SNR $\approx0.1$ in the probes), the
+        decay rule's effect, the full $10^8$ horizon, the seed variability of $B_\text{noise}$.
+\end{itemize}
+
+\paragraph{Two Ceremade stages, 28 November} \proposal\ (\url{cluster/seed_xfer.py}, built, not submitted.)
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{\texttt{sx\_noise\_cm}} (A6000, 12 runs, $\approx5$ A6000-h): $B_\text{noise}$ per group along
+        training (\texttt{train.log\_grad\_noise}, now per group and averaged over every microbatch of a step:
+        $\sqrt{\text{accum}}$ less noisy, one fp32 copy of the parameters). Depths 8, 16, 32, 64 $\times$ \{$\alpha=\frac12$
+        relative, $\alpha=\frac12$ independent, $\alpha=1$\}, seed 0, $\eta_\text{base}=10^{-2}$, $10^8$ tokens,
+        microbatch $\le32$.
+  \item \textbf{\texttt{sx\_kosson\_p4}} (P4, 32 runs, $\approx121$ P4-h): seed spread under Kosson's independent decay.
+        By the AdamW symmetry (O23), $\alpha=\frac12$ + independent is $\alpha=1$ at equilibrium; it therefore predicts
+        $\alpha = 1$'s seed spread, 1.9$\times$ that of $\alpha=\frac12$-relative on the P4. Depth 8, seeds 0--15,
+        $\times1$ and $\times1.41$; the two comparison arms are the same cells of \texttt{sx\_depth\_p4} (same GPU, fp32,
+        bitwise reproducible). If the spread stays at the relative rule's level, the extra spread of $\alpha=1$ does not
+        come from the decay equilibrium.
+\end{itemize}
+
+\paragraph{$\epsilon\times$QK-norm \texttt{sx\_epsqk}, interim, 27 November} \measured\ 80 of 545 runs (job 814022;
+tasks 80--543 pending): seed 0, depths 8--64, the 2--3 central LRs of each cell, all four arms. Loss difference at
+equal LR, mean $\pm$ s.e.\ over the 10 (cell, LR) pairs per $\alpha$:
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{QK-norm lowers the loss}: $-0.028\pm0.006$ at $\alpha=1$ (9 of 10 pairs; $-0.031\pm0.006$ with
+        $\epsilon=10^{-16}$), growing with depth ($-0.017$ at depth 8, $-0.041$ at 64); $-0.016\pm0.005$ at
+        $\alpha=\frac12$ with $\epsilon=10^{-8}$, $-0.006\pm0.005$ with $10^{-16}$. Larger than the seed sd (about 0.01)
+        at $\alpha=1$. Complete$^{(d)}$P's own ablation (their Fig.~14, depth transfer at $\alpha\in\{\frac12,1\}$ with and without
+        QK-norm) reports that QK-norm ``improve[s] stability'' but that removing it ``does not lead to the breakdown of
+        transfer''.
+  \item \textbf{Adam $\epsilon$ has no effect}: $+0.002\pm0.004$ ($\alpha=1$), $-0.003\pm0.005$ ($\frac12$) without
+        QK-norm. As O12 predicts ($\sqrt{\hat v}\gg\epsilon$).
+  \item Not yet measurable: the optimum, the drift $\gamma$ (T1) and the stability edges (D4) need the outer LRs.
+\end{itemize}
+\paragraph{Regression-corrected transfer on recipe 2 (27--28 November)} \model\ Methodology and tables:
+\url{docs/fit_methodology.tex} (\url{cluster/gamma_fits.py}). On \texttt{xfer100m\_w512} (seed 0, no QK-norm), regret at
+depths 16--64 of the LR predicted from proxy depths, curvature $\times$ (error in octaves)$^2$. $\alpha=\frac12$: the
+depth-8 optimum unchanged costs up to 0.014 nats (0.66 octave short at depth 64); a log--log fit on depths 2--8
+($\gamma=+0.17$) or 4--8 ($+0.20$) cuts it to 0.001. $\alpha=1$: unchanged costs up to 0.010; the same fits pick up the
+rise from depth 4 to 8 ($\gamma=+0.12$ to $+0.26$) and cost up to 0.03--0.06. Fitted on depths 16--64 only, $\gamma =
++0.31$ $[+0.01, +0.62]$ at $\alpha=\frac12$ (the drift persists at depth) and $-0.16$ $[-0.47, +0.18]$ at $\alpha=1$. A
+drift correction helps only where the drift is a power law over the proxy range; at $\alpha=1$ the optimum is not
+monotone below depth 16 (also seen in \texttt{sx\_depth\_p4}, $b=+0.30$ from 4 to 8). Rule: proxies at depth $\ge8$
+spanning two doublings, several seeds, and a correction only if the 95\% interval of $\gamma$ excludes 0.
+
+\paragraph{Width check \texttt{sx\_w0}, 27 November} \measured\ All 256 runs done (Jean-Zay jobs 761946 and 813996;
+figures \url{results/seed_xfer/sx_w0/width_transfer.pdf} and \texttt{width\_optimum.pdf}).
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{The pre-registered gate fails in 3 of 4 cells.} The optimum of $\eta_\text{base}$ moves by 0.53 and 0.73
+        octave at $\alpha = \frac12$ (depths 4, 8) and 1.13 and 0.43 octave at $\alpha = 1$, from width 128 to 1024
+        (limit $\frac12$).
+  \item \textbf{The drift is systematic, small, and mostly below the base width.} The optimum decreases with width in
+        every cell. Slope of $\log_2\eta^*$ against $\log_2 W$: $-0.12$ to $-0.35$ over widths 128--1024, $-0.12$ to
+        $-0.27$ over 256--1024, i.e.\ $\eta^* \propto W^{-0.2}$ roughly. Width 128 lies below the base width 256 and has 2
+        heads; it carries most of the span.
+  \item \textbf{The drift costs less than the seed noise.} The landscapes are flat (curvature 0.013--0.03 nats per
+        octave$^2$). Using the width-256 optimum at width 1024 costs 0.001--0.006 nats; using $10^{-2}$ at every width
+        from 256 up costs at most 0.0035. The run-to-run sd near the optimum is about 0.01.
+  \item \textbf{The upper edge moves down with width.} At $4\times10^{-2}$ the loss rises much more steeply at width 1024
+        than at 256--512 (up to $+0.47$ nats at $\alpha = 1$, depth 8, one seed). Candidate causes, not separated by this
+        stage: the fixed $10^8$-token horizon (wider models see fewer tokens per parameter), finite-width corrections of
+        $\mu$P under Adam, the embedding and readout rules.
+  \item \textbf{Consequence.} The width stages centre their LR grid per width, from this stage: $1.55$, $1.25$,
+        $1.15$, $0.97\times10^{-2}$ at widths 128, 256, 512, 1024 (\texttt{analysis.json}, \texttt{centres}). The drift
+        then does not bias \texttt{sx\_width}; whether the gate's failure needs a parametrization change before phase 2
+        is a decision for the user (D17).
+\end{itemize}
+
 \paragraph{Estimands and rules} The rules are written before the runs.
 \begin{itemize}[leftmargin=12pt]
   \item \textbf{Per seed.} The per-seed optimum $x^*_s$ is the parabola vertex of that seed's own curve. Its spread
@@ -963,6 +1193,183 @@ $\alpha = \frac12$ (about 50 A100-hours) would make it resolvable. The displacem
 little (model: $-0.38$ to $-0.41$ over depths 8--64; \texttt{wd025} $-0.30$), so WD5 tests absolute values, not
 exponents.
 
+\measured\ \textbf{Gradient norm at the decay equilibrium against depth (27 November,
+\texttt{cluster/grad\_norm\_equilibrium.py}, \texttt{results/grad\_norm\_equilibrium/}).} 835 completed runs; value =
+geometric mean over $[0.35, 0.65]\,T$; per-module \texttt{grad\_norm} and \texttt{w\_rms} from the A100 arms
+(\texttt{sx\_epsqk} base, \texttt{sx\_wd}, seed 0, $\eta_\text{base} = 10^{-2}$ and $1.41\times10^{-2}$).
+\emph{Rule from Kosson et al.} The paper fixes only the weights ($\mathrm{rms}(W)\to c\sqrt{\eta_h/2\lambda_h}$); with
+scale invariance $\|g\| = \|\tilde g\|/\|W\|$, and with depth-$\mu$P's per-block sensitivity $\|\tilde g_l\|\propto
+m_L^{-\alpha}$ over $L$ blocks, the hidden gradient norm should go as $L^{p}$, $p = \frac12-\alpha +
+\frac12\,\mathrm{d}\log(\lambda_h/\eta_h)/\mathrm{d}\log L$: relative 0 ($\alpha=\frac12$) and $-\frac12$ ($\alpha=1$),
+coupled $+\frac14$, independent $+\frac12$; at fixed depth $G\propto\eta^{-1/2}\lambda^{1/2}$.
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{Depth: not followed.} Hidden $G$ exponent at $\alpha=\frac12$: relative $+0.04$, coupled $+0.02$,
+        independent $+0.04$ to $+0.09$, relative $\lambda=0.25$ $-0.01$ to $-0.06$ (predicted 0, $+\frac14$, $+\frac12$, 0);
+        at $\alpha=1$: $-0.19$ to $-0.23$ (predicted $-\frac12$). The total norm is depth-free within $\pm0.1$ in every
+        series (P4 depths 2--12, A6000 8--64, A100 8--64), because embedding and readout (no depth factor) carry half
+        of $G^2$.
+  \item \textbf{The weight half holds.} The hidden rms follows the zero-parameter walk model (WD5) to 7--12\%, with its
+        exponent exactly ($-0.37/-0.38$ relative, $-0.36/-0.37$ coupled, $-0.47/-0.48$ independent, $-0.04/0$ at
+        $\alpha=1$). Only the independent rule and $\alpha=1$ sit at Kosson's equilibrium exponent; relative and coupled
+        at $\alpha=\frac12$ are between free walk and cap.
+  \item \textbf{The $1/\|W\|$ link holds at fixed depth.} Changing only the decay (rule or $\lambda$) at fixed depth and
+        LR: $\Delta\log G = -0.79\,\Delta\log w$ (hidden kinds $-0.84$; 192 pairs). The $\lambda$ exponent is
+        $0.40$--$0.58$ at $\alpha=1$ (every group, every depth), and at $\alpha=\frac12$ the hidden one falls from
+        0.15--0.21 (depth 8) to 0 (depth 64), as the weights stop responding to $\lambda$ (free walk). LR exponent of
+        the total: $-0.42$ to $-0.50$ at $\alpha=1$, $-0.53$ to $-0.64$ at $\alpha=\frac12$ (hidden in free walk:
+        $w\propto\eta$). Over time $G\cdot w$ is constant from mid-training on.
+  \item \textbf{What fails is the depth prefactor.} The angular gradient $G\cdot\mathrm{rms}(W)$ of the hidden kinds goes
+        as $L^{-0.27}$ to $L^{-0.40}$ in \emph{every} arm and at both $\alpha$, with nearly the same values at
+        $\alpha=\frac12$ and $\alpha=1$; depth-$\mu$P's sensitivity predicts $L^{1/2-\alpha}$ (0 and $-\frac12$). At
+        $\alpha=\frac12$ the falling angular gradient cancels the falling weight rms, so $G$ is depth-free whatever the
+        rule. No matrix of a pre-norm block is scale-invariant on its own (the norm is before it), so the angular
+        gradient is not a property of the function alone.
+\end{itemize}
+Consequence: the gradient norm cannot distinguish the decay rules in depth, and the quasi-static equilibrium in time
+is not reached either ($G$ rises $1.25\times$ from 35\% to 90\% of training against $2.5\times$ for $\eta_t^{-1/2}$):
+the right observables for WD1--WD5 remain the weight rms, the displacement and the update ratio.
+
+\measured\ \textbf{The equilibrium measured directly (27 November, \texttt{cluster/weight\_equilibrium.py},
+\texttt{results/weight\_equilibrium/}).} 368 A100 runs with the monitor (\texttt{sx\_epsqk}, \texttt{sx\_wd},
+\texttt{sx\_w0}); $R_w = \mathrm{rms}(W)/\sqrt{\eta_t/2\lambda}$ and $R_u = (\|\Delta W\|/\|W\|)/\sqrt{2\eta_t\lambda}$,
+both 1 at Kosson's equilibrium (unit, uncorrelated, orthogonal steps).
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{The weight equilibrium is Kosson's to 10--20\%.} Where decay acts ($x = \sum\eta\lambda \ge 1$ by
+        mid-training: $\alpha = 1$, the independent rule, embedding, readout), $R_w = 0.82$--$0.98$ at mid-training. The
+        target $\sqrt{\eta_t/2\lambda}$ falls with the LR, so the weights cross it near $0.5\,T$ and then lag ($R_w$ up to
+        3 at the end: the relaxation time $1/2\eta_t\lambda$ outgrows the remaining steps). Our relative rule at
+        $\alpha = \frac12$ never gets there at depth: $R_w = 0.66$ (L8) to $0.31$ (L64) at mid-training.
+  \item \textbf{The effective step} from the norm balance $\Delta w^2 = \sum[-2\eta\lambda w^2 + c^2\eta^2]$: median
+        $c$ = 0.87 (embedding), 0.86 (attention output, readout), 0.90--0.92 (MLP), 1.03 (QKV), against 1 (Kosson) and
+        0.92 (our walk). QKV rises above 1 late (to 1.2--1.7 at depth 64): its updates have a component along $W$ (Q/K
+        growth, O15). The readout drifts down to 0.8.
+  \item \textbf{The per-step update ratio is Kosson et al.\ (2024)'s AdamW rotation.} Measured $R_u = 0.21$--$0.25$ at
+        equilibrium, i.e.\ $\|\Delta W\|/\|W\| = 0.21$--$0.25\sqrt{2\eta\lambda}$. Rotational Equilibrium (arXiv:2305.17212,
+        Table 1) gives $\sqrt{2\eta\lambda(1-\beta_1)/(1+\beta_1)} = 0.229\sqrt{2\eta\lambda}$ for a noise-dominated
+        walk; the 2025 paper writes only the scaling $\sqrt{\eta\lambda}$. Adam's step has rms 0.21 (median per group
+        0.19--0.22, from $\mathrm{upd}\cdot w/\eta$); momentum correlates it over 19 steps, so the norm sees steps of
+        $c\approx 0.9$ and the equilibrium norm keeps no momentum factor.
+  \item \textbf{Where the walk comes from: measured on checkpoints (28 November, \texttt{cluster/gradient\_probe.py},
+        \texttt{gradient\_persistence.py}, \texttt{walk\_decomposition.py}; \texttt{results/gradient\_probe/})}. Four
+        mid-training P4 checkpoints with Adam moments ($\alpha=1$ L8 at 1500 and 2000, two seeds; $\alpha=\frac12$ L8 at
+        2500; $\eta_\text{base} = 5\times10^{-3}$), 48 microbatch gradients on held-out windows each, Adam units with
+        the checkpoint's own $\hat v$ (matches the sample estimate to 0.84--1.07); three pairs of checkpoints about 500
+        steps apart, and 64 exact Adam steps continued from two of them. Hidden matrices:
+        \begin{itemize}[leftmargin=10pt]
+          \item \emph{The mean gradient is not small.} At fixed weights the per-coordinate mean is $r = 0.37$--$0.59$ of
+                the noise in Adam units (0.33--0.53 corrected for the noise estimate), and the top 8 singular directions
+                of each matrix carry 18--53\% of it (8/512 for spread noise). Global SNR at the training batch 0.15--0.6.
+          \item \emph{It forgets its direction in 2--4 steps.} Correlation of the mean step with lag 0: 0.62--0.84
+                after one step, 0.28--0.53 after two, $0\pm0.15$ from four steps on (both checkpoints); 0.0 between
+                checkpoints 500 steps apart. In the one-coordinate simulation (\texttt{adam\_walk\_sim.py}) a mean of
+                0.25 that renews every $P\le 4$ steps gives $N_\text{eff} = 19$--21 and is indistinguishable from noise;
+                $P = 16$ gives 31, $P = 64$ gives 82. So the walk is noise-like not because the mean is small but because
+                it is short-lived.
+          \item \emph{It is a restoring force.} The mean step at lag $k$ points back along the last $k$ steps'
+                displacement, enough to undo 10--30\% of it after 1--2 steps and 35--84\% at 64 steps (decay: about 1\%);
+                over 500 steps 47--90\% (decay 6--9\%). The displacement follows pure momentum noise for 16--32 steps,
+                then saturates: $|\Delta W|^2/(C\sum\eta^2)$ = 0.41--0.64 at 64 steps (noise 0.75) and 0.31--0.77
+                over 500 steps (noise 0.86). The weights diffuse a few tens of steps, then curvature pulls them back
+                (an Ornstein--Uhlenbeck walk in the stiff directions).
+          \item \emph{The norm still grows, by an outward drift.} Over 500 steps the increment is correlated with the
+                displacement accumulated before ($\cos$ +0.03 to +0.25) and points outward ($2\langle W, d\rangle$ = +0.2
+                to +0.6 in walk units; +1.7 for QKV at $\alpha=\frac12$ late). Confined increment + radial growth =
+                $c^2$ of the norm balance: QKV 1.02, attention output 0.67, MLP 0.78--0.79, embedding 0.68, readout 0.69
+                ($\alpha=1$ L8, 1500$\to$2000), against the A100 monitor medians 1.06, 0.74, 0.83, 0.76, 0.74 on other
+                runs. Attention output has the lowest $c$ because it is the most confined (walk 0.31, restore up to 0.9);
+                QKV has $c>1$ because it drifts outward the most. The mean step's own radial pull is small ($-0.4$ to
+                $+0.65\,\lambda$; inward for the MLP) and does not order the groups.
+          \item \emph{Consequence for the zero-parameter walk model.} Since initialization the displacement is 0.54--1.17
+                of the free-walk model: confinement (below 1) and drift (above 1) compensate over a run. The model is an
+                effective description of the end-of-run size, not the mechanism. Embedding and readout: their
+                Adam-unit statistics are dominated by rare-token rows (tiny $\hat v$; the readout's mean stays correlated
+                over 32--64 steps), not resolved here.
+        \end{itemize}
+  \item \textbf{Why ``free''.} The walk is free while decay has not acted, $x = \sum\eta\lambda \lesssim 1$. Our relative
+        rule at $\alpha = \frac12$ gives $x\propto 1/L$ (0.27 at L8, 0.03 at L64 by mid-training), so deep models stay
+        free and their rms is $\approx\sqrt{\sigma_0^2 + c^2\sum\eta_h^2}$, far below the equilibrium ($R_w$ 0.31 at
+        L64). Late in training the opposite happens everywhere: the target $\sqrt{\eta_t/2\lambda}$ falls faster than
+        decay can shrink the weights (relaxation time $1/2\eta_t\lambda$ beyond the remaining steps), so $R_w$ climbs to 2--3.
+  \item \textbf{Depth.} Hidden update-ratio exponent at mid-training, measured / walk model / Kosson equilibrium:
+        relative $\alpha = \frac12$ $-0.12/-0.12/-\frac12$; coupled $-0.13/-0.13/-\frac14$; independent
+        $-0.03/-0.02/0$; $\lambda = 0.25$ $-0.18/-0.20/-\frac12$; $\alpha = 1$ $+0.04/0/0$. The walk model gets every
+        exponent and the values to 3--17\% (measured/model 1.03--1.17); Kosson's exponent holds only where the
+        equilibrium is reached.
+  \item \textbf{Width} (\texttt{sx\_w0}, 128--1024, depths 4 and 8, 8 LRs): hidden update ratio $\propto W^{0.00}$ to
+        $W^{0.05}$, weight rms $\propto W^{-1.00\pm0.03}$ (embedding and readout the same): Kosson's independent width
+        scaling ($\lambda\propto m_N$, $\eta\lambda$ fixed) holds exactly. At low LR and $\alpha = \frac12$ ($R_u$ up to
+        0.46, not in equilibrium) the free walk also gives $W^{-1}$ ($\eta_h\propto 1/m_N$), so width does not
+        separate the two regimes.
+\end{itemize}
+
+\measured\ \textbf{Is $\alpha=\frac12$ with the independent rule $\alpha=1$ at equilibrium? (28 November,
+\texttt{cluster/kosson\_symmetry.py}, \texttt{results/kosson\_symmetry/}).} AdamW has the symmetry $W\to cW$,
+$\eta\to c\eta$, $\lambda\to\lambda/c$, branch multiplier $s\to s/c$ (function and normalized step unchanged). Against
+$\alpha=1$ at the same $\eta_\text{base}$ and $\lambda$, $\alpha=\frac12$ independent is exactly this map with $c=m_L^{-1/2}$
+for the matrices under the multiplier (attention output, MLP down). Once the init is forgotten it predicts: hidden rms
+ratio $m_L^{-1/2}$, $s\cdot\mathrm{rms}(W)$ and update ratio equal. Nothing absorbs $c$ for QKV and MLP in, except
+the undecayed pre-norm gains (ratio $m_L^{1/2}$ if they compensate); otherwise attention logits fall as $m_L^{-1}$.
+Pairs: \texttt{sx\_wd} independent vs \texttt{sx\_epsqk} $\alpha=1$ base, L8--64, $\times1$ and $\times1.41$, $\lambda=0.1$,
+seed 0; ratios over $[0.35,0.65]T$ and $[0.85,1]T$.
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{The symmetry holds for the output matrices.} Attention output rms ratio $\propto m_L^{-0.50}$ to
+        $m_L^{-0.53}$ (0.16--0.18 at L64, predicted 0.177); $s\cdot\mathrm{rms}$ ratio 0.90--1.00 at every depth; hidden
+        update-ratio ratio 0.83--1.04. MLP down: rms $m_L^{-0.38..-0.45}$, $s\cdot\mathrm{rms}$ 0.96--1.27. So at
+        equilibrium the $m_L^{-1/2}$ smaller LR is not too small: the weights it moves are smaller by the same factor.
+  \item \textbf{Not yet early on.} At $[0.05,0.15]T$, $s\cdot\mathrm{rms}$ ratio 1.05--2.3 (rising with depth): the
+        $\alpha=\frac12$ blocks are still larger, carried by the init. The map is reached by mid-training.
+  \item \textbf{The inner matrices shrink, but the function does not follow.} QKV rms $m_L^{-0.33}$, MLP in
+        $m_L^{-0.40..-0.44}$. The gains do not compensate in depth: ratio 1.34--1.70, exponent $+0.03$ to $+0.08$ (against
+        2--5.7 needed). Yet the attention-logit std ratio is 0.64--1.13 (exponent $-0.04$ to $-0.28$), against 0.03--0.25
+        predicted without compensation. Attention entropy is higher by 0.11--0.70 nats (larger at depth): mild flattening,
+        not the $m_L^{-1}$ collapse. Reading: rms measures the noise bulk of the walk, while the logits live in the few
+        directions the restoring mean maintains (O21); not yet checked on checkpoints (spectrum of $W_QW_K^\top$).
+  \item \textbf{Loss.} Independent $\alpha=\frac12$ against $\alpha=1$ (final val loss, one seed): $\times1.41$: 4.093/4.075,
+        4.030/4.056, 3.994/3.994, 3.972/3.974 (L8--64); $\times1$: within $\pm0.04$ except L64 ($+0.11$). Coupled and
+        relative are in between ($s\cdot\mathrm{rms}$ exponent $+0.10$ to $+0.18$, attention-output rms $-0.32$ to $-0.40$).
+\end{itemize}
+Consequence: in late training $\alpha=\frac12$ with independent decay behaves as $\alpha=1$ wherever the multiplier
+sits. Choosing the decay rule at $\alpha=\frac12$ is in effect choosing how far the late-training model moves toward
+$\alpha=1$. The ``too small inner matrices'' reading is not supported at the level of the logits.
+
+\measured\ \textbf{Which parametrization assumptions hold, where and when (28 November,
+\texttt{cluster/param\_assumptions*.py}, \texttt{results/param\_assumptions/report\_2026-11-28\_assumptions.pdf}).}
+24 checkpoints (depth series 2--64 at both $\alpha$, mid-training, and the first 150 steps replayed from the exact init)
+and the A100 monitor.
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{First $\sim$100 steps: the theory's regime.} Updates aligned with their inputs (exponent 0.83--0.97;
+        $\mu$P assumes 1), low-rank (stable rank 3--5), small against the init, lazy (block change linear to $\le$10\%),
+        coherent across blocks ($\kappa\approx6$ of 16 at depth 8); per-step update $\propto L^{-0.44}$ at $\alpha=\frac12$
+        (rule $-\frac12$) and $W^{-0.2..-0.4}$ (rule $-\frac12$).
+  \item \textbf{From the end of warmup on: the weight walk.} Weights dominated by the accumulated updates (init share of
+        $\mathrm{rms}(W)^2$ below 30\%, mostly below 5\%; $|\Delta W|_{op}/|W_0|_{op}$ 5--40), alignment 0.56--0.71, stable rank
+        25--45, $\kappa$ 1.2--3.4 ($\propto L^{0.3..0.4}$ against $2L$), per-step update $\propto W^0$, $\mathrm{rms}(W)\propto
+        W^{-1}$, depth exponent $-0.1$ at $\alpha=\frac12$.
+  \item \textbf{Through the whole run}: forward stability, backward profile (no vanishing/exploding in depth; per-block
+        gradient $L^{-0.49}$ / $L^{-0.82}$ against $m_L^{-1/2}$ / $m_L^{-1}$), depth-independence at $\alpha=1$, CompleteP's
+        displacement split ($L^{-0.36}$ / $L^{-0.07}$).
+  \item \textbf{Lazy vs complete is a matter of time, not $\alpha$}, at depths $\le$64: both lazy for $\sim$50 steps,
+        both complete (nonlinearity 0.2--1.6) from step $\sim$150.
+  \item \textbf{The decay equilibrium is SDE-like but never lazy} (report, section ``Why the decay equilibrium is not
+        lazy''). The relative rule preserves depth-$\mu$P's per-step exponent ($\sqrt{2\eta_h\lambda_h}\propto
+        m_L^{\alpha-1}$), not laziness: at equilibrium the init is forgotten by definition, and
+        $\sqrt{\eta_h/2\lambda_h}/\sigma_0\approx8$ at $\alpha=1$ (a lazy equilibrium needs $\lambda_h\gtrsim12$, a
+        16-step memory). The walk leaves the init when $\sum\eta_t^2\approx\sigma_0^2$: $t^*\approx(3W_u^2\sigma_0^2/
+        \eta_h^2)^{1/3}$ = 130 ($\alpha=1$) and 210 ($\alpha=\frac12$) steps at depth 8, the measured transition;
+        $t^*\propto m_N^{1/3}m_L^{2(1-\alpha)/3}$ inside the warmup.
+  \item \textbf{Displacement over time, predicted with no fitted parameter} (\texttt{cluster/displacement\_time\_model.py}):
+        Adam fed pure gradient noise with the run's schedule, decay and init predicts the per-block $|\Delta W|/|W_0|$
+        within 20\% from step $\sim$50 to the end (0.82--1.0 late; both $\alpha$, $\eta_\text{base}$ $10^{-2}$ and
+        $5\times10^{-3}$, seeds 0/4/5/6). Deviations: 1.5$\times$ above it in the first 10 steps (signal-carrying steps,
+        $\mathrm{rms}(U)$ 0.42--0.50 against 0.33), MLP 0.5--0.6$\times$ at step 150 ($\mathrm{rms}(U)$ 0.16 against
+        0.225). The aligned
+        bound is 25--50$\times$ too large.
+  \item \textbf{Adam's $\epsilon$}: negligible at depth 8, but 19\% of hidden coordinates have $\sqrt{\hat v}<10\epsilon$
+        at $\alpha=1$ depth 64 (one checkpoint; to check on \texttt{sx\_epsqk}).
+\end{itemize}
+Consequence: the per-step argument of the parametrizations covers the first $\sim$5\% of training; LR transfer in the
+remaining 90\% must come from the decay equilibrium and the walk.
+
 \subsection{Architecture: what could matter for transfer}
 None of the following enters the parametrization except QK-norm, which has its own rules. They change the loss level
 and possibly stability, and can change transfer only through the optimization dynamics.
@@ -989,6 +1396,25 @@ Attention scale & $1/d_\text{head}$ & $1/d$ variants & Constant at fixed $d_\tex
   \item The seed stages (\texttt{sx\_depth}, \texttt{sx\_ladder}, \texttt{sx\_depth\_rep}). If 2 changes the recipe,
         these stages are regenerated with the new recipe before they are submitted.
 \end{enumerate}
+
+\paragraph{Decay-free arms: AdamH and $\lambda=0$, 29 November} \textbf{Built, not submitted.} The user suspects weight
+decay of confounding the $\alpha=\frac12$ drift: under the relative rule decay acts at shallow depth ($\eta\lambda T=0.38$ at
+depth 8) and not at deep depth (0.05 at 64), and under AdamW the step relative to the weights, $\eta\|u\|/\|W\|$, follows
+the weight-norm trajectory that decay drives. \texttt{sx\_wd} (Jean-Zay) changes the rule; two Ceremade stages remove
+decay instead (\url{docs/hyperball.pdf}):
+\begin{itemize}[leftmargin=12pt]
+  \item \texttt{sx\_hyper\_cm}: AdamH (Wen et al.\ arXiv:2606.16899; Marin's Delphi). Hidden matrices (q, k, v, gate,
+        up separately) and readout stay on their init-norm sphere; relative step $\eta_H\,s(t)\,m_L^{\alpha-1}$ on the branch
+        matrices (HyperP Thm.~3), $\eta_H s(t)$ on the readout, no width factor, no decay anywhere; embeddings and gains on
+        AdamW at $10^{-2}$. $\eta_H=7.1\times10^{-3}$--$5.66\times10^{-2}$ ($\alpha=1$), up to 0.113 ($\alpha=\frac12$): recipe 2's
+        realized relative step at its optimum is depth-free ($\approx0.015$ at depths 8 and 64, both $\alpha$), which would put
+        the $\alpha=\frac12$ depth-64 optimum at $\eta_H\approx0.085$ if the depth-free step is the right one. 64 runs,
+        $\approx29$ A6000-h.
+  \item \texttt{sx\_nowd\_cm}: recipe 2 with $\lambda=0$ everywhere, recipe 2's 6 LRs. 48 runs, $\approx22$ A6000-h.
+\end{itemize}
+Seed 0, depths 8--64, both $\alpha$, against recipe 2's own seed-0 A6000 curves (same init and data). Decisions: WD6
+($\lambda=0$ removes the drift?), WD7 (is the AdamH optimum flat in depth under $m_L^{\alpha-1}$, or does it want a
+depth-free step?), T6 (do fixed norms remove $\alpha=1$'s spikes?).
 
 \section{Methodology}\label{sec:method}
 
@@ -1144,6 +1570,19 @@ the rest of the core plan they exceed the 2,000 hours. The options are:
   \item[(c)] E1 or E2 shrink instead.
 \end{itemize}
 \textbf{Recommended: (b), decided after E5's phase 1.} \hfill \open
+\end{decision}
+
+\begin{decision}{D17 --- the width gate of \texttt{sx\_w0} (27 November)}
+The pre-registered gate (optimum moves by less than $\frac12$ octave from width 128 to 1024) fails in 3 of 4 cells: the
+optimum drifts as roughly $W^{-0.2}$, mostly between widths 128 and 256, and costs at most 0.006 nats at widths
+256--1024, below the seed noise. The options are:
+\begin{itemize}[leftmargin=12pt]
+  \item[(a)] accept the transfer as it is, with the LR grid of every width centred on its measured optimum;
+  \item[(b)] first find the cause (a per-module LR check at widths 256 and 1024, or the same check at 20 tokens per
+        parameter to remove the horizon effect), then decide on the width stages.
+\end{itemize}
+\textbf{Recommended: (a); (b) only if the width slice shows a seed-spread effect that the drift could explain.}
+\hfill \open
 \end{decision}
 
 \appendix

@@ -176,6 +176,8 @@ def test_plain_configs_keep_the_hash_and_report_saved_before_loops_and_gates():
     del raw["param"]["depth_weight_decay"]
     del raw["train"]["final_optimizer_state"]
     del raw["train"]["log_module_stats"]
+    del raw["optim"]["hyperball_lr"]
+    del raw["optim"]["hyperball_readout"]
     saved = hashlib.sha256(json.dumps(raw, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     assert config_hash(cfg) == saved
     assert config_hash(make_cfg(model={"loop_count": 2})) != saved

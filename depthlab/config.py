@@ -112,6 +112,12 @@ class OptimConfig:
     z_loss: float = 0.0  # training loss + z_loss * mean(logsumexp(logits)^2); evaluation reports plain cross-entropy
     # Extra LR factor per module (ablations): keys in MODULES; hidden matrices split into attention and MLP groups.
     module_lr_mults: dict | None = None
+    # name = "adam_h" (Adam + Hyperball, Wen et al. arXiv:2606.16899; Marin's Delphi recipe): hidden matrices (each packed
+    # q/k/v and gate/up slice on its own sphere) and, if hyperball_readout, the readout keep the Frobenius norm they were
+    # initialized with; each step moves them by hyperball_lr x schedule x depth factor relative to that norm
+    # (depthlab/optim.py HyperballAdamW, docs/hyperball.tex). Embeddings and norm gains stay on AdamW with lr.
+    hyperball_lr: float | None = None  # eta_H, a relative (angular) step size; None = lr
+    hyperball_readout: bool = True
 
 
 @dataclass
@@ -137,8 +143,9 @@ class TrainConfig:
     precision: str = "fp32"
     compile: bool = False
     world_size: int = 1  # DDP is not implemented yet; validate() rejects anything else
-    # Log, per logged step, the mean squared gradient norm of the first microbatch and of the full batch since the
-    # previous log (gradient noise scale estimate, McCandlish et al. 2018); needs accumulation_steps >= 2.
+    # Log, per logged step, the mean squared gradient norm of a microbatch (every microbatch of the step) and of the
+    # full batch since the previous log, in total and per module group (gradient noise scale, McCandlish et al.
+    # 2018); needs accumulation_steps >= 2 and one fp32 copy of the parameters.
     log_grad_noise: bool = False
     # False: the final checkpoint of a completed run keeps the weights, RNG and cursor but not the Adam moments (two
     # thirds of the file; a completed run is never resumed). Intermediate checkpoints always keep them.
@@ -250,6 +257,8 @@ _LATER_KEYS = {
     ("param", "depth_weight_decay"): "coupled",
     ("train", "final_optimizer_state"): True,
     ("train", "log_module_stats"): 0,
+    ("optim", "hyperball_lr"): None,
+    ("optim", "hyperball_readout"): True,
 }
 
 
@@ -313,6 +322,12 @@ def validate(cfg: RunConfig) -> None:
     need(o.impl in ADAMW_IMPLS, f"optim.impl must be one of {ADAMW_IMPLS}")
     need(o.eps > 0 and o.lr > 0, "lr and eps must be positive")
     need(o.muon_lr is None or o.muon_lr > 0, "muon_lr must be positive or null")
+    need(o.hyperball_lr is None or (o.hyperball_lr > 0 and math.isfinite(o.hyperball_lr)),
+         "hyperball_lr must be positive or null")
+    need(o.name != "adam_h" or o.weight_decay == 0.0,
+         "adam_h keeps the hidden matrices on a fixed sphere: weight_decay must be 0 (it would be a first-order no-op)")
+    need(o.name != "adam_h" or not o.hyperball_readout or o.readout_weight_decay == 0.0,
+         "adam_h with hyperball_readout: readout_weight_decay must be 0")
     need(0.0 <= o.muon_momentum < 1.0, "muon_momentum must be in [0, 1)")
     need(o.muon_weight_decay is None or o.muon_weight_decay >= 0, "muon_weight_decay must be non-negative or null")
     need(o.grad_clip is None or o.grad_clip > 0, "grad_clip must be null or positive")

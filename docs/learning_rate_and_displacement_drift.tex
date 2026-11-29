@@ -1,0 +1,197 @@
+% Build from the repository root:
+% latexmk -pdf -outdir=output/pdf docs/learning_rate_and_displacement_drift.tex
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype}
+\usepackage[a4paper,margin=2.15cm,headheight=15pt,footskip=26pt]{geometry}
+\usepackage{amsmath,amssymb,booktabs,tabularx}
+\usepackage{xcolor,fancyhdr,titlesec,parskip,enumitem}
+\usepackage{xurl}
+\usepackage[colorlinks=true,linkcolor=DepthBlue,urlcolor=DepthBlue]{hyperref}
+
+\definecolor{DepthBlue}{HTML}{276A9C}
+\definecolor{DepthNavy}{HTML}{17324D}
+\definecolor{DepthGray}{HTML}{52514E}
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\small\color{DepthGray}Depth-transfer experiments}
+\rhead{\small\color{DepthGray}28 November 2026}
+\cfoot{\small\color{DepthGray}\thepage}
+\renewcommand{\headrulewidth}{0.3pt}
+\titleformat{\section}{\large\bfseries\color{DepthNavy}}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\normalsize\bfseries\color{DepthNavy}}{}{0pt}{}
+\setlist{leftmargin=*,itemsep=3pt,topsep=4pt}
+\newcommand{\base}{\eta_{\mathrm{base}}}
+\newcommand{\rms}{\operatorname{rms}}
+\newcommand{\CdP}{Complete$^{(d)}$P}
+\newcommand{\sourceid}[1]{[#1]}
+
+\begin{document}
+
+{\LARGE\bfseries\color{DepthNavy} Why does the optimal learning rate\\[2pt] rise with depth?\par}
+\vspace{5pt}
+{\large Hidden-weight displacement, forward dynamics, and effective depth\par}
+\vspace{6pt}
+
+\textbf{Weight decay explains the flatter endpoint displacement in recipe 2.}
+Explaining its upward optimal-LR drift requires a further link from weight movement to the loss. A checkpoint ablation pilot finds that layer importance is concentrated in a smaller fraction of blocks as depth grows. Under a simple model this predicts the shallow LR rise, but also predicts too much rise at larger depths. A second probe, which perturbs all residual branches at once, better matches where the drift flattens.
+
+\section{Hidden-weight displacement and weight decay}
+
+Let $L$ be the number of transformer blocks, $m_L=L/L_0$, and $T$ the number of optimizer steps. At fixed width the residual branch multiplier is $b_L=m_L^{-\alpha}$ and the hidden-matrix AdamW LR is $\eta_{h,k}\propto \base s_k m_L^{\alpha-1}$, with $s_k$ the schedule. For a hidden matrix $W$,
+\begin{align*}
+W_{k+1} &= (1-\eta_{h,k}\lambda_h)W_k+\eta_{h,k}U_k, \\
+W_T-p_TW_0 &= \sum_{k=0}^{T-1}\eta_{h,k}U_k
+                   \prod_{j=k+1}^{T-1}(1-\eta_{h,j}\lambda_h),
+\qquad p_T=\prod_{k=0}^{T-1}(1-\eta_{h,k}\lambda_h).
+\end{align*}
+The signed normalized Adam update is $U_k$. The identity shows how decay discounts older updates. The effective walk model adds their squared sizes after accounting approximately for momentum. The integrated shrinkage $S_T=\sum_k\eta_{h,k}\lambda_h$ gives $p_T\simeq e^{-S_T}$ for small per-step shrinkage.
+
+At $\alpha=\tfrac12$, recipe 1's endpoint slope was $-0.49$ at its lowest LR and $-0.42$ at its central LR. In recipe 2 it was $-0.38$ over depths 4--64 at $\base=10^{-2}$ and $-0.44$ locally from 32 to 64. With recipe 2's relative decay, $S_T$ falls from $1.53$ at depth 2 to $0.048$ at depth 64. The shallow runs are damped most, and the deeper runs approach the weak-decay $L^{-1/2}$ slope. Restoring gradients and outward drift seen in checkpoint probes make the walk an effective endpoint model. A late relative step $\|\eta_{h,k}U_k\|/\|W_k\|$ also depends on the learned weight norm. [1, 2]
+
+\begin{center}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Hidden-matrix rule at $\alpha=\tfrac12$ & Decay coefficient $\lambda_h$ & Shrinkage strength $S_T$ \\
+\midrule
+Relative (recipe 2) & $\propto m_L^{-1/2}$ & $\propto m_L^{-1}$ \\
+Coupled (\texttt{wdcoup}) & Constant in depth & $\propto m_L^{-1/2}$ \\
+Independent (\texttt{wdind}) & $\propto m_L^{1/2}$ & Constant in depth \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The table holds at fixed width, base LR, schedule, and step count. Independent decay divides by the depth multiplier on the LR, so $\eta_{h,k}\lambda_h$ retains its schedule. For base LR $0.01$ and base decay $0.1$, the independent arm's peak shrink factor is $0.999$. Setting $\lambda_h=1/\eta_{h,k}$ literally would give zero. The three depth rules coincide at $\alpha=1$. [3]
+
+\newpage
+\section{Forward depth and optimizer time}
+
+Recipe 2's single-seed LR sweep gives $\eta_{\mathrm{base}}^*(L)\propto L^\gamma$ with bootstrap median $\gamma=+0.19$ at $\alpha=\tfrac12$ and an interval of about $[0.05,0.33]$. The direct estimate from the fitted minima is about $+0.07$. Most of the rise is between depths 2 and 12, with a nearly flat optimum over depths 12--32. The sweep spans two GPU types. Recipe 1's much larger drift also tracked its warmup unigram plateau, which was sensitive to the residual scale relative to the embedding. [4]
+
+\subsection{Time through the forward pass}
+
+For raw residual increments $b_L F_\ell$, order-one coherent increments sum on the scale $L^{1-\alpha}$. An order-one centered, short-range dependent component has variance on the scale $L^{1-2\alpha}$. These are deterministic and diffusive time scales under their respective assumptions. For a deterministic increment of size $L^{-\alpha}$, $L^\alpha$ is the number of steps per unit time. [5]
+
+For changes created by training, use the actual branch changes $c_\ell=b_L\,\delta F_\ell$ on fixed layer inputs. If $a_L$ is their RMS size across the $2L$ branches and $A_L=\|\sum_\ell c_\ell\|$, then
+\[
+\kappa_L=\frac{\|\sum_\ell c_\ell\|^2}{\sum_\ell\|c_\ell\|^2},
+\qquad A_L=a_L\sqrt{2L\kappa_L}.
+\]
+Using the weight-displacement slope $-0.38$ as a proxy for $\delta F_\ell$ and assuming full alignment gives $A_L\propto L^{0.12}$ at $\alpha=\tfrac12$. If a fixed amount of forward change determined the optimum, and $A_L\propto\base^q L^p$ with $q>0$, then $\gamma=-p/q$. Thus the fully coherent calculation predicts a falling optimum. Numerical proximity between $+0.12$ and $+0.19$ provides weak evidence for this mechanism.
+
+The matched endpoint probes at $\base=10^{-2}$ and depths 4--32 give $\kappa_L\propto L^{0.40}$ and hidden displacement $\propto L^{-0.36}$. Under the weight-to-feature proxy those slopes would give $p\approx-0.16$. The directly measured frozen-input sum instead gives $p\approx-0.43$. This is a single LR and seed. The sum probes local branch changes in the trained residual stream, without transporting them to the logits. Estimating $q$ and checking the effect on held-out loss would test the proposed compensation.~[6]
+
+\subsection{Time across optimizer steps}
+
+In the noise-dominated approximation, the free hidden-weight variance scales with the diffusion budget $Q_T=\sum_k\eta_{h,k}^2$. At fixed schedule and step count,
+\[
+Q_T\propto\base^2 L^{2(\alpha-1)}.
+\]
+At $\alpha=\tfrac12$, keeping this budget fixed predicts $\gamma=+\tfrac12$. This has the observed sign and a larger magnitude. A scalar budget also leaves out the mean update, its correlations, and the response of the readout. The batch and duration rules of \CdP{} jointly adjust the optimizer to preserve its approximate dynamics. Matching $Q_T$ alone across architectural depths is a separate hypothesis. [7]
+
+\newpage
+\section{A pre-norm critical-depth hypothesis}
+
+In the experiments the normalization is pre-RMSNorm. For one attention or MLP branch, write $f_\ell(h)=h+b_L F_\ell(N(h);\theta_\ell)$. With fixed gains and RMS well above the normalization epsilon, $\|D_h N(h)\|$ is of order $1/\rms(h)$. The two derivatives relevant to the hypothesis are
+\begin{align*}
+D_h f_\ell-I &= b_L D_z F_\ell\,D_h N(h),\\
+D_{\theta_\ell} f_\ell &= b_L D_{\theta_\ell}F_\ell.
+\end{align*}
+Large residual-stream RMS can suppress the nonlinear response to the input if the branch derivative stays bounded. The branch's parameter derivative has no direct $1/\rms(h)$ factor. The final RMSNorm can also attenuate a local change after downstream propagation, especially if the change points along the residual stream. Sun et al. test this pre-norm mechanism using layer pruning and representation similarity. The experiments here include the additional $b_L$ factor, so their variance-growth law need not carry over. [8, 9]
+
+\subsection{Three thresholds to measure independently}
+
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+Threshold & Operational definition \\
+\midrule
+$k_{\mathrm{crit}}$ & Training step when accumulated weight movement becomes comparable to the initialization at a given $L$. \\
+$\ell_{\mathrm{crit}}$ & Layer index within one checkpoint after which a sustained tail has small functional contributions. \\
+$L_{\mathrm{crit}}$ & Smallest model depth at which that tail is reproducible across checkpoints and seeds at a fixed base LR and training progress. \\
+\bottomrule
+\end{tabularx}
+
+For a scale estimate, suppose centered branch residuals add independently with unscaled RMS $\sigma_F$. They start to dominate the embedding at layer index $\ell_*\asymp \rms(h_0)^2/(b_L^2\sigma_F^2)$. At $\alpha=\tfrac12$, $\ell_*/L$ is depth-independent if $\sigma_F/\rms(h_0)$ is. A crossover in nominal depth would need a change in branch amplitude, alignment, or functional sensitivity.
+
+At $\alpha=\tfrac12$ the endpoint stream RMS grows by about $25\times$ in the first block and $76\times$ over the full depth-8 model. At depth 32 those factors are about $7\times$ and $29\times$. Over the tested depths, pooled displacement falls with $L$ and stays above one initialization norm at the central LR. A unit-displacement threshold gives no crossover near depth 12. [1, 6]
+
+\subsection{What effective depth must do to explain the observed shape}
+
+Suppose $M(L)$ counts equivalent useful layers so that the network's loss-relevant response at a fixed LR scales with $M(L)/L$. This assumes a coherent response in the relevant direction and the nominal $1/L$ contribution per block. Then
+\[
+  A(L,\base)\propto \base^q\frac{M(L)}{L}
+  \quad\Longrightarrow\quad
+  \gamma=\frac{1-\mathrm{d}\log M/\mathrm{d}\log L}{q}.
+\]
+A hard cap $M(L)=\min(L,L_{\mathrm{crit}})$ predicts transfer below the cap and an increasing LR above it. Recipe 2 rises mostly at shallow depths and then levels off. To match that shape, the useful fraction $M(L)/L$ would need to fall mainly over the shallow range and then stabilize. The example $M(L)\propto L^{0.81}$ comes from putting $\gamma=0.19$ and $q=1$ into the equation. It is a requirement of the model given those inputs. The ablation estimate on the next page uses the checkpoints independently of the LR optima.
+
+\newpage
+\section{Checkpoint ablation and a conditional drift estimate}
+
+\textbf{What was measured.} At $\alpha=\tfrac12$ I used the final recipe-2 checkpoints at base LR $10^{-2}$ and seed 0. For each depth I ran the full model, then bypassed one whole block at a time while retaining the original branch multipliers on all other blocks. I scored 256 token positions on the same eight held-out 512-token windows. If $p$ is the full next-token distribution and $p_{-\ell}$ is the output after bypassing block $\ell$, define
+\[
+  I_\ell=\sqrt{\mathbb{E}_{\text{tokens}}D_{\mathrm{KL}}(p\,\|\,p_{-\ell})},
+  \qquad M_{\mathrm{ablate}}(L)=\frac{(\sum_\ell I_\ell)^2}{\sum_\ell I_\ell^2}.
+\]
+This effective count is $L$ when all blocks have the same sensitivity and $1$ when one block accounts for all of it. Removing a block is a finite perturbation of the trained model. The count measures concentration of functional importance and is unchanged if all the sensitivities are multiplied by the same factor.
+
+\begin{center}\small
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+Depth $L$ & 2 & 4 & 8 & 12 & 16 & 20 & 32 \\
+\midrule
+$M_{\mathrm{ablate}}(L)$ & 1.79 & 3.21 & 4.93 & 6.33 & 6.52 & 7.12 & 10.47 \\
+$M_{\mathrm{ablate}}(L)/L$ & 0.895 & 0.803 & 0.616 & 0.528 & 0.408 & 0.356 & 0.327 \\
+Joint branch sensitivity & 0.874 & 0.566 & 0.443 & 0.302 & 0.335 & 0.328 & 0.291 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{How it predicts a drift.} Assume the effective response scales as $\base^q M_{\mathrm{ablate}}(L)/L$, and the loss optimum corresponds to a fixed value of that response. For $q=1$, the drop in useful fraction from $0.895$ to $0.528$ predicts an optimal LR $0.895/0.528=1.70$ times larger at depth 12 than at depth 2. The sweep estimate rises by $1.49\times$. The table compares log--log fits using the same depths in each interval. The sweep column fits per-depth bootstrap-median optima. [4]
+
+\begin{center}\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Depth range & From ablations ($q=1$) & From branch sensitivity ($q=1$) & LR sweep \\
+\midrule
+2--12  & $+0.30$ & $+0.56$ & $+0.22$ \\
+12--32 & $+0.47$ & $+0.06$ & $+0.06$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{What the ablations show.} The count predicts too much drift above depth 12. At depth 32, bypassing the last eight blocks raises NLL by $1.21$ nats per token, compared with $0.52$ for the middle eight. At $\alpha=1$, the effective fraction also falls ($0.80$ at depth 4, $0.46$ at depth 16), while the fitted local LR slope is only $+0.03$. The pilot supports uneven layer use and gives no clear cutoff for an inert tail.
+
+\textbf{Why measure branch sensitivity as well?} I multiplied all residual branches together by $0.95$ and $1.05$ and estimated the logit derivative. Its magnitude is the square root of the token-averaged variance of that derivative under the full model's token probabilities. This probe includes the overall size and cancellation of the changes at the logits. It drops sharply up to depth 12 and is nearly flat from 12 to 32. The table divides its negative depth slope by $q=1$ for comparison. This better matches the shape of the sweep, while overestimating the shallow slope. The response of either metric to the \emph{training} LR, $q$, remains unmeasured. These are single-seed results at one checkpoint step (3051) and small validation sample. The shallow $\alpha=\tfrac12$ points all use P4-trained checkpoints, and the deeper points use A6000-trained checkpoints.
+
+\newpage
+\section{Experiments that can distinguish the mechanisms}
+
+\begin{enumerate}
+\item \textbf{Check for an onset across seeds and training time.} Repeat the pilot on matched checkpoints and compare layer-bypass NLL and KL with residual RMS, the scaled branch-to-stream RMS ratio, and input Jacobian deviation from identity. Set a tolerable ablation effect before estimating $L_{\mathrm{crit}}$, and report its sensitivity to the tolerance. [9]
+\item \textbf{Connect depth utilization to the optimum.} Compare actual optimizer directions across blocks, using the change in held-out logits or loss when only one block takes the step. Measure at several LRs and at early, middle, and late checkpoints to estimate the depth slope $p$ and LR response $q$ in the same observable. Evaluate the predicted $-p/q$ and crossover against the LR sweep. Run $\alpha=1$ as a control, since it has similar pre-norm architecture and much flatter LR transfer. A normalization intervention provides a stronger test if it moves both the functional crossover and the LR drift.
+\item \textbf{Vary decay at a fixed batch and horizon.} Compare relative, coupled, and independent decay at the same base LRs. Independent decay removes the depth dependence of $S_T$ at each LR. A steeper displacement slope with similar functional crossover and LR drift would support a decay explanation for displacement and a separate mechanism for transfer. The E2 pilot pushed the optimum up at depths 8 and 12 when decay was strengthened, with a larger shift at 12. This gives a reason to measure the full LR curves. [3, 4]
+\end{enumerate}
+
+\subsection{Batch size for the 200M-token sweep}
+
+If the batch estimate of 48 means global sequences of length 512, it is 24,576 tokens per step, compared with 32,768 at batch 64. A 200M-token run then has about 8,138 versus 6,103 steps. Changing 64 to 48 at fixed LR and decay increases both $S_T$ and the nominal $Q_T$ by about a third, assuming the same schedule in fractional training time. Keep the batch fixed across depths and decay arms to isolate the depth effect. If 48 was a critical-batch estimate, it describes an efficiency trade-off. The batch minimizing validation loss at fixed tokens can differ. [7, 10]
+
+\subsection{Sources}
+
+{\small
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\sourceid{1} & Displacement report and sweep data. \path{results/hp_transfer/report_2026-11-25_displacement.tex} \\
+\sourceid{2} & Checkpoint gradient and weight-walk probes. \path{results/gradient_probe/report_2026-11-28_equilibrium_and_walk.tex} \\
+\sourceid{3} & Decay rules and ablations. \path{depthlab/parameterization.py}, \path{docs/weight_decay_theory.tex}, \href{https://arxiv.org/abs/2510.19093}{Kosson et al.} \\
+\sourceid{4} & \path{docs/hypotheses_register.tex} and \path{results/hp_transfer/xfer100m_w512/analysis.json}. \\
+\sourceid{5} & \href{https://proceedings.mlr.press/v139/cohen21b.html}{Cohen et al., \emph{Scaling Properties of Deep Residual Networks}} and \href{https://arxiv.org/abs/2505.01618}{Dey et al., \emph{CompleteP}}. \\
+\sourceid{6} & \path{results/param_assumptions/}. The frozen-input sum uses stored \texttt{total\_change} times final stream RMS. Slopes are least-squares fits in log depth and log magnitude. \\
+\sourceid{7} & \href{https://arxiv.org/html/2512.22382v1}{Mlodozeniec et al., \emph{Completed Hyperparameter Transfer}}, Sections 2.2--2.3. \\
+\sourceid{8} & \href{https://arxiv.org/html/2502.05795}{Sun et al., \emph{The Curse of Depth in Large Language Models}}. \\
+\sourceid{9} & Pre-RMSNorm and layer selection. \path{depthlab/model.py} \\
+\sourceid{10} & \href{https://arxiv.org/abs/2410.21676}{Zhang et al., \emph{How Does Critical Batch Size Scale in Pre-training?}} \\
+\end{tabularx}}
+
+\end{document}

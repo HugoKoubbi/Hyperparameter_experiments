@@ -282,8 +282,54 @@ then has $S_T\propto\sqrt T$; Complete$^{(d)}$P also scales $\lambda\propto T^{-
         falls to 0.5--0.6 (steps cancel).
   \item[O16 \supp\ Attention logits have a depth-independent size.] Largest logit per layer 17.5--20.7 at $10^{-2}$, every
         depth and both $\alpha$ (0.08 at initialization). Attention sinks stay small (0.007--0.024).
-  \item[O17 \est\ The late gradient norm is set by the LR] ($\propto\eta^{-0.4}$), the same at every depth up to the edge:
-        not a test of the tuning.
+  \item[O17 \est\ The gradient norm is set by the weight norm, not by depth.] Mid-training total norm
+        $\propto\eta^{-0.45}$ ($\alpha=1$), $\eta^{-0.6}$ ($\alpha=\frac12$), $\lambda^{0.4}$--$\lambda^{0.5}$ where decay
+        acts; at fixed depth a decay change gives $\Delta\log G = -0.8\,\Delta\log\mathrm{rms}(W)$ (Kosson's $1/\|W\|$).
+        Across depth it is flat in every decay rule ($\alpha=\frac12$ hidden exponent 0.0--0.09 against Kosson's 0,
+        $+\frac14$, $+\frac12$; $\alpha=1$ $-0.2$ against $-\frac12$): the angular gradient $G\cdot\mathrm{rms}(W)$ falls
+        as $L^{-0.3}$ in every arm, unlike depth-$\mu$P's $L^{1/2-\alpha}$ (\texttt{grad\_norm\_equilibrium.py}, 27 Nov.).
+  \item[O20 \est\ Kosson's weight equilibrium, with Adam's correlated steps.] Where $\sum\eta\lambda\ge1$, rms$(W)$ =
+        0.82--0.98 $\sqrt{\eta_t/2\lambda}$ at mid-training, then lags as the LR decays. Effective step from the norm
+        balance $c\approx0.86$--$0.92$ (QKV 1.03, above 1 late). The per-step update ratio is $0.21$--$0.25\sqrt{2\eta\lambda}$
+        = Kosson et al.\ 2024's $\sqrt{2\eta\lambda(1-\beta_1)/(1+\beta_1)}$ (Table 1). Width: update ratio $\propto W^0$, rms
+        $\propto W^{-1}$ (independent width scaling holds). Depth: the walk model gives every update-ratio exponent; relative
+        $\alpha=\frac12$ stays far from equilibrium at depth ($R_w$ 0.31 at L64) (\texttt{weight\_equilibrium.py}).
+  \item[O21 \supp\ The walk is noise plus a short-lived restoring mean, plus an outward drift.] Measured on checkpoints
+        (\texttt{gradient\_probe.py}, \texttt{gradient\_persistence.py}, \texttt{walk\_decomposition.py}, 28 Nov.): at fixed
+        weights the mean gradient is 0.33--0.53 of the noise per coordinate in Adam units (top-8 directions: 18--53\%),
+        but it decorrelates in 2--4 steps and points back along the recent displacement (undoes 35--84\% of a 64-step
+        displacement; decay $\sim$1\%). The displacement follows momentum noise for 16--32 steps, then saturates (0.31--0.77
+        of free over 500 steps); the norm grows through an outward drift (cos with past displacement +0.03 to +0.25),
+        which reproduces $c^2$ per group (QKV 1.02 vs 1.06 monitor, attention output 0.67 vs 0.74, MLP 0.79 vs 0.83).
+        The free-walk model fits the end of the run because confinement and drift compensate. Revises the earlier
+        reading ``bulk mean $\lesssim0.01$'' (true only of a mean persisting over the run). ``Free'' = $\sum\eta\lambda\lesssim1$.
+  \item[O22 \est\ The parametrizations' assumptions hold in the first $\sim$100 steps only.] Early: aligned (0.83--0.97),
+        low-rank, small, lazy, coherent updates and the per-step depth/width rules. From the end of warmup: update-dominated
+        weights, alignment 0.56--0.71, incoherent blocks ($\kappa\propto L^{0.3..0.4}$), per-step update $\propto W^0$.
+        Hold throughout: forward/backward stability, per-block gradient $\approx m_L^{-\alpha}$, CompleteP's displacement
+        split. Lazy/complete depends on time, not $\alpha$, at $L\le64$. $\epsilon$ not negligible for 19\% of coordinates at
+        $\alpha=1$ L64 (\texttt{param\_assumptions.py}, 28 Nov.).
+  \item[O23 \supp\ At equilibrium, $\alpha=\frac12$ with independent decay is $\alpha=1$ under the multiplier.] AdamW
+        symmetry $W\to cW$, $\eta\to c\eta$, $\lambda\to\lambda/c$, $s\to s/c$ with $c=m_L^{-1/2}$. Measured against $\alpha=1$
+        (same $\eta_\text{base}$, $\lambda$; L8--64): attention-output rms ratio $m_L^{-0.50..-0.53}$, $s\cdot$rms ratio
+        0.90--1.00, update ratio 0.83--1.04 from mid-training on (not early: 1.05--2.3 at 0.05--0.15$T$). QKV/MLP-in shrink
+        ($m_L^{-0.33}$, $m_L^{-0.4}$), gains do not compensate ($\times1.3$--1.7, flat in depth), yet the attention logits
+        stay within 0.64--1.13 of $\alpha=1$ (predicted $m_L^{-1}$); entropy $+0.1$--0.7 nats. Losses equal to $\pm0.04$
+        except one L64 run (\texttt{kosson\_symmetry.py}, 28 Nov.).
+  \item[O24 \supp\ The decay equilibrium is SDE-like but never lazy; the displacement over time is an Adam-noise walk.]
+        The relative rule keeps depth-$\mu$P's per-step exponent at equilibrium, not laziness: the init is forgotten by
+        definition ($\sqrt{\eta_h/2\lambda_h}/\sigma_0\approx8$ at $\alpha=1$; lazy would need $\lambda_h\gtrsim12$). The
+        init is left when $\sum\eta_t^2\approx\sigma_0^2$ (step 130--210 at depth 8, the measured lazy-to-complete
+        transition). A zero-parameter Adam-noise simulation predicts the per-block displacement within 20\% from step
+        $\sim$50 to the end (both $\alpha$, two LRs, four seeds); 1.5$\times$ above it in the first 10 steps (signal),
+        MLP 0.5--0.6$\times$ at step 150 (smaller Adam steps) (\texttt{displacement\_time\_model.py}, 28 Nov.).
+  \item[O25 \est\ The gradient noise scale is a function of the loss, not of depth or $\alpha$.] $B_\text{noise} =
+        \operatorname{tr}\Sigma_1/|G|^2$, so SNR$(B) = B/B_\text{noise}$ and the batch with SNR $=\delta$ is
+        $\delta B_\text{noise}$. At batch 64 (A6000 \texttt{batch\_depth}, depths 8--64, both $\alpha$, seed 0, total
+        over groups): $\approx$17 sequences at loss 6.5, 130--180 at 4.9, 210--340 at 4.6; slope $\approx-8$ in
+        $\log\mathcal L$; the $\times4$-batch arms fall on the same curve. Our batch has SNR $\approx$2.5 at 15\% of the
+        tokens, 0.45 at mid-training, 0.2 at 88\%: $\delta=0.1$ needs a smaller batch than ours. Per group, decay rule and
+        seeds: \texttt{sx\_noise\_cm} (\texttt{noise\_scale.py}, 28 Nov.).
 \end{description}
 
 \subsection{Representations}
@@ -325,6 +371,8 @@ does not remove the drift. Full test across depth: WD1a/WD1b. \\
 X9 & Weight decay is not needed in recipe 2. & \rej\ E3: no decay is worse by 0.02--0.05 and breaks $\times4$ at depths
 4--8 (O5). \\
 X10 & A uniform gradient norm across depths shows good tuning. & \rej\ It is set by the LR (O17). \\
+X13 & The equilibrium gradient norm follows Kosson's $\sqrt{\lambda_h/\eta_h}$ in depth, so it separates the decay
+rules. & \rej\ Flat in depth under all three rules; the $1/\|W\|$ link holds only at fixed depth (O17). \\
 X11 & Decay acts by shrinking the initialization away. & \rej\ $p_TW_0$ is negligible next to the accumulated updates;
 decay acts by capping their walk (O13). \\
 X12 & A larger batch at fixed tokens reduces the noise of the displacement. & \rev\ (model, under test) In the
@@ -348,7 +396,7 @@ decision rules'' and \S``Weight decay and architecture''); they are abbreviated 
 \midrule
 \endhead
 A1 & At compute-optimal horizons the population optimum transfers across depth. & $|b|<0.25$ in $\eta^*\propto L^b$ over
-$8\to16\to32$; refute $|b|\ge0.5$. & E3, E4, \texttt{sx\_depth}, ladder & \supp\ in recipe 2 at $10^8$ tokens (O3) \\
+$8\to16\to32$; refute $|b|\ge0.5$. & E3, E4, \texttt{sx\_depth}, ladder & \supp\ in recipe 2 at $10^8$ tokens (O3); 4 A6000 seeds, depths 8--64 (29 Nov.): $b=+0.19$ $[0.16,0.22]$ at $\frac12$, $-0.09$ at 1; regret of the depth-8 optimum $\le0.011$ nats $\approx$ one seed sd \\
 T1 & The $\alpha=\frac12$ residual drift ($\gamma=0.19$) comes from Adam's $\epsilon$ ($10^{-8}$ vs CompleteP's
 $10^{-16}$) or from the missing QK-norm. & An arm removes it if its $\gamma$ interval contains 0 and excludes the base. &
 \texttt{sx\_epsqk} (JZ) & \opn \\
@@ -362,6 +410,16 @@ WD3 & At $\alpha=1$ the decay strength moves the optimum but not its transfer. &
 $\pm0.1$ of the base. & \texttt{sx\_wd} & \opn \\
 T2 & $\alpha=1$'s lower loss is the lazy-blocks effect (each $\alpha=\frac12$ block gets $m_L^{-1/2}$ less LR), not the
 decay confound. & Gap to $\alpha=1$ persists under the independent rule at $\alpha=\frac12$. & \texttt{sx\_wd} & \opn \\
+WD6 & Depth-varying decay (relative rule: on at shallow depth, off at deep) causes the $\alpha=\frac12$ drift. &
+With $\lambda=0$ everywhere $b$ falls toward 0 at $\frac12$; depths 32--64 equal recipe 2 within noise. &
+\texttt{sx\_nowd\_cm} & \opn; built 29 Nov. \\
+WD7 & The drift comes from the weight-norm trajectory (the relative step $\eta\|u\|/\|W\|$ it realizes), not from the
+LR rule. & Under AdamH (norms fixed, step $\eta_H m_L^{\alpha-1}$) the $\eta_H$ optimum is flat over depths 8--64 at
+$\frac12$; a rise as $m_L^{+1/2}$ says the right step is depth-free (recipe 2's realized optimal step is $\approx0.015$ at
+depths 8 and 64). & \texttt{sx\_hyper\_cm} & \opn; built 29 Nov.\ (\url{docs/hyperball.pdf}) \\
+T6 & Fixed weight norms remove $\alpha=1$'s stability edge (the 7 loss spikes, all at $\alpha=1$,
+$\eta_{base}\ge2\times10^{-2}$). & No spike and no steep right flank at $\alpha=1$ under AdamH. &
+\texttt{sx\_hyper\_cm} & \opn \\
 T3 & Base depth $L_0=1$ ($m_L=L$, the theory's convention) differs from $L_0=2$. & Branches halved at $\alpha=1$; effect
 on loss and edge unknown. & proposed arm, 48 runs, $\approx$22 A6000-h & \opn, not scheduled \\
 T4 & The width transfer holds at fixed head dimension (more heads), with a constant logit scale. & Optimum moves by
@@ -385,7 +443,8 @@ A3 & The seed variance of the optimum shrinks with width and with the number of 
 \texttt{sx\_width}, \texttt{sx\_heads} & \opn \\
 A4 & Depth noise: the seed variance tends to a non-zero limit at $\alpha=\frac12$, vanishes at $\alpha=1$. &
 $V_\infty>0$ at $\frac12$, compatible with 0 at 1. & \texttt{sx\_depth}, \texttt{sx\_depth\_p4}, \texttt{sx\_depth\_cm\_all} &
-\run\ (Ceremade) \\
+\run; interim (27 Nov.)\ \emph{against}: seed sd at $\alpha=1$ is 1.9$\times$ that at $\frac12$ (P4, $p=10^{-4}$) and grows
+with depth (A6000, $\times2$ in sd from 8 to 64); 29 Nov.: at $\alpha=1$ the extra spread sits on the high-LR side (sd 0.051 at depth 64 vs 0.014 central), a seed-dependent stability edge; all 7 loss spikes of 395 runs are $\alpha=1$, $\eta_{base}\ge2\times10^{-2}$; 4 of 7 are collapses to the unigram plateau; per-seed and population transfer agree (0.0084 vs 0.0080 nats, 8$\to$64) \\
 A5 & Seed-conditioned transfer works under a same-path coupling. & Matched advantage $D<0$ under depth regrouping. & E1 &
 \opn; no coupled init exists \\
 A6 & A few proxy seeds suffice. & $k_\text{tol}\le4$. & E4, E5 & \supp\ (recipe 1, $k=4$ within 0.004) \\
@@ -396,9 +455,11 @@ A8 & The initialization dominates the run-to-run variance at compute-optimal hor
 A9 & At compute-optimal horizons per-seed optima become identifiable. & $\phi$ and $\mathrm{Var}_s(x^*)$ lower than at
 $5\times10^7$. & E4 & \opn \\
 A10 & Slope noise over curvature explains the optimum spread. & Slope of $\log\mathrm{Var}(x^*)$ contains 1, $R^2>0.5$. &
-E4, E5 & \opn \\
+E4, E5 & \supp\ interim (27 Nov.): noise-only variance inside the 95\% interval of $\mathrm{Var}_s(\log_2\eta^*)$ in 10 of 11
+Ceremade cells; 29 Nov.: 12 of 12, and a seed's deviation is nearly independent between neighbouring LRs ($r=0.04$, P4) \\
 S1 & The seed effect does not vanish with training time. & $\mathrm{sd}^2=V_\infty+cT^{-\beta}$: $V_\infty>0$ at
-$\alpha=\frac12$, decay at $\alpha=1$. & \texttt{sx\_ladder} (JZ) & \opn; O8: flat from mid-training \\
+$\alpha=\frac12$, decay at $\alpha=1$. & \texttt{sx\_ladder} (JZ) & \opn; interim (27 Nov.): in the second half the spread
+falls at $\alpha=\frac12$ (end/mid 0.6--0.8) and rises at $\alpha=1$ (1.1--1.3), 12 cells \\
 S2 & Bf16 rerun noise is about half the seed variance on the A100 too. & Same-seed share $\approx0.5$. &
 \texttt{sx\_depth\_rep} (JZ) & \opn; 0.47 on A6000 \\
 \bottomrule
@@ -425,7 +486,8 @@ stable rank grow where the walk is small (low LR, depth); with QK-norm the exces
 WD4 & Decay bounds the Q/K growth that makes the $\alpha=1$ edge. & \texttt{wd025}, $\alpha=1$, $\times4$: logit $<10^3$ or
 loss within 0.3 of best. & \texttt{sx\_wd} & \opn \\
 D4 & QK-norm moves the stability edges, not the optimum. & Edges rise; optimum and drift nearly unchanged. &
-\texttt{sx\_epsqk} & \opn \\
+\texttt{sx\_epsqk} & \run; interim (80/545, seed 0, central LRs): QK-norm lowers the loss by $0.028\pm0.006$ at
+$\alpha=1$ (0.017 at depth 8 to 0.041 at 64) and $0.006$--$0.016$ at $\frac12$; $\epsilon$ no effect. Edges not yet run \\
 D5 & Step-to-step structure of $U$: noise (flat coherence at 19 beyond the momentum time), drift ($\propto$ window) and
 oscillation ($<19$) are separable per module and in the top singular directions. & MLP noise-like, Q/K drift, V/O and
 high-LR oscillation. & window-coherence probe (proposed) & \opn \\
@@ -536,11 +598,15 @@ Displacement analyses & \code{weight\_displacement}, \code{displacement\_model/\
 X7, X11 & done; rescan 65277 adds rms $U$ \\
 \multicolumn{4}{@{}l}{\emph{Running on Ceremade}} \\
 \texttt{sx\_depth\_p4} (65162) & Fp32 P4, depths 4, 8, both $\alpha$, seeds 0--15, 6 LRs (bitwise: no GPU noise) & A4, A6,
-A7, A10, N1 (rms $U$) & running, 320 runs \\
-\texttt{sx\_depth\_cm(\_deep)} (64625, 65245) & A6000, depths 8--64, seeds 0--3 & A4, S2 & 65245 on hold until
-\texttt{batch\_depth} ends \\
+A7, A10, N1 (rms $U$) & running, 140/320 (seeds 0--7 done; tail 65864) \\
+\texttt{sx\_depth\_cm(\_deep)} (64625, 65245, 65858) & A6000, depths 8--64, seeds 0--3 & A1, A4, S2 & done 29 Nov.\ (191/192; last run running) \\
 \texttt{batch\_depth} (65285) & A6000, batch ladder, depths 8--64, both $\alpha$, 49.8M tokens & N1--N5 & next on the A6000,
 $\approx7.5$ h \\
+\multicolumn{4}{@{}l}{\emph{Built on Ceremade, not submitted (29 Nov.)}} \\
+\texttt{sx\_hyper\_cm} & AdamH (Marin/Delphi), no decay, seed 0, depths 8--64, both $\alpha$, $\eta_H$ 7.1e-3--0.113 &
+WD7, T6 & 64 runs, $\approx29$ A6000-h \\
+\texttt{sx\_nowd\_cm} & Recipe 2 with $\lambda=0$ everywhere, seed 0, depths 8--64, both $\alpha$, 6 LRs & WD6 & 48 runs,
+$\approx22$ A6000-h \\
 \multicolumn{4}{@{}l}{\emph{Planned on Jean-Zay (protocol E5; about 830 A100-h)}} \\
 \texttt{sx\_w0} & Width gate, widths 128--1024 & T4 & phase 1 \\
 \texttt{sx\_epsqk} & $\epsilon\times$QK-norm factorial, depths 8--64 & T1, D3, D4 & phase 1 \\

@@ -152,6 +152,12 @@ recipe 1 measured Adam's normalized update directly: RMS 0.22 per entry at the e
 \textbf{Two remarks.} (i) The capped limit is exactly the equilibrium of the previous view: the random walk is that
 equilibrium plus the approach to it. (ii) The first-order theory of depth-$\mu$P is a statement about one step, $\eta_h$;
 the end-of-training displacement is $S\cdot f(x)$ and inherits the per-step depth exponent only in the free-walk regime.
+(iii) Small steps are not laziness. The capped regime is SDE-like (many small noisy steps) but forgets the init by
+construction: its size against the init is $\sqrt{\eta/2\lambda}/\sigma_0$ ($\approx8$ in recipe 2 at $\alpha=1$), and
+a lazy equilibrium would need a decay memory $1/(\eta\lambda)$ of order $(\sigma_0/\eta)^2$ steps (about 16 here). The
+walk leaves the init once $\sum_t\eta_t^2\approx\sigma_0^2$ (step 130--210 in recipe 2, the measured end of laziness);
+an Adam-noise simulation follows the measured displacement within 20\% from step $\sim$50 on (assumptions report of 28
+November).
 
 \subsection{An SDE (Malladi et al.\ 2022; Complete$^{(d)}$P)}
 Complete$^{(d)}$P transfers across batch size $B$ and token count $D$ by matching the AdamW SDE: with $m_B$, $m_D$ the
@@ -279,6 +285,155 @@ from 25M to 400M tokens: the runs move along the curve, and the seed effect is c
 regimes. Complete$^{(d)}$P's full rule also scales $\lambda\propto T^{-1/2}$, which keeps both $S$ and $x$ fixed, so that
 only the horizon changes. Recommended for the ladder.
 \end{caveatbox}
+
+\section{Weight decay as a confounder: hypotheses, arms and worries (29 November)}\label{sec:confound}
+
+\subsection{Why decay is suspected}
+Changing the decay rule, or the depth under a given rule, moves three things together. Any one of them could be what
+moves the optimal LR:
+\begin{enumerate}[leftmargin=14pt]
+  \item \textbf{the decay strength} $x=\lambda\sum_t\eta_t$. Under the relative rule at $\alpha=\frac12$ it is 0.38 at
+        depth 8 and 0.05 at depth 64: decay is on in the proxy and off in the target;
+  \item \textbf{the weight-norm trajectory}, and with it the \emph{realized relative step}
+        $\rho_t=\eta_t\|u_t\|_\mathrm{F}/\|W_t\|_\mathrm{F}$. This is the step the network actually feels. AdamW never sets it; it
+        follows from how far $\|W_t\|$ has grown (the walk of Section~\ref{sec:walk});
+  \item \textbf{the logit scale.} Q and K grow coherently (drift, not walk), decay pulls them back, and
+        $\alpha=1$'s stability edge (attention-logit blow-up) sits where that balance fails.
+\end{enumerate}
+Evidence that these are entangled in our data:
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{The $\alpha=\frac12$ drift} ($\eta^*\propto L^{+0.19}$ over depths 8--64 with 4 seeds, $+0.42$ over 4--8
+        on the P4) is largest exactly where $x$ changes most with depth.
+  \item \textbf{E2}: the independent rule (4--6$\times$ more decay at depths 8--12) moved the optimum up by 0.2--0.5
+        octave. The optimum follows the decay.
+  \item \textbf{Recipe 2's realized relative step at its optimum is depth-free.} Logged $\rho$ at peak LR, times
+        $\eta^*/10^{-2}$, gives $\approx0.015$ at depths 8 and 64 for $\alpha=\frac12$, and 0.016--0.019 for $\alpha=1$
+        (approximate: $\rho$ is not exactly linear in $\eta$). Depth-$\mu$P prescribes $\rho\propto m_L^{-1/2}$ at
+        $\alpha=\frac12$. The AdamW recipe realizes only a factor 0.64 from depth 8 to 64, not 0.35, because its deep
+        weights grow less, and the optimum then moves to where $\rho$ is depth-free.
+  \item \textbf{The rescaling symmetry} (register O23): at equilibrium, $\alpha=\frac12$ with the independent rule is
+        $\alpha=1$. Under that rule, $\alpha=\frac12$ should inherit $\alpha=1$'s seed spread (1.9$\times$ larger,
+        tested by \texttt{sx\_kosson\_p4}) and possibly its stability edge.
+  \item \textbf{All 7 loss spikes} of the seed series are at $\alpha=1$, $\eta_{base}\ge2\times10^{-2}$. That is where
+        decay is strongest ($x=1.53$) but the per-step update is also largest.
+\end{itemize}
+
+\subsection{The hypotheses}
+\begin{center}\footnotesize
+\begin{tabular}{@{}p{0.8cm}p{6.3cm}p{5.3cm}p{2.6cm}@{}}
+\toprule
+id & hypothesis & prediction & tested by \\
+\midrule
+WD1a & Missing decay at depth causes the $\alpha=\frac12$ drift. & Depth-uniform decay (independent) removes it: $b\to0$. &
+\texttt{sx\_wd} (JZ) \\
+WD1b & The optimum tracks the decay strength (E2). & More decay at depth \emph{increases} the drift:
+$b_\text{ind}>b_\text{coup}>b_\text{rel}$. & \texttt{sx\_wd} \\
+WD6 & Depth-\emph{varying} decay is the cause, whatever its sign. & No decay anywhere removes the drift; depths 32--64
+unchanged (decay was already off there). & \texttt{sx\_nowd\_cm}, \texttt{sx\_wdfree\_tu} \\
+WD7 & The realized relative step $\rho$ is what sets the optimum, and decay acts only through $\|W_t\|$. & With
+$\|W\|$ fixed (AdamH, $\rho=\eta_H s(t)m_L^{\alpha-1}$) the optimum in $\eta_H$ is flat in depth. & \texttt{sx\_hyper\_cm},
+\texttt{sx\_wdfree\_tu} \\
+WD7' & The right $\rho$ is depth-free at both $\alpha$, not $m_L^{\alpha-1}$. & Under AdamH the $\alpha=\frac12$ optimum
+rises as $m_L^{+1/2}$ ($\eta_H\approx0.085$ at depth 64); flat at $\alpha=1$. & \texttt{sx\_hyper\_cm} \\
+WD2 & Part of $\alpha=\frac12$'s loss deficit (0.02--0.03 at depths 32--64) is missing decay. & Coupled or independent
+lowers its loss at depths 32--64 by $>0.01$. & \texttt{sx\_wd} \\
+WD3 & At $\alpha=1$ the decay strength moves the optimum but not its transfer. & $\lambda=0.25$: drift within $\pm0.1$ of
+the base. & \texttt{sx\_wd} \\
+WD4/T6 & The weight norm (decay, or a fixed sphere) controls $\alpha=1$'s stability edge. & Stronger decay pushes the
+edge up; AdamH removes the spikes and the steep right flank. & \texttt{sx\_wd}, \texttt{sx\_hyper\_cm} \\
+O23 & $\alpha=\frac12$ + independent $\equiv$ $\alpha=1$ at equilibrium. & Its seed spread equals $\alpha=1$'s. &
+\texttt{sx\_kosson\_p4} \\
+T2 & $\alpha=1$'s lower loss is the lazy-blocks effect, not decay. & The gap to $\alpha=1$ persists under every decay arm
+and under AdamH. & all arms \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{How the arms differ, beyond the decay}
+\begin{center}\footnotesize
+\begin{tabular}{@{}p{2.6cm}p{2.3cm}p{2.5cm}p{3.7cm}p{3.9cm}@{}}
+\toprule
+arm & $x$, $\alpha=\frac12$, depth 8 / 64 & weight norm & realized relative step $\rho$ & isolates \\
+\midrule
+recipe 2 (relative) & 0.38 / 0.05 & capped at shallow depth, free at deep & set by the trajectory; $\approx$ depth-free at the
+optimum & --- (the base) \\
+coupled (CompleteP) & 0.76 / 0.27 & partly capped & trajectory & decay rule (WD1) \\
+independent (Kosson) & 1.53 / 1.53 & capped, $\sqrt{\eta/2\lambda}$ & $\to\sqrt{2\eta\lambda}$, depth-free & decay rule (WD1, O23) \\
+$\lambda=0.25$ & 0.95 / 0.12 & more capped & trajectory & decay strength (WD3) \\
+$\lambda=0$ (\texttt{nowd}) & 0 / 0 & free walk at every depth & falls through training as $\|W\|$ grows & presence of decay (WD6) \\
+AdamH & no decay & fixed at $\|W_0\|_\mathrm{F}$ & exactly $\eta_H s(t)m_L^{\alpha-1}$ & the norm trajectory (WD7) \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Worries}
+\textbf{The $\lambda=0$ arm is not neutral.}
+\begin{itemize}[leftmargin=12pt]
+  \item It puts every depth in the free walk. The weights keep growing, so $\rho$ shrinks during training: an implicit
+        LR decay on top of the schedule, stronger at high LR.
+  \item At $\alpha=\frac12$, depths 32--64, it should equal recipe 2. That is a built-in check, but it also means the arm
+        can only move the shallow end of the drift.
+  \item E3 found that $\lambda=0$ at $\alpha=1$ makes $\times4$ break at depths 4--8 (loss $+0.9$). The high-LR side of
+        its grid may diverge, which would truncate the $\alpha=1$ landscape.
+\end{itemize}
+
+\textbf{AdamH changes more than the decay.}
+\begin{itemize}[leftmargin=12pt]
+  \item \emph{Update normalization.} Under AdamW, $\|u_t\|$ falls as the gradient signal-to-noise ratio falls: the
+        momentum averages noise away, and our SNR drops to 0.2 by 88\% of training (register O25). That is an implicit
+        annealing. AdamH divides it out, so the schedule alone anneals, and late-training steps are relatively larger
+        than in AdamW.
+  \item \emph{Radius = init norm.} Recipe 2's trained weights are 2--5$\times$ their init norm (the displacement
+        model). AdamH's stay at init norm, so the function's scale must come from the RMSNorm gains, which are on
+        AdamW at an untuned LR. The block outputs are bounded by $\|W_\text{out}\|$, which acts like a smaller effective
+        branch multiplier. The paper finds transfer insensitive to the init scale; the loss may not be.
+  \item \emph{Packing.} q, k, v and gate, up are separate spheres (as in Marin's models). One sphere per stacked
+        tensor would let norm flow between them; the two are not equivalent.
+  \item \emph{Not Delphi.} No QK-norm, no gradient clipping (Delphi clips at 0.1), linear decay instead of WSD, and the
+        AdamW groups keep recipe 2's LR (Delphi's Adam LR is about 10$\times$ smaller). A loss gap to recipe 2 says
+        little until those are tuned.
+  \item \emph{Width rule untested.} No width factor (Delphi, HyperP), against muP's $m_w^{-1/2}$ in Frobenius terms.
+        Irrelevant at width 512, but it must be checked before any width slice.
+\end{itemize}
+
+\textbf{Comparisons across arms.}
+\begin{itemize}[leftmargin=12pt]
+  \item \emph{Different LR variables.} AdamH sweeps $\eta_H$, the others $\eta_{base}$, so the optimum locations cannot
+        be compared directly. Compare the drift $b$ within each arm, and the unitless transfer cost: the regret at the
+        target depth of the proxy's optimum.
+  \item \emph{One seed.} The decay-free arms use seed 0: optimum $\pm0.15$ octave, regret $\pm0.005$ nats. A drift change
+        smaller than about 0.1 in $b$ over 8--64 is not resolved. If an arm changes the picture, it needs a 4-seed
+        repeat at the central LRs.
+  \item \emph{GPU types.} Recipe 2's seed-0 baseline is on the A6000 (bf16, rerun sd 0.006) for depths 8--64, and on the
+        P4 (fp32) for depths 4--8. \texttt{sx\_wd} runs on the A100. \texttt{sx\_wdfree\_tu} reruns the recipe-2 arm on
+        the Turing pool, so its three arms share a GPU type. Comparisons across GPU types carry the rerun noise
+        (a fresh draw at the seed-noise level, since training is chaotic).
+  \item \emph{Horizon.} At $10^8$ tokens $x$ is small for most arms; Kosson's late-training mechanism needs $\eta\lambda T$
+        of order 8. Conclusions about decay at this horizon may not hold at compute-optimal horizons (the ladder).
+\end{itemize}
+
+\subsection{What each outcome would mean}
+\begin{center}\footnotesize
+\begin{tabular}{@{}p{7.4cm}p{8.6cm}@{}}
+\toprule
+outcome & reading and consequence \\
+\midrule
+$\lambda=0$ and independent both leave $b\approx+0.19$ & Decay is not the cause of the drift; look at the LR rule or
+the norm (WD7). \\
+$\lambda=0$ removes the drift, independent does not & The \emph{variation} of decay with depth is the cause: use a
+depth-uniform decay, or none. \\
+independent removes it, $\lambda=0$ does not & Decay is needed, at the same strength at every depth (Kosson; WD1a). \\
+AdamH flat in $\eta_H$ under $m_L^{\alpha-1}$ & HyperP's rule holds once the norm is controlled; the AdamW drift came from
+the norm trajectory. Adopt AdamH, or a norm-controlled AdamW. \\
+AdamH rises as $m_L^{+1/2}$ at $\alpha=\frac12$ & The branch matrices want a depth-free relative step at both $\alpha$.
+Depth-$\mu$P's $\alpha=\frac12$ LR exponent is wrong for the relative step; the $\alpha=\frac12$ residual multiplier then
+does the depth work alone. \\
+AdamH removes $\alpha=1$'s spikes & The stability edge is norm growth (Q, K); WD4 confirmed by another route. \\
+\bottomrule
+\end{tabular}
+\end{center}
+Code and runs: \texttt{docs/hyperball.tex} (AdamH), \texttt{cluster/seed\_xfer.py} (stages \texttt{sx\_wd},
+\texttt{sx\_kosson\_p4}, \texttt{sx\_nowd\_cm}, \texttt{sx\_hyper\_cm}, \texttt{sx\_wdfree\_tu}).
 
 \section{Limits of the heuristics}
 \begin{itemize}

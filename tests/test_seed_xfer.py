@@ -235,3 +235,21 @@ def test_wd_stage():
             assert math.isclose(eta_lam, mL ** (r["alpha"] - 1), rel_tol=1e-9)
         if r["arm"] == "wd025":
             assert c.optim.weight_decay == c.optim.embedding_weight_decay == c.optim.readout_weight_decay == 0.25
+
+
+def test_decay_free_stages():
+    """sx_hyper_cm sweeps the hyperball step eta_H with the AdamW groups at the centre LR; sx_nowd_cm is recipe 2
+    with lambda = 0; both decay-free everywhere, seed 0, depths 8-64, both alphas, on the A6000 class."""
+    hyper, nowd = sx.design("sx_hyper_cm"), sx.design("sx_nowd_cm")
+    assert len(hyper) == 64 and len(nowd) == 48
+    for r in hyper + nowd:
+        o = r["raw"]["optim"]
+        assert o["weight_decay"] == o["embedding_weight_decay"] == o["readout_weight_decay"] == 0.0
+        assert r["seed"] == 0 and r["gpu"] == "a6000"
+    assert {r["raw"]["optim"]["name"] for r in hyper} == {"adam_h"}
+    assert {r["raw"]["optim"]["lr"] for r in hyper} == {sx.CENTER_LR}
+    assert all(r["raw"]["optim"]["hyperball_lr"] == r["lr"] for r in hyper)
+    top = {a: max(r["lr"] for r in hyper if r["alpha"] == a) for a in (0.5, 1.0)}
+    assert top[0.5] == pytest.approx(sx.lr(7)) and top[1.0] == pytest.approx(sx.lr(5))
+    assert {r["raw"]["optim"]["name"] for r in nowd} == {"adamw"}
+    assert all(r["raw"]["optim"]["lr"] == r["lr"] for r in nowd)

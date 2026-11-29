@@ -1,0 +1,660 @@
+% Hyperparameter recipes of the depth-transfer campaign: every recipe used, compared against or considered, and how
+% they differ. Sources (every number is copied from them): depthlab/parameterization.py, depthlab/config.py,
+% docs/parameterization_spec.md, docs/reuse_and_departures.md, docs/hypotheses_register.tex, docs/jean_zay_protocol.tex,
+% docs/weight_decay_theory.tex, docs/attention_qk_scaling.tex, docs/synthesis_2026-11-23.tex, configs/*.
+% Build from this directory:
+%   latexmk -pdf -interaction=nonstopmode -halt-on-error hp_recipes.tex && latexmk -c hp_recipes.tex
+
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[english]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[a4paper,margin=1.8cm,headheight=15pt,footskip=28pt]{geometry}
+\usepackage[dvipsnames,table]{xcolor}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{longtable}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage[most]{tcolorbox}
+\usepackage{fancyhdr}
+\usepackage{lastpage}
+\usepackage{titlesec}
+\usepackage{parskip}
+\usepackage{xurl}
+\usepackage{needspace}
+\usepackage{pdflscape}
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+\usepackage{hyperref}
+
+\definecolor{DepthNavy}{HTML}{17324D}
+\definecolor{DepthBlue}{HTML}{276A9C}
+\definecolor{DepthCyan}{HTML}{DDEFF7}
+\definecolor{DepthGray}{HTML}{52514E}
+\definecolor{DepthGrayLight}{HTML}{EEEEEC}
+\definecolor{DepthGreen}{HTML}{2E6B34}
+\definecolor{DepthGreenLight}{HTML}{E3F2E1}
+\definecolor{DepthOrange}{HTML}{A95920}
+\definecolor{DepthOrangeLight}{HTML}{FFF0E4}
+\definecolor{DepthRed}{HTML}{9B2C2C}
+\definecolor{DepthRedLight}{HTML}{FBE5E5}
+\definecolor{DepthPurple}{HTML}{5B3A8C}
+\definecolor{DepthPurpleLight}{HTML}{EEE7F7}
+
+\hypersetup{colorlinks=true, linkcolor=DepthBlue, urlcolor=DepthBlue}
+\titleformat{\section}{\large\bfseries\color{DepthNavy}}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\normalsize\bfseries\color{DepthNavy}}{\thesubsection}{0.6em}{}
+\setlist{itemsep=2pt, topsep=3pt}
+\setlength{\LTpre}{4pt}\setlength{\LTpost}{4pt}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\small\color{DepthGray}Depth-transfer campaign --- hyperparameter recipes}
+\rhead{\small\color{DepthGray}27 November 2026}
+\cfoot{\small\color{DepthGray}\thepage\ / \pageref*{LastPage}}
+\renewcommand{\headrulewidth}{0.3pt}
+\fancypagestyle{lscape}{\fancyhf{}\cfoot{\small\color{DepthGray}\thepage\ / \pageref*{LastPage}}\renewcommand{\headrulewidth}{0pt}}
+
+\newcommand{\lab}[3]{{\setlength{\fboxsep}{1.2pt}\colorbox{#2}{\textcolor{#1}{\scriptsize\textbf{#3}}}}}
+\newcommand{\est}{\lab{DepthGreen}{DepthGreenLight}{ESTABLISHED}}
+\newcommand{\supp}{\lab{DepthBlue}{DepthCyan}{SUPPORTED}}
+\newcommand{\opn}{\lab{DepthRed}{DepthRedLight}{OPEN}}
+\newcommand{\rej}{\lab{DepthGray}{DepthGrayLight}{ELIMINATED}}
+\newcommand{\run}{\lab{DepthPurple}{DepthPurpleLight}{RUNNING}}
+\newcommand{\adopt}{\lab{DepthGreen}{DepthGreenLight}{ADOPTED}}
+\newcommand{\model}{\lab{DepthOrange}{DepthOrangeLight}{MODEL}}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\ours}{\cellcolor{DepthOrangeLight}}   % our choice, not taken from a paper
+\newcommand{\doubt}{\cellcolor{DepthRedLight}}     % our data questions it
+\newcommand{\na}{\textcolor{DepthGray}{---}}
+\newcommand{\ns}{\textcolor{DepthGray}{not stated}}
+\newcommand{\CdP}{Complete$^{(d)}$P}
+\newtcolorbox{keybox}{colback=DepthCyan, colframe=DepthBlue, boxrule=0.5pt, arc=2pt, left=6pt, right=6pt, top=4pt, bottom=4pt}
+
+\begin{document}
+
+\begin{center}
+{\LARGE\bfseries\color{DepthNavy} Hyperparameter recipes}\\[3pt]
+{\large Every recipe we used, compared against or considered, and how they differ}\\[2pt]
+{\small State on 27 November 2026. Companion to \code{docs/hypotheses\_register.tex} (observations O, hypotheses) and
+\code{docs/parameterization\_spec.md} (code and sources).}
+\end{center}
+
+\begin{keybox}
+\textbf{Notation.} $m_w = D/D_0$ (width), $m_L = L/L_0$ (depth, $L$ = blocks of attention + MLP), and, only with
+\CdP's SDE rules, $m_B = B/B_0$ (batch tokens) and $m_D = T/T_0$ (training tokens). $\alpha$ = depth exponent;
+$b = m_L^{-\alpha}$ (branch multiplier), $D_L = m_L^{\alpha-1}$ (depth LR factor). $\sigma, \eta, \varepsilon, \lambda$
+are the base init std, Adam LR, Adam $\varepsilon$ and decoupled weight decay; every table entry multiplies the base value
+(\emph{e.g.}\ ``$m_w^{-1}$'' in an LR row is $\eta/m_w$). $d$ = head dimension (fixed, 64), $H = D/d$ heads.
+$S_T = \sum_k \eta_k\lambda_k$ is the decay strength of a run (hidden matrices, \code{wd\_shrinkage}).
+
+\textbf{Colours.} \colorbox{DepthOrangeLight}{\strut\ our choice, not in any source\ } \quad
+\colorbox{DepthRedLight}{\strut\ our data questions it\ }. Status labels as in the register: \est, \supp, \opn, \rej,
+\run, \adopt\ (in recipe 2).
+\end{keybox}
+
+%==========================================================================================================================
+\section{The recipes}\label{sec:list}
+
+\begin{center}\footnotesize
+\renewcommand{\arraystretch}{1.15}
+\begin{longtable}{@{}P{2.1cm}P{4.6cm}P{3.7cm}P{5.4cm}@{}}
+\toprule
+Recipe & Source & In the code & Role in the campaign \\
+\midrule
+\endhead
+SP & Dey et al.\ (CompleteP, arXiv:2505.01618v4) Table 1, SP column & preset \code{standard} (\code{sp\_paper}) &
+Reference only; never swept. \\
+$\mu$P & Yang et al.\ (Tensor Programs V); CompleteP Table 1, $\mu$P column & preset \code{mup}: width rules, \emph{no}
+depth factor (not $\alpha = 0$) & Reference only. \\
+Depth-$\mu$P, $\alpha = \frac12$ & Yang et al.\ (Tensor Programs VI), Bordelon et al.; implemented from CompleteP's
+$\alpha$ column at $\alpha=\frac12$ (TP6 not yet audited) & preset \code{depth\_mup\_adamw}, or \code{alpha\_family} /
+\code{complete\_d\_p} with $\alpha=\frac12$ & One of the two $\alpha$ of recipes 1 and 2. \\
+CompleteP, $\alpha = 1$ & Dey et al.\ arXiv:2505.01618v4 (S1); EleutherAI nanoGPT-mup @\,\code{88458c3} (S3) & preset
+\code{completep} & The reference recipe; the $\alpha = 1$ arm. \\
+\CdP & Mlodozeniec et al.\ arXiv:2512.22382 (S5), Table 1, App.\ B.1--B.3, Sec.\ 2.2--2.3 & preset \code{complete\_d\_p}
++ \code{qk\_norm}, \code{norm=layernorm}, \code{z\_loss}, \code{base\_batch\_tokens} & Readout rules adopted in recipe
+2; the full recipe was tried on recipe 1's data (\code{abl\_cdp}, \code{cdpm\_*}). \\
+Wang \& Aitchison & Wang, Aitchison (2024; ICML 2025): weight decay only & \code{depth\_weight\_decay =
+independent}; \code{--tau} (\code{seed\_v2.py}) & Decay rule carried to depth; Section~\ref{sec:wd}. \\
+Kosson et al. & arXiv:2510.19093 (ICLR 2026): weight decay only, width & \code{depth\_weight\_decay = independent} &
+E2, \code{sx\_wd} \code{wdind}; Section~\ref{sec:wd}. \\
+$\alpha$ family & CompleteP $\alpha$ column, $\alpha$ free & preset \code{alpha\_family} & Recipe 1 ($\alpha =
+\frac12, \frac34, 1$). \\
+\textbf{Recipe 1} & Ours, seed-transfer stages, 7--20 Nov. & \code{alpha\_family}, $L_0 = 8$, BPE-4096, width 256,
+$5\times10^7$ tokens & Stages A, \code{var}, \code{scale}, ablations, E0. Drifts ($\gamma = 0.45$--$0.65$, O1): base
+depth 8 caused a unigram plateau (O2). \\
+\textbf{Recipe 2} & Ours, from 18 Nov.: CompleteP + \CdP's readout, our decay rule & \code{complete\_d\_p} without
+QK-norm, z-loss or SDE factors; $L_0 = 2$; \code{depth\_weight\_decay = relative}; GPT-2 32k, width 512, $10^8$ tokens &
+\code{xfer100m\_w512}, \code{batch\_depth}, the E5 seed stages (\code{sx\_*}). Transfers at $\alpha = 1$
+($\gamma = -0.04$), nearly at $\frac12$ ($+0.19$) (O3). \\
+\bottomrule
+\end{longtable}
+\end{center}
+
+\textbf{Where they coincide.} At $m_w = m_L = 1$ every preset gives the same init, LR, $\varepsilon$, decay and
+logits (checked by a unit test). Recipe 1 ran at $m_w = 1$ (width 256), so none of its
+width rules was ever active; recipe 2 runs at $m_w = 2$. At $\alpha = 1$ the three depth rules for weight decay
+(Section~\ref{sec:alt}) coincide.
+
+%==========================================================================================================================
+\clearpage
+\begin{landscape}
+\thispagestyle{lscape}
+\section{Scaling rules, side by side}\label{sec:rules}
+
+Multiplier on the base value, as in \code{depthlab/parameterization.py::scaling\_for} (papers: as read in the sources of
+Section~\ref{sec:list}). Recipe 1 ran at $m_w = 1$: its width factors are listed but equal 1. Wang--Aitchison and Kosson et al.\ prescribe only the decay:
+Section~\ref{sec:wd}.
+
+{\footnotesize
+\setlength{\LTpost}{0pt}\setlength{\tabcolsep}{3.5pt}
+\renewcommand{\arraystretch}{1.02}
+\begin{longtable}{@{}P{4.0cm}P{1.9cm}P{2.0cm}P{2.55cm}P{3.2cm}P{3.6cm}P{2.65cm}P{4.0cm}@{}}
+\toprule
+Quantity & SP & $\mu$P & Depth-$\mu$P ($\alpha=\frac12$) & CompleteP ($\alpha=1$) & \CdP\ ($\alpha$ free) &
+Recipe 1 & Recipe 2 \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\multicolumn{8}{@{}l}{\emph{Forward pass}} \\
+Branch multiplier (\code{w\_out}, \code{w\_down}) & 1 & 1 & $m_L^{-1/2}$ & $m_L^{-1}$ & $m_L^{-\alpha}$ & $m_L^{-\alpha}$,
+\doubt$L_0 = 8$ & $m_L^{-\alpha}$, $L_0 = 2$ \\
+Readout (logits) & 1 & $m_w^{-1}$ & $m_w^{-1}$ & $m_w^{-1}$ & 1 & $m_w^{-1}$ & 1 \\
+Attention logit scale & $1/\sqrt d$ (usual) & $1/d$ & $1/d$ & ``$Q^\top K/N$'' (ambiguous; S3: $1/d$) & \ns & $1/d$ &
+$1/d$ \\
+Embedding output & 1 & 1 & 1 & 1 & 1 & 1 (ablation $\times10$) & 1 \\
+\midrule
+\multicolumn{8}{@{}l}{\emph{Initialization (std)}} \\
+Embedding & $\sigma$ & $\sigma$ & $\sigma$ & $\sigma$ & $\sigma$ & $\sigma$ & $\sigma$ \\
+Hidden matrices & $\sigma$ & $m_w^{-1/2}$ & $m_w^{-1/2}$ & $m_w^{-1/2}$ & $m_w^{-1/2}$ & $m_w^{-1/2}$ & $m_w^{-1/2}$ \\
+Readout & $\sigma$ & $\sigma$ & $\sigma$ & $\sigma$ & $m_w^{-1}$ & $\sigma$ & $m_w^{-1}$ \\
+Norm gains (block, final, QK) & 1 & 1 & 1 & 1 & 1 & 1 & 1 \\
+\midrule
+\multicolumn{8}{@{}l}{\emph{Adam learning rate}} \\
+Embedding & 1 & 1 & 1 & 1 & 1 & 1 & 1 \\
+Hidden matrices & 1 & $m_w^{-1}$ & $m_w^{-1}m_L^{-1/2}$ & $m_w^{-1}$ & $m_w^{-1}m_L^{\alpha-1}$ & $m_w^{-1}m_L^{\alpha-1}$ &
+$m_w^{-1}m_L^{\alpha-1}$ \\
+Block norm gains & 1 & 1 & $m_L^{-1/2}$ & 1 & $m_L^{\alpha-1}$ & $m_L^{\alpha-1}$ & $m_L^{\alpha-1}$ \\
+QK-norm gains & \na & \na & \na & \na & $m_L^{\alpha-1}$ & \na & \na\ (arm \code{qk}: $m_L^{\alpha-1}$) \\
+Final norm & 1 & 1 & 1 & 1 & 1 & 1 & 1 \\
+Readout & 1 & 1 & 1 & 1 & $m_w^{-1}$ & 1 & $m_w^{-1}$ \\
+\midrule
+\multicolumn{8}{@{}l}{\emph{Adam $\varepsilon$}} \\
+Base value & $10^{-16}$ & $10^{-16}$ & $10^{-16}$ & $10^{-16}$ & $10^{-12}$ in our \code{cdpm} arms & \ours$10^{-8}$ &
+\ours$10^{-8}$ \\
+Embedding & 1 & $m_w^{-1}$ & $m_w^{-1}$ & $m_w^{-1}$ & $m_w^{-1}$ & $m_w^{-1}$ & $m_w^{-1}$ \\
+Hidden matrices, block norms & 1 & $m_w^{-1}$ & $m_w^{-1}m_L^{-1/2}$ & $m_w^{-1}m_L^{-1}$ & $m_w^{-1}m_L^{-\alpha}$ &
+$m_w^{-1}m_L^{-\alpha}$ & $m_w^{-1}m_L^{-\alpha}$ \\
+QK-norm gains & \na & \na & \na & \na & $m_L^{-\alpha}$ & \na & \na \\
+Final norm, readout & 1 & $m_w^{-1}$ & $m_w^{-1}$ & $m_w^{-1}$ & 1 & $m_w^{-1}$ & 1 \\
+\midrule
+\multicolumn{8}{@{}l}{\emph{Decoupled weight decay (PyTorch: $p \leftarrow p\,(1 - \text{LR}\cdot\lambda)$)}} \\
+Embedding & \ns & \ns & \ns & \ns & 1 & \ours 0 & 1 \\
+Hidden, width factor & 1 & $m_w$ (S3: 1) & $m_w$ & $m_w$ & $m_w$ & $m_w$ & $m_w$ \\
+Hidden, depth factor & \na & \na & 1 (``coupled'') & 1 (``coupled'') & 1 (``coupled'') & 1 (``coupled'') &
+\doubt$m_L^{\alpha-1}$ (``relative'') \\
+Readout & \ns & \ns & \ns & \ns & $m_w$ & \ours 0 & $m_w$ \\
+Norm gains & 0 & 0 & 0 & 0 & ``Rest $\times1$'' (see \S\ref{sec:incons}) & 0 & 0 \\
+Strength $S_T$ (hidden) & \na & \na & \na & 3.55 ($\tau = 0.14$) & \ns & 0.2--0.5 & \doubt$\alpha=1$: 1.53; $\alpha=\frac12$: 1.53 (depth 2) to 0.05 (64) \\
+\midrule
+\multicolumn{8}{@{}l}{\emph{Optimizer state, batch and horizon}} \\
+$(\beta_1, \beta_2)$ & $(0.9, 0.95)$ & $(0.9, 0.95)$ & $(0.9, 0.95)$ & $(0.9, 0.95)$ & $1-\beta \times m_B/m_D$ &
+$(0.9, 0.95)$ & $(0.9, 0.95)$ \\
+Every LR and decay & 1 & 1 & 1 & 1 & $\times\sqrt{m_B/m_D}$ & 1 & 1 (arm \code{b4sde}: on) \\
+Every $\varepsilon$ & 1 & 1 & 1 & 1 & $\times\sqrt{m_D/m_B}$ & 1 & 1 (arm \code{b4sde}: on) \\
+\end{longtable}
+}
+\end{landscape}
+
+%==========================================================================================================================
+\section{Base values and setup}\label{sec:base}
+
+\begin{center}\footnotesize
+\renewcommand{\arraystretch}{1.12}
+\begin{longtable}{@{}P{2.6cm}P{3.0cm}P{3.2cm}P{2.9cm}P{3.5cm}@{}}
+\toprule
+ & CompleteP (S1, Sec.\ 3) & \CdP\ (as in our \code{cdpm} arms) & Recipe 1 & Recipe 2 \\
+\midrule
+\endhead
+Base width $D_0$ & 256 & 256 & 256 & 256 \\
+Widths run & up to large $N$ & 256 & \doubt 256 only (\code{scale}: 512, \code{var}: 128) & 512 ($m_w = 2$); \code{sx\_w0}
+128--1024 \\
+Base depth $L_0$ & 2 & 8 or 2 & \doubt 8 & 2 \\
+Depths run & --- & 4, 8, 16 & 4--24 & 2--64 \\
+$\alpha$ & 1 & 1 & $\frac12, \frac34, 1$ & $\frac12, 1$ \\
+Head dim / heads & 64 / $N/64$ & 64 & 64 / 4 & 64 / 8 \\
+MLP & ReLU$^2$, $4N$ & SwiGLU, 704 & SwiGLU, 704 ($2.75D$) & SwiGLU, 1408 ($2.75D$) \\
+Norm & LayerNorm (gain, bias) & LayerNorm (gain, bias) & RMSNorm, gain only & RMSNorm, gain only \\
+QK-norm / z-loss & no / no & yes / $10^{-4}$ & no / no & no / no \\
+Positions & ALiBi & RoPE & RoPE & RoPE \\
+Tokenizer / data & GPT-2 / SlimPajama, seq 2048 & BPE-4096 / FineWeb & BPE-4096 / FineWeb 2B, seq 512 & GPT-2 32k /
+FineWeb 2B, seq 512 \\
+$\sigma$ & 0.02 & 0.02 & 0.02 & 0.02 \\
+$\eta_\text{base}$ & tuned at base & swept & centre $4\times10^{-3}$ & centre $10^{-2}$; optimum $\approx1.45\times10^{-2}$
+($\alpha=\frac12$) \\
+$\varepsilon$ & $10^{-16}$ & $10^{-12}$ & $10^{-8}$ & $10^{-8}$ \\
+$\lambda$ (decayed matrices) & $\tau = 0.14$, \emph{i.e.}\ $\eta\lambda T = 7.1$ at peak LR & 0.1 (hidden,
+embedding, readout) & 0.1, hidden only & 0.1 on embedding, hidden, readout \\
+Batch & --- & base 262{,}144; run at 32k or 262k & 32{,}768 tokens & 32{,}768 tokens \\
+Tokens / steps & --- & $4.98\times10^7$ & $5\times10^7$ / 1{,}525 & $10^8$ / 3{,}051 (same at every depth) \\
+Schedule & warmup $\min(10\%, 375\text{M})$, linear to 0 & cosine & warmup 10\%, linear to $0.1\eta$ & warmup 10\%,
+linear to 0 \\
+Gradient clipping & --- & none & none (norm logged) & none (norm logged) \\
+Seed noise (final loss sd) & --- & --- & $\approx0.06$ & 0.007--0.010 (O8) \\
+\bottomrule
+\end{longtable}
+\end{center}
+``---'': not relevant here or not recorded in our documents. The \CdP\ column is what we ran as ``the \CdP\ recipe'' in
+the \code{cdpm} arms; where the paper itself is silent our documents say so in Section~\ref{sec:rules}.
+
+%==========================================================================================================================
+\section{Weight decay: the scaling rules of the literature}\label{sec:wd}
+
+Two papers prescribe \emph{only} the weight decay, given an LR rule. Both reason about the per-step product
+$\eta\lambda$ of AdamW ($p \leftarrow p(1-\eta\lambda) - \eta u$); neither treats depth. Sources: X.~Wang, L.~Aitchison,
+\emph{How to set AdamW's weight decay as you scale model and dataset size} (2024; ICML 2025); A.~Kosson, J.~Welborn,
+Y.~Liu, M.~Jaggi, X.~Chen, \emph{Weight decay may matter more than $\mu$P for learning rate transfer in practice},
+arXiv:2510.19093 (ICLR 2026), building on A.~Kosson, B.~Messmer, M.~Jaggi, \emph{Rotational equilibrium} (ICML 2024)
+and van Laarhoven (2017). Our readings: \nolinkurl{docs/weight_decay_theory.tex} \S2,
+\nolinkurl{results/seed_transfer/report_2026-11-20_weight_decay_and_v2.tex},
+\nolinkurl{results/hp_transfer/report_2026-11-25_displacement.tex}.
+
+\subsection{The rules}
+\begin{center}\footnotesize
+\renewcommand{\arraystretch}{1.15}
+\setlength{\tabcolsep}{4pt}
+\begin{longtable}{@{}P{2.0cm}P{2.8cm}P{1.6cm}P{2.3cm}P{2.9cm}P{4.3cm}@{}}
+\toprule
+Rule & Principle: what is held fixed & Width ($\lambda_h$) & Depth ($\lambda_h$) & Horizon $T$ (steps), batch &
+Other prescriptions; in our code \\
+\midrule
+\endhead
+\textbf{Wang \& Aitchison} & AdamW's weights are an EMA of the updates over $\tau_\text{iter} = 1/(\eta\lambda)$ steps;
+keep the \emph{fraction of training} it spans, $\tau = 1/(\eta\lambda T)$, fixed & $m_w$ (with $\mu$P's $\eta/m_w$) &
+not treated; carried to depth: $m_L^{1-\alpha}$ (= independent) & $\lambda \propto 1/(\eta T)$: at fixed $\eta$,
+$\lambda\propto 1/T$; a larger batch at fixed tokens (fewer steps) gets more decay & CompleteP sets its strength this way,
+$\tau = 0.14$ ($\eta\lambda T = 7.1$ at peak LR). Ours: \nolinkurl{depth_weight_decay=independent}; fixed $\tau$
+across horizons, $\lambda_L = 1/(\tau\eta T_L)$: \code{--tau} in \nolinkurl{cluster/seed_v2.py} (never run). \\
+\textbf{Kosson et al.\ (2025)} & In equilibrium the weight rms is $\sqrt{\eta/2\lambda}$ and the relative update per step
+$\sqrt{2\eta\lambda}$; keep $\eta\lambda$ fixed (``independent'' scaling) & $m_w$ & not treated (20 blocks, fixed);
+carried to depth: $m_L^{1-\alpha}$ & not treated (each width at $\approx20$ tokens per non-embedding parameter) & $\mu$P's
+$\eta/m_w$ matters only early, as an implicit warmup (replaceable by an explicit one). Protocol: init sd $1/\sqrt{C}$
+everywhere, $\lambda = 0.1$ on all but gains, $\varepsilon = 10^{-8}$, batch $2^{20}$ tokens, \emph{embedding and gain
+LRs frozen}, only the scaled LRs swept. Ours: \code{independent}; E2, \code{sx\_wd} \code{wdind}. \\
+``Standard'' (Kosson's name) & $\lambda$ fixed & 1 & 1 & --- & $\eta\lambda\propto m_w^{-1}$: keeps $\mu$P's $m_w^{-1/2}$
+relative update in equilibrium; does \emph{not} transfer (Kosson, Fig.~1). S3's $\mu$P branch; our \code{mup} follows S1
+($\lambda m_w$) instead. \\
+CompleteP & Table 1; strength via Wang--Aitchison & $m_w$ & 1 (coupled) & --- & Hidden only stated. \\
+\CdP & Table 1; SDE matching for $B$, $T$ & $m_w$ (hidden, readout) & 1 (coupled) & $\eta, \lambda\times\sqrt{m_B/m_D}$,
+$T\propto m_D/m_B$: $\eta\lambda T$ invariant, the SDE form of Wang--Aitchison & Embedding $\times1$; norms ``Rest
+$\times1$'' (\S\ref{sec:incons}). \\
+Recipe 1 & CompleteP & $m_w$ ($=1$) & 1 (coupled) & same $T$ at every depth & Hidden only, $\lambda = 0.1$; $S_T$ 0.2--0.5:
+free walk, decay barely acts. \\
+Recipe 2 & Equilibrium \emph{size} $\sqrt{\eta/2\lambda}$ depth-free (ours) & $m_w$ & \doubt$m_L^{\alpha-1}$ (relative) &
+same $T$ at every depth & Embedding, hidden, readout, $\lambda = 0.1$. In depth $\eta_h\lambda_h\propto m_L^{2(\alpha-1)}$:
+against Wang--Aitchison and Kosson by $m_L^{-1}$ at $\alpha=\frac12$ (recipe 1, coupled: $m_L^{-1/2}$). \\
+Horizon ladder (as designed) & --- & --- & --- & \doubt$\eta\propto T^{-1/2}$, $\lambda$ fixed: $\eta\lambda T\propto\sqrt T$
+& Against both Wang--Aitchison and \CdP; open (D1). \\
+\bottomrule
+\end{longtable}
+\end{center}
+
+\subsection{What each rule implies, in width and in depth}
+Hidden matrices; $\eta_h$ is the hidden LR ($\eta\,m_w^{-1}m_L^{\alpha-1}$), init std $\sigma\,m_w^{-1/2}$, $T$ the same
+for every model. In width every rule we use is ``independent''; the rules differ in depth only, and coincide at
+$\alpha = 1$.
+\begin{center}\footnotesize
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{@{}llllllP{4.6cm}@{}}
+\toprule
+ & rule & on $\lambda$ & $\eta_h\lambda_h$ ($\propto S_T$) & eq.\ rms $\sqrt{\eta_h/2\lambda_h}$ &
+rel.\ update $\sqrt{2\eta_h\lambda_h}$ & who \\
+\midrule
+width & standard & 1 & $m_w^{-1}$ & $m_w^{-1/2}$ & $m_w^{-1/2}$ & S3's $\mu$P \\
+ & independent & $m_w$ & 1 & $m_w^{-1}$ & 1 & W--A, Kosson, CompleteP, \CdP, ours \\
+\midrule
+depth & coupled & 1 & $m_L^{\alpha-1}$ & $m_L^{(\alpha-1)/2}$ & $m_L^{(\alpha-1)/2}$ & CompleteP, \CdP, recipe 1 \\
+ & independent & $m_L^{1-\alpha}$ & 1 & $m_L^{\alpha-1}$ & 1 & W--A and Kosson carried to depth \\
+ & relative & $m_L^{\alpha-1}$ & $m_L^{2(\alpha-1)}$ & 1 & $m_L^{\alpha-1}$ & recipe 2 \\
+\bottomrule
+\end{tabular}
+\end{center}
+At $\alpha = \frac12$ Wang--Aitchison (fixed $\tau$) and Kosson (fixed $\sqrt{2\eta\lambda}$) both ask for the
+independent rule: coupled (recipe 1, CompleteP) gives deep models less decay by $m_L^{-1/2}$, relative (recipe 2) by
+$m_L^{-1}$. Recipe 2's hidden $S_T$, $\eta_\text{base} = 10^{-2}$, $\lambda = 0.1$, width 512, 3{,}051 steps:
+\begin{center}\footnotesize
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+rule at $\alpha = \frac12$ & depth 2 & 4 & 8 & 16 & 32 & 64 \\
+\midrule
+relative (recipe 2) & 1.53 & 0.76 & 0.38 & 0.19 & 0.10 & 0.05 \\
+coupled (CompleteP, \code{wdcoup}) & 1.53 & 1.08 & 0.76 & 0.54 & 0.38 & 0.27 \\
+independent (W--A, Kosson; \code{wdind}) & 1.53 & 1.53 & 1.53 & 1.53 & 1.53 & 1.53 \\
+any rule, $\alpha = 1$ & 1.53 & 1.53 & 1.53 & 1.53 & 1.53 & 1.53 \\
+\bottomrule
+\end{tabular}
+\end{center}
+\textbf{Evidence so far.} E2 (independent, $\alpha = \frac12$, depths 8 and 12): optimum up 0.19 and 0.48 octave, loss
+$-0.017$ at depth 12, the drift is not removed (X8). Decay acts only through $S_T$, by capping a random walk of Adam steps
+(O13); this is Kosson's equilibrium plus the approach to it. Kosson's late-training mechanism needs $\eta\lambda T$ of
+order 8; recipe 1 had 0.2--0.5 (0.61 at stage A's centre LR), so it could not have caused recipe 1's drift
+(\code{abl\_wd0} changed nothing at depth 4). \run\ \code{sx\_wd} (WD1--WD5) decides between the three depth rules.
+
+%==========================================================================================================================
+\needspace{14\baselineskip}
+\section{Every hyperparameter: the options we met or considered}\label{sec:alt}
+
+One row per hyperparameter. $\star$ marks the option in recipe 2. ``Tested in'' gives the stage or arm; the status is
+that of the register on 26--27 November.
+
+\begin{center}\footnotesize
+\renewcommand{\arraystretch}{1.15}
+\begin{longtable}{@{}P{2.1cm}P{4.3cm}P{2.4cm}P{7.1cm}@{}}
+\toprule
+Hyperparameter & Options & Tested in & What we found / status \\
+\midrule
+\endhead
+\multicolumn{4}{@{}l}{\emph{Depth}} \\
+Depth exponent $\alpha$ & $\frac12$ (depth-$\mu$P) $\star$; $\frac34$; $1$ (CompleteP) $\star$ & Stage A; \code{xfer100m\_w512};
+all E5 arms & Recipe 1 drifts at every $\alpha$ ($\gamma = 0.45$, 0.53, 0.65). Recipe 2: $\gamma = -0.04$ at $\alpha=1$,
+$+0.19$ at $\frac12$. $\alpha = 1$ has the lower loss at every depth but a depth-free stability edge at
+$\eta_\text{base}\approx0.03$ (attention-logit blow-up). Only $\alpha=1$ lets each layer's attention move by $\Theta(1)$
+(\code{attention\_qk\_scaling}). \est\ Both kept. \\
+Base depth $L_0$ & 8 (recipe 1); 2 (CompleteP) $\star$; 1 ($m_L = L$, the convention of theory) & \code{abl\_base\_depth2},
+recipe 2; $L_0 = 1$ never run & $L_0$ multiplies every branch by $L_0^\alpha$ and the block-to-embedding LR ratio by
+$L_0^{1-\alpha}$. $L_0 = 8$: branches swamp the 0.02 embedding, unigram plateau at loss $\approx7$, drift (O2). $L_0 = 2$
+removes it, loss $-0.14$ to $-0.21$. \adopt. $L_0 = 1$: \opn\ (T3, $\approx22$ A6000-h). \\
+Depth rule of the hidden decay & coupled, $r(L) = 1$ (CompleteP, \CdP); independent, $m_L^{1-\alpha}$ ($\eta\lambda$
+depth-free; Wang--Aitchison and Kosson et al.\ carried to depth); relative, $m_L^{\alpha-1}$ ($\eta/\lambda$ depth-free) $\star$ & E2;
+\code{sx\_wd} (\code{wdcoup}, \code{wdind}) & Identical at $\alpha = 1$. At $\alpha = \frac12$ ours makes decay vanish with
+depth ($S_T$ 1.53 $\to$ 0.05, depths 2 $\to$ 64; negligible beyond $L^* \approx 34\,\eta_\text{base}/10^{-2}$), which
+confounds every $\alpha$ comparison. E2 (independent, depths 8, 12): optimum \emph{up} 0.19 and 0.48 octave, loss
+$-0.017$ at depth 12, drift not removed (X8). \run\ \code{sx\_wd} (52/281 runs). Section~\ref{sec:wd}. \\
+\midrule
+\multicolumn{4}{@{}l}{\emph{Width and attention}} \\
+Width rule of the decay & standard ($\lambda$ fixed; S3's $\mu$P); independent, $\lambda m_w$ $\star$ (Wang--Aitchison,
+Kosson et al., CompleteP, \CdP) & never compared & Kosson et al.: only independent transfers the LR late in training.
+Every recipe of ours is independent in width. \\
+Width rules & $\mu$P with fixed $d$, more heads $\star$ & \code{sx\_w0} (widths 128--1024) & Pre-registered gate
+($<\frac12$ octave) fails in 3 of 4 cells: $\eta^* \propto W^{-0.2}$, mostly between 128 and 256; cost $\le0.006$ nats
+at widths 256--1024, below seed noise ($\approx0.01$). Upper edge moves down with width. LR grids now centred per width.
+\opn\ D17. \\
+Readout & $\mu$P: logits $\times m_w^{-1}$, init $\sigma$, LR 1, $\varepsilon/m_w$; \CdP: no forward factor, init
+$\sigma/m_w$, LR $m_w^{-1}$, decay $\lambda m_w$, $\varepsilon$ unscaled $\star$ & never compared across widths &
+\opn\ (T4); a candidate cause of the \code{sx\_w0} drift. \\
+Attention logit scale & R1 $1/d$ \code{inv\_head\_dim} $\star$; literal $1/D$ \code{inv\_width} (S1's ``$Q^\top K/N$'');
+$1/\sqrt d$; R2 $1/D$ with $\sqrt{m_w}$ on $q, k$ ($= 1/D_0$); R3 $1/D$, weight gauge; R4 zero-init query (TP5) &
+\code{abl\_attn} (\code{inv\_width} at width 256) & Theory: $1/D$ with the hidden rule freezes every head (update
+$\Theta(1/H)$); R1--R4 are all $\mu$P; at fixed $d$ the scale is a constant. \code{inv\_width} did not help in recipe 1.
+Across widths: \opn\ (T4). \\
+QK-norm & off $\star$; on (\CdP; gains LR $m_L^{\alpha-1}$, $\varepsilon\, m_L^{-\alpha}$, no decay) & \code{abl\_cdp},
+\code{cdpm}, \code{sx\_epsqk} & Candidate for moving the $\alpha = 1$ edge (logits reach $\approx20$, blow up at the edge)
+and for the $\alpha = \frac12$ drift. \run\ \code{sx\_epsqk} (80/545). \\
+\midrule
+\multicolumn{4}{@{}l}{\emph{Learning rates}} \\
+Per-module LR & one $\eta_\text{base}$ for all $\star$; per-module multipliers & \code{abl\_modlr} (recipe 1, $\alpha=1$) &
+MLP wants $\times0.25$ at depth 4, $\times0.64$ at 16; embedding wants $\times4$ or more at depth 16; readout and norms flat.
+Campaign H6--H8: later. \\
+Embedding LR across depth & no depth factor $\star$ & never swept & The block-to-embedding ratio moves with $L_0$ and
+$\alpha$. \opn. \\
+Embedding scale & $\sigma = 0.02$ $\star$; output $\times10$ & \code{abl\_emb10} & Best arm of recipe 1 (removes the
+plateau, optima above the grid). Not carried over: $L_0 = 2$ already removes the plateau. \\
+\midrule
+\multicolumn{4}{@{}l}{\emph{Adam}} \\
+$\varepsilon$ base & $10^{-8}$ $\star$; $10^{-12}$ (\code{cdpm}); $10^{-16}$ (CompleteP) & \code{sx\_epsqk} (\code{eps16}) &
+rms of Adam's update is the pure-noise value (0.21) at every depth, so $\varepsilon$ looks inactive at $10^{-8}$ (O12).
+\run. \\
+$\varepsilon$ scaling & one global $\varepsilon$; Eq.~40 of S1 v4 ($\varepsilon/m_w$, block $\times m_L^{-\alpha}$)
+$\star$ & --- & Implemented as corrected in v4 (footnote 3); a global $\varepsilon$ changes the experiment. \\
+Optimizer & AdamW $\star$; Muon; \code{adam\_h} & --- & Muon is implemented but ignores the preset's LR multipliers: not
+usable with depth/width scaling as is. \code{adam\_h} is reserved (no update rule). \\
+\midrule
+\multicolumn{4}{@{}l}{\emph{Weight decay}} \\
+Strength $\lambda$ & 0; 0.1 $\star$; 0.25; CompleteP's ($\approx$0.233 coupled, $S_T = 3.55$), set by Wang--Aitchison's $\tau = 0.14$;
+fixed $\tau$ per model (\code{--tau}, never run) & \code{abl\_wd0}, E3,
+\code{sx\_wd} (\code{wd025}) & E3: no decay at $\alpha = 1$ is worse by 0.02--0.05 and breaks at $\times4$ at depths 4--8
+(X9). Recipe 2's $S_T = 1.53$ is half of CompleteP's. Decay acts only through $S_T$, by capping a random walk of Adam
+steps (O13). \run\ WD3--WD4. \\
+Which tensors & hidden only (recipe 1); embedding, hidden, readout $\star$ (\CdP); norms never & --- & Embedding decay
+pulls rows of never-seen tokens to 0 (O18). \\
+\midrule
+\multicolumn{4}{@{}l}{\emph{Batch, horizon, schedule}} \\
+Batch across depth & fixed 32{,}768 tokens $\star$; $\times4$, $\times16$ at fixed LR; $\times4$ with the SDE rule &
+\code{abl\_batch4}; \code{batch\_depth} (\code{b1}, \code{b4fix}, \code{b16fix}, \code{b4sde}) & Recipe 1: $\times4$ flattens the
+high-LR side. Theory: no growth needed if $r_1$ is depth-free (N1). \run\ \code{batch\_depth}. \\
+Horizon across depth & same tokens at every depth $\star$ ($10^8$); 20 tokens per parameter of each model (decided 14 Nov.\
+for E2--E4); same steps, batch grows with depth (Apple's iso-horizon) & E3, E4 (planned) & Same tokens: 15.6 tokens per
+parameter at depth 2, 0.5 at depth 64. At 20 tokens per parameter the duration rule predicts $\eta^*\propto L^{-1/2}$ by
+itself (A1). \opn. \\
+LR and decay across horizons & $\eta\propto T^{-1/2}$, $\lambda$ fixed ($S_T\propto\sqrt T$; ladder as designed);
+\CdP's SDE: $\eta, \lambda \propto T^{-1/2}$ ($S_T$ fixed); Wang--Aitchison: $\lambda\propto 1/(\eta T)$ ($S_T$ fixed) & \code{sx\_ladder} (25--400M tokens) & \opn\ (D1). \\
+Schedule & linear to 0 $\star$; linear to $0.1\eta$ (recipe 1); cosine (\CdP); WSD & --- & WSD available for horizon
+studies. \\
+\midrule
+\multicolumn{4}{@{}l}{\emph{Architecture (no parametrization rule, except as noted)}} \\
+Norm & RMSNorm $\star$; LayerNorm with bias & \code{cdpm} & Nothing attributable. \\
+z-loss & 0 $\star$; $10^{-4}$ & \code{abl\_cdp}, \code{cdpm} & \code{abl\_cdp} (+ QK-norm) did not help recipe 1;
+\code{cdpm} at 32k batch stuck on the plateau. Low priority. \\
+Positions, MLP & RoPE, SwiGLU $\star$; ALiBi, ReLU$^2$ & --- & No parameters / same $\mu$P class; low priority. \\
+Attention gate & none $\star$; headwise or tokenwise sigmoid gate (Qiu et al.) & gated configs (\code{fineweb\_2b}) &
+Role \code{hidden\_matrix}: our choice, the sources say nothing. \\
+Looped depth & none $\star$; shared blocks applied $k$ times & looped configs (\code{fineweb\_2b}) & $m_L$ counts block
+applications per pass. \\
+GPT-2 init & $\sigma/\sqrt{2L}$ on residual projections & not implemented & Would be its own preset. \\
+\bottomrule
+\end{longtable}
+\end{center}
+
+%==========================================================================================================================
+\clearpage
+\section{Other scaling procedures we could compare}\label{sec:other}
+
+Procedures from the literature not yet in the campaign (survey of 27 November). Rules were transcribed from the papers'
+text; $\dagger$ marks a rule read only from a summarized part of the paper, to check in the PDF before use. $n$ =
+width (fan-in), $L$ = depth, $D$ = training tokens, $B$ = batch, $N$ = parameters, TPP = $D/N$.
+
+\subsection{Width and depth parametrizations}
+\begin{center}\footnotesize
+\renewcommand{\arraystretch}{1.15}\setlength{\tabcolsep}{3.5pt}
+\begin{longtable}{@{}P{2.3cm}P{4.2cm}P{2.4cm}P{3.6cm}P{3.8cm}@{}}
+\toprule
+Procedure & Rule & Setting & Against ours & What we could compare \\
+\midrule
+\endhead
+\textbf{u-$\mu$P} (Blake et al., ICLR 2025, arXiv:2407.17465) & Unit scaling + $\mu$P, \emph{no base shapes}: every
+init std 1; forward multipliers hidden $1/\sqrt{\text{fan-in}}$, readout $1/\text{fan-in}$; Adam LR hidden
+$\eta/\sqrt{\text{fan-in}}$, embedding $\eta/\sqrt{\text{fan-out}}$ (empirical); residual branches
+$\propto1/\sqrt{\text{depth}}$ via \code{residual\_add} with $\tau$ ($\alpha = \frac12$)$\dagger$; attention $1/d$;
+non-trainable RMSNorm; Wortsman's independent decay ($2^{-13}$), $\varepsilon = 10^{-8}$. HPs: $\eta$ and
+$\alpha_\text{res-attn-ratio}$ matter, the rest default 1. & Llama-style, width 256--4096, 8-layer proxy & Same $\alpha =
+\frac12$ class. They report depth as ``the least reliable feature for transfer'' and that ``transformers don't attain
+depth-transfer under depth-$\mu$P'': the same as our $\alpha=\frac12$ drift ($+0.19$). & Their attention/MLP branch ratio
+is our H8 (separate branch exponents). A full u-$\mu$P preset needs unit-scaled ops: new code. \\
+\textbf{Everett et al.} (ICML 2024, arXiv:2407.05872) & SP, NTK, $\mu$P, MFP, each with \emph{per-layer} LR exponents.
+SP with Adam, full alignment: embedding $O(1)$, hidden and readout $O(1/n)$. $\varepsilon$ must scale with width (or be
+$10^{-15}$), or Adam-atan2 removes it: $u = \arctan2(m, \sqrt v)$$\dagger$. & 8 blocks, width only & Per-layer SP beat
+$\mu$P (2.572 against 2.590). Its readout LR $1/n$ is \CdP's (ours), not $\mu$P's. Depth fixed. & A width check of the
+readout rule (T4) against the \code{sx\_w0} drift $W^{-0.2}$. Adam-atan2 as an $\varepsilon$ arm next to
+\code{sx\_epsqk} (small code change). \\
+\textbf{Spectral $\mu$P, width--depth} (Zheng et al., arXiv:2603.00541, Feb.\ 2026) & Spectral condition per block:
+$\alpha_l\prod_i\|W_l^{(i)}\|_R = \Theta(1/L)$ and the same with any $\Delta W$ in place of $W$; for blocks of
+$\ge2$ layers the branch multiplier is $\Theta(1/L)$ ($\alpha = 1$). Muon rules given; Adam table not read. & GPT-2,
+Muon, base $(256, 4)$ & Derives CompleteP's $\alpha = 1$ for 2-layer blocks; $1/\sqrt L$ only for 1-layer blocks.
+& Theory support for $\alpha = 1$; nothing to run. \\
+\textbf{Qiu et al.} (arXiv:2512.05620, Jan.\ 2026) & Per-optimizer $\mu$P with CompleteP's $1/L$ branch. Muon LR
+$\sqrt{d_\text{out}/d_\text{in}}$, no depth factor; $\varepsilon$ (damping) $\propto 1/L$ for Muon and SOAP, $1/L^2$ for
+Shampoo; Shampoo-2 LR $\propto1/L$. Decay: ``independent weight decay as $1/$width'' near-optimal. & GPT-2,
+190M--1.4B, depth 3--192 & $\alpha = 1$ again. Muon/Shampoo/SOAP keep $\approx1.4\times$ over AdamW only with these
+rules. & The rules our Muon lacks (it ignores the multipliers). Decay convention: see \S\ref{sec:incons}. \\
+\textbf{$\nu$GPT} (Shigida, Hanin, Gromov, arXiv:2604.27077, 2026) on \textbf{nGPT} (Loshchilov et al.,
+arXiv:2410.01131) & Normalized transformer (hypersphere, LERP residuals, no decay, no warmup). Global LR $\times
+m_\text{data}^{-1/3}$; input LR $m_w^{-1/2}$; hidden and output LR $m_w^{-3/4}$; residual $\alpha_\text{init} = 0.05\,
+m_L^{-1}$; no depth factor on the hidden LR (an $m_L^{-1/2}$ one ``breaks transfer''). & FineWeb-Edu, 21B tokens,
+depth 8--128 & Depth $\approx\alpha = 1$; horizon exponent $-\frac13$, not $-\frac12$. Different architecture. &
+Its horizon exponent against our ladder (below). Architecture itself: out of scope. \\
+\textbf{$L^{-3/2}$ law} (Wu et al., arXiv:2602.07494; AM-$\mu$P, Zhang et al., arXiv:2510.04327) & $\eta^*(L) =
+\eta^*(L_0)(L/L_0)^{-3/2}$, $L$ = effective depth (2 per transformer block); residual weights init variance $1/(K\cdot
+\text{fan-in})$, no branch multiplier. & SGD, CNN/ResNet/ViT, LR chosen after 1 epoch & Branch scale only at init;
+SGD (Adam lowers $|$exponent$|$ by 10--12\%$\dagger$). & Not comparable as is (no Adam, no branch multiplier). A
+reminder that the depth exponent depends on where the $1/\sqrt L$ sits. \\
+\textbf{DeepNet} (Wang et al., arXiv:2203.00555) & Post-LN with $x_{l+1} = \mathrm{LN}(\alpha x_l + G(x_l))$; decoder:
+$\alpha = (2M)^{1/4}$, init gain $\beta = (8M)^{-1/4}$ on FFN, $v$, out. & 1,000 layers & Stability, no LR transfer rule;
+post-LN. & Not comparable. \\
+\bottomrule
+\end{longtable}
+\end{center}
+
+\textbf{Reading.} Every 2025--26 derivation for transformer blocks of two layers lands on CompleteP's $\alpha = 1$
+(Zheng et al., Qiu et al., $\nu$GPT), and u-$\mu$P reports that $\alpha = \frac12$ does not transfer in depth. That is
+what recipe 2 found ($\gamma = -0.04$ against $+0.19$).
+
+\subsection{Weight decay, batch and horizon laws}
+\begin{center}\footnotesize
+\renewcommand{\arraystretch}{1.15}\setlength{\tabcolsep}{3.5pt}
+\begin{longtable}{@{}P{2.3cm}P{4.2cm}P{2.4cm}P{3.6cm}P{3.8cm}@{}}
+\toprule
+Procedure & Rule & Setting & Against ours & What we could compare \\
+\midrule
+\endhead
+\textbf{Power Lines} (Bergsma et al., NeurIPS 2025, arXiv:2505.13738) & $\tau = B/(\eta\lambda D)$ (Wang--Aitchison's
+timescale); $\tau_\text{opt} = c_\tau\,\text{TPP}^{m_\tau}$, $m_\tau \in(-0.529, -0.507)$; so $\lambda_\text{opt} \propto
+B$ at fixed $N, D$. $B_\text{opt}\propto D^{\approx0.38}$, $B_\text{crit}\propto D^{\approx0.5}$, both independent of
+$N$. & $\mu$P, AdamW, 20--1280 TPP, up to 3.3B & Replaces Wang--Aitchison's \emph{fixed} $\tau$: models trained on fewer
+tokens per parameter want \emph{less} decay. Our depth sweeps hold $D$ fixed, so TPP falls 31-fold from depth 2 to 64.
+& A prediction for \code{sx\_wd}, below. \\
+\textbf{Wortsman et al.} (ICLR 2024, arXiv:2309.14322) & QK-layernorm, z-loss $10^{-4}$, $\varepsilon = 10^{-15}$
+(not $10^{-6}$), longer warmup and \emph{independent} decay $\theta \leftarrow \theta - s_t(\eta\Delta - \lambda\theta)$
+(not multiplied by $\eta$; $\lambda = 10^{-4}$) all reduce LR sensitivity. $\mu$P stabilizes the optimum but not the
+sensitivity. Depth raises sensitivity faster than width. & Up to 4.8B & QK-norm, $\varepsilon$: \code{sx\_epsqk}.
+Their ``independent'' is not Kosson's. & Their decay form is a config change for us: $\lambda_\text{PyTorch} =
+\lambda_\text{ind}/\eta_\text{group}$. Measure LR \emph{sensitivity} (their metric) across depth, not only $\eta^*$. \\
+\textbf{Bjorck et al.} (ICLR 2025, arXiv:2409.19913) & $\eta^*(N, D) = C N^{-\alpha} D^{-\beta}$, $C\approx1.55\times10^{-3}$,
+$\alpha\approx0.23$, $\beta\approx0.32$; across horizons $\eta^*(D_2) = \eta^*(D_1)(D_2/D_1)^{-0.32}$. Holds under $\mu$P
+too. & GPT-3 style, 50M--2.7B, fixed batch & Horizon exponent $-0.32$ against our ladder's assumed $-\frac12$. & The
+ladder measures it (below). \\
+\textbf{Filatov et al.} (arXiv:2510.03871, ICML 2026) & Norm transfer: at the optimum the output layer's
+$\|W\|_{\mathrm{RMS}\to\infty}$ is the same across width, depth and horizon (necessary, not sufficient). $\eta^*\propto
+D^{-0.28\pm0.07}$, $B^*\propto D^{0.45\pm0.07}$; $\eta\propto\sqrt B$ trade-off; best per-layer LR input : output : hidden
+$= 1 : \frac18 : 1$. & Scion (and Adam), Llama 3, 69M--1.3B, no decay & A diagnostic, not a rule. & Compute the
+readout norm on our final checkpoints: does $\eta^*$ sit at one norm at every depth and width (\code{sx\_w0}
+drift)? \\
+\textbf{Critical batch} (Zhang et al., ICLR 2025, arXiv:2410.21676) & $B^*\propto D^{0.47}$; ``nearly invariant when
+scaling up $N$ while keeping $D$ fixed''. & 85M--1.2B, C4, no decay & Our depth sweeps hold $D$: $B^*$ should not grow
+with depth (N1). & A prediction for \code{batch\_depth}. \\
+\textbf{Step Law} (Li et al., arXiv:2503.04715) & $\eta = 1.79\,N^{-0.713}D^{0.307}$, $B = 0.58\,D^{0.571}$. & SP-like,
+60M--1B, cosine to a fixed $10^{-5}$ & Compute-fitted, no width/depth split. The $D$ exponent has the opposite sign of
+Bjorck's and Filatov's (fixed final LR). & Reference only. \\
+\textbf{DeepSeek LLM} (arXiv: 2401.02954) & $\eta_\text{opt} = 0.3118\,C^{-0.125}$, $B_\text{opt} = 0.2920\,C^{0.3271}$,
+$C$ = non-embedding FLOPs. & $10^{17}$--$2\times10^{19}$ FLOPs & As Step Law. & Reference only. \\
+\textbf{Muon scaling} (Moonlight, arXiv:2502.16982; Yang, Simon, Bernstein, arXiv:2310.17813; Gupta et al.,
+arXiv:2602.20937) & Moonlight: update $0.2\sqrt{\max(A,B)}\,O$ so AdamW's $\eta$ and $\lambda$ are reused. Spectral
+condition $\|W\|_*, \|\Delta W\|_* = \Theta(\sqrt{n_\text{out}/n_\text{in}})$. Gupta: Adam-type LR $\Theta(1/n_\text{in})$,
+Muon $\Theta(1)$. & Width only & Our Muon ignores every multiplier. & What a Muon preset would need, with Qiu's
+depth rules. \\
+\bottomrule
+\end{longtable}
+\end{center}
+
+\subsection{What we could compare, ranked by cost}
+\begin{enumerate}[leftmargin=14pt]
+  \item \textbf{No new runs.}
+  \begin{itemize}[leftmargin=12pt]
+    \item \textbf{Power Lines against \code{sx\_wd}.} At fixed tokens, $S_T\propto1/\tau$ and TPP $\propto 1/L$, so
+          their law asks for $S_T(L) \approx S_T(2)\,(L/2)^{-0.52}$. If depth 2's 1.53 is right: 0.74, 0.52, 0.36,
+          0.26 at depths 8, 16, 32, 64. That is \emph{the coupled rule at $\alpha = \frac12$} (0.76, 0.54, 0.38, 0.27;
+          exponent $-\frac12$), not ours (relative, 0.05 at depth 64) nor Kosson's (independent, 1.53), and at
+          $\alpha = 1$ every depth's 1.53 would be too much decay at depth. \model\ Caveats: our TPP (0.5--15.6) lies
+          below their fitted range (20--1280); they fit width, not depth; their TPP counts $N$ as they define it.
+          Pre-register it as WD6 before \code{sx\_wd} finishes: \code{wdcoup} best at $\alpha = \frac12$.
+    \item \textbf{Horizon exponent from \code{sx\_ladder}} (25--400M, a factor 16): $-\frac12$ (\CdP's SDE rule, the
+          ladder as designed) predicts a factor 4 in $\eta^*$, $-0.32$ (Bjorck) 2.4, $-\frac13$ ($\nu$GPT) 2.5,
+          $-0.28$ (Filatov) 2.2. $-\frac12$ against $-\frac13$ is 0.67 octave over the ladder, resolvable at $\pm0.2$
+          octave per optimum.
+    \item \textbf{Filatov's readout norm} on existing finals (\code{xfer100m\_w512}, \code{sx\_w0}): one script.
+    \item \textbf{Critical batch} as the prediction for \code{batch\_depth}: at fixed $D$, no growth with depth.
+  \end{itemize}
+  \item \textbf{Config arms} (each about one \code{sx\_wd}-sized arm, $\approx25$ A100-h): Wortsman's independent decay
+        form; Everett's SP with per-layer LR at widths 256--1024 (the readout question T4); Adam-atan2 next to
+        \code{sx\_epsqk} (small code change).
+  \item \textbf{New presets} (code): u-$\mu$P; Muon with Qiu/Moonlight rules. $\nu$GPT, the $L^{-3/2}$ law and
+        DeepNet change the architecture or the optimizer setting: reference only.
+\end{enumerate}
+
+%==========================================================================================================================
+\section{The differences that matter}\label{sec:diff}
+
+\subsection{From recipe 1 to recipe 2}
+\begin{center}\footnotesize
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\linewidth}{@{}P{3.0cm}P{2.6cm}P{2.6cm}X@{}}
+\toprule
+ & Recipe 1 & Recipe 2 & Why, and the effect \\
+\midrule
+Base depth & 8 & 2 & Removes the unigram plateau; the drift goes (O2, O3). The one change that mattered. \\
+Width & 256 ($m_w = 1$) & 512 ($m_w = 2$) & Width rules become active, so the readout rule matters. \\
+Readout & $\mu$P & \CdP & Taken from S5; untested across width (T4). \\
+Tokenizer & BPE-4096 & GPT-2 32k & Realistic vocabulary (v2, 20 Nov.). \\
+Decay & hidden only, coupled & embedding, hidden, readout; relative & Matches \CdP's tensors. The relative rule is ours:
+at $\alpha=\frac12$ decay vanishes with depth (O14). \\
+Tokens, final LR & $5\times10^7$, $0.1\eta$ & $10^8$, 0 & \\
+Seed noise & sd $\approx0.06$ & sd 0.007--0.010 & 6 times less noisy (O8). \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Recipe 2 against the papers}
+\begin{center}\footnotesize
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\linewidth}{@{}P{2.7cm}P{2.3cm}P{2.3cm}P{2.3cm}X@{}}
+\toprule
+ & Recipe 2 & CompleteP & \CdP & Does it matter? \\
+\midrule
+Adam $\varepsilon$ & $10^{-8}$ & $10^{-16}$ & $10^{-12}$ (\code{cdpm}) & Probably not (O12); \code{sx\_epsqk}. \\
+QK-norm & no & no & yes & Possibly why $\alpha=\frac12$ transfers in \CdP; \code{sx\_epsqk}. \\
+Hidden decay, depth & relative & coupled & coupled & Not at $\alpha = 1$; at $\frac12$, yes (O14); \code{sx\_wd}. \\
+Decay strength & $S_T = 1.53$ & 3.55 & --- & \code{wd025} tests it (WD3, WD4). \\
+Readout & \CdP & $\mu$P & \CdP & Untested across widths (T4). \\
+Embedding, readout decay & $\lambda$, $\lambda m_w$ & not specified & $\lambda$, $\lambda m_w$ & \\
+Batch / horizon factors & off & none & SDE rules & Off because batch and tokens are the same at every depth;
+\code{b4sde}. \\
+Norm, positions, MLP & RMSNorm, RoPE, SwiGLU & LayerNorm, ALiBi, ReLU$^2$ & LayerNorm & Loss level only. \\
+z-loss & no & no & yes & Low priority. \\
+Schedule & linear to 0 & linear to 0 & cosine & \\
+Attention scale & $1/d$ & $Q^\top K/N$ & \ns & Constant at fixed $d$. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+%==========================================================================================================================
+\section{Inconsistencies and points to check}\label{sec:incons}
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{Decay on norms in \CdP.} The spec reads S5's Table 1 as ``Rest $\times1$'' (norms decayed) and says we do
+        not follow it; the protocol (\code{jean\_zay\_protocol.tex}, weight-decay principles, item ``Which parameters'') says
+        gains are not decayed ``as in
+        \CdP''. One of the two is wrong; S5 Table 1 decides.
+  \item \textbf{Names of the decay rules.} \code{depthlab/config.py} attributes \code{independent} to Kosson et al.;
+        the LR-transfer stage report called \code{relative} ``Kosson-style''. This document follows the code.
+  \item \textbf{S1's attention scale} (``$Q^\top K/N$'') is unresolved: literal $1/D$ freezes the heads; S3 uses $1/d$.
+        No run is a reproduction of S1 until it is settled.
+  \item \textbf{$\mu$P hidden decay}: S1 gives $\lambda m_w$, S3's $\mu$P branch leaves $\lambda$ unscaled. We follow S1.
+  \item \textbf{Depth-$\mu$P column} is CompleteP's $\alpha$ column at $\alpha = \frac12$; Tensor Programs VI
+        (optimizer-dependent depth rules) has not been audited, so it is not a reading of Yang et al.
+  \item \textbf{\CdP\ base values} (the $\varepsilon$, batch and schedule in Section~\ref{sec:base}) are those of our
+        \code{cdpm} arms, not checked line by line against S5.
+  \item \textbf{Three meanings of ``independent'' decay.} Kosson et al.: $\eta\lambda$ fixed across width (PyTorch form,
+        $\lambda\propto m_w$; our \code{independent} carries it to depth). Wortsman et al.\ and u-$\mu$P: the decay is not
+        multiplied by $\eta$ at all. Qiu et al.: ``independent weight decay as $1/$width''; if that is Wortsman's form,
+        the decay per step falls as $1/$width, which is what Kosson calls \emph{standard} scaling and finds does not
+        transfer (with AdamW; Qiu's optimizers are Muon, Shampoo, SOAP). To check in Qiu et al.\ before citing either
+        as support.
+  \item \textbf{Sign of the horizon exponent.} Step Law has $\eta^*\propto D^{+0.307}$; Bjorck and Filatov
+        $D^{-0.32}$ and $D^{-0.28}$. Step Law decays to a fixed $10^{-5}$, not to a fraction of the peak.
+\end{itemize}
+
+\end{document}

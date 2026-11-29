@@ -1,0 +1,320 @@
+% Weight-decay rules in depth: what Kosson's equilibrium means at alpha = 1/2, and the AdamW symmetry test (28 November 2026).
+% Sources (results/kosson_symmetry/):
+%   summary.json, exponents.json, kosson_symmetry.png/.pdf   cluster/kosson_symmetry.py
+% Runs: runs/seed_xfer/sx_wd (*_wdind, *_wdcoup), runs/seed_xfer/sx_epsqk (*_base, alpha 1/2 and 1); A100, seed 0.
+% Related measurements quoted: cluster/weight_equilibrium.py (results/weight_equilibrium/),
+%   cluster/grad_norm_equilibrium.py (results/grad_norm_equilibrium/), cluster/gradient_probe*.py (results/gradient_probe/).
+% Build: pdflatex report_2026-11-28_decay_rules.tex (twice)
+
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[english]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[a4paper,margin=1.9cm,headheight=15pt,footskip=28pt]{geometry}
+\usepackage[dvipsnames,table]{xcolor}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage[most]{tcolorbox}
+\usepackage{fancyhdr}
+\usepackage{lastpage}
+\usepackage{titlesec}
+\usepackage{parskip}
+\usepackage{caption}
+\usepackage{float}
+\usepackage{graphicx}
+\usepackage{xurl}
+\usepackage{hyperref}
+
+\definecolor{DepthNavy}{HTML}{17324D}
+\definecolor{DepthBlue}{HTML}{276A9C}
+\definecolor{DepthCyan}{HTML}{DDEFF7}
+\definecolor{DepthGray}{HTML}{52514E}
+\definecolor{DepthOrange}{HTML}{A95920}
+\definecolor{DepthOrangeLight}{HTML}{FFF0E4}
+\definecolor{DepthGreen}{HTML}{2E7D4F}
+\definecolor{DepthRed}{HTML}{B03A2E}
+
+\hypersetup{colorlinks=true, linkcolor=DepthBlue, urlcolor=DepthBlue, citecolor=DepthBlue}
+\titleformat{\section}{\large\bfseries\color{DepthNavy}}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\normalsize\bfseries\color{DepthNavy}}{\thesubsection}{0.6em}{}
+\captionsetup{font=small, labelfont={bf,color=DepthNavy}}
+\setlist{itemsep=2pt, topsep=3pt}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\small\color{DepthGray}Seed-transfer campaign --- weight-decay rules in depth and the AdamW symmetry}
+\rhead{\small\color{DepthGray}28 November 2026}
+\cfoot{\small\color{DepthGray}\thepage\ / \pageref*{LastPage}}
+\renewcommand{\headrulewidth}{0.3pt}
+
+\newtcolorbox{keybox}{colback=DepthCyan, colframe=DepthBlue, boxrule=0.5pt, arc=2pt, left=6pt, right=6pt, top=4pt, bottom=4pt}
+\newtcolorbox{openbox}{colback=DepthOrangeLight, colframe=DepthOrange, boxrule=0.5pt, arc=2pt, left=6pt, right=6pt, top=4pt, bottom=4pt}
+\newcommand{\rms}{\mathrm{rms}}
+\newcommand{\yes}{\textcolor{DepthGreen}{\textbf{holds}}}
+\newcommand{\no}{\textcolor{DepthRed}{\textbf{fails}}}
+\newcommand{\partly}{\textcolor{DepthOrange}{\textbf{partly}}}
+
+\begin{document}
+
+\begin{center}
+{\LARGE\bfseries\color{DepthNavy} Weight-decay rules in depth}\\[3pt]
+{\large What Kosson's equilibrium means at $\alpha=\frac12$, and whether $\alpha=\frac12$ with independent decay
+becomes $\alpha=1$}\\[3pt]
+{\small Recipe 2 (CompleteP + Complete$^{(d)}$P, base width 256, base depth 2, width 512, AdamW, 3{,}051 steps, warmup
+then linear decay to 0); A100 stages \texttt{sx\_wd} and \texttt{sx\_epsqk}, depths 8--64, $\eta_\text{base}\in\{1,
+1.41\}\times10^{-2}$, $\lambda=0.1$, seed 0}
+\end{center}
+
+\begin{keybox}
+\textbf{Summary.}
+\begin{enumerate}[leftmargin=14pt]
+  \item \textbf{The equilibrium is a statement about memory, not about step size.} With AdamW each hidden coordinate
+        moves by about $\eta_h$ per step whatever $\lambda$ is; decay sets only how many steps the weights remember,
+        $N = 1/(\eta_h\lambda_h)$. At equilibrium $\rms(W) \approx \eta_h\sqrt{N/2}$ and $\|\Delta W\|/\|W\| \approx
+        \sqrt{2/N}$.
+  \item \textbf{The three depth rules choose $N$.} At $\alpha=\frac12$ the step is $m_L^{-1/2}$ under every rule.
+        Relative (ours): $N\propto m_L$, weights $O(1)$, ratio $m_L^{-1/2}$. Coupled: $N\propto m_L^{1/2}$, weights and
+        ratio $m_L^{-1/4}$. Independent: $N$ depth-free, weights $m_L^{-1/2}$, ratio $O(1)$. The ``$O(1)$ update'' of the
+        independent rule is a ratio to weights that have shrunk to the step's own scale; nothing diverges, and the
+        per-step change of the residual stream is $1/L$ per block under every rule.
+  \item \textbf{Depth-$\mu$P at $\alpha=\frac12$ and Kosson's equilibrium are compatible only with $N\propto m_L$} (the
+        relative rule), which at fixed $T$ never equilibrates at depth ($\eta\lambda T = 0.05$ at L64). Per-block (``complete'')
+        feature learning at equilibrium requires a depth-free $N$, i.e.\ the independent rule. At $\alpha=1$ the three
+        rules coincide.
+  \item \textbf{AdamW symmetry.} $W\to cW$, $\eta\to c\eta$, $\lambda\to\lambda/c$, $\varepsilon\to\varepsilon/c$, branch
+        multiplier $s\to s/c$ leaves the training trajectory unchanged. With $c=m_L^{-1/2}$ it maps $\alpha=1$ exactly onto
+        $\alpha=\frac12$ with the independent rule, for the matrices that the multiplier multiplies (attention output, MLP
+        down); recipe 2's $\varepsilon$ rule respects it too. So at equilibrium the $m_L^{-1/2}$ smaller LR of
+        $\alpha=\frac12$ is not too small: it moves weights that are smaller by the same factor.
+  \item \textbf{Measured (\S\ref{sec:meas}): the symmetry \yes\ for the output matrices from mid-training on.} Attention
+        output rms ratio $m_L^{-0.50}$ to $m_L^{-0.53}$ (predicted $-\frac12$), $s\cdot\rms(W)$ ratio 0.90--1.00 at every
+        depth, update ratio 0.83--1.04. MLP down: rms $m_L^{-0.38..-0.45}$, $s\cdot\rms$ 0.96--1.27. Early in training
+        (5--15\%) it does not hold yet: the $\alpha=\frac12$ blocks are 1.05--2.3$\times$ larger, carried by the init.
+  \item \textbf{The inner matrices shrink, but the function does not follow.} QKV rms $m_L^{-0.33}$, MLP in
+        $m_L^{-0.40}$; the pre-norm gains do not compensate (1.3--1.7$\times$, flat in depth). Yet attention logits stay
+        at 0.64--1.13 of $\alpha=1$, against $m_L^{-1}$ (0.03--0.25) predicted: the ``attention flattens'' prediction
+        \no. Entropy rises by 0.1--0.7 nats only. Final losses agree within $\pm0.04$ (one L64 run $+0.11$).
+  \item \textbf{Consequence.} At $\alpha=\frac12$ the choice of decay rule is, in effect, the choice of how far
+        late-training dynamics move toward $\alpha=1$.
+\end{enumerate}
+\end{keybox}
+
+\section{Setting}
+
+\textbf{Optimizer.} Decoupled AdamW (PyTorch form): $\theta\leftarrow\theta(1-\eta\lambda)-\eta\,u$, with $u$ Adam's
+normalized update ($\rms(u)\approx0.21$ measured, correlated over $(1+\beta_1)/(1-\beta_1)=19$ steps by momentum).
+
+\textbf{Depth parametrization} (CompleteP, Adam). Branch multiplier $s = m_L^{-\alpha}$ on the output matrix of each
+residual branch (attention $W_O$, MLP $W_\text{down}$); hidden LR $\eta_h = \eta\,m_N^{-1}m_L^{\alpha-1}$; Adam
+$\varepsilon_h \propto m_L^{-\alpha}$; init std depth-free; pre-norm gains undecayed, LR $\eta\,m_L^{\alpha-1}$.
+$m_L = L/2$.
+
+\textbf{Decay rules in depth} (all equal at $\alpha=1$; in width every rule is Kosson's independent $\lambda\propto m_N$):
+\begin{center}\small
+\begin{tabular}{lccc}
+\toprule
+rule & hidden $\lambda_h/\lambda m_N$ & $\eta_h\lambda_h$ & $\eta_h/\lambda_h$ \\
+\midrule
+relative (ours, recipe 2) & $m_L^{\alpha-1}$ & $\propto m_L^{2(\alpha-1)}$ & depth-free \\
+coupled (CompleteP Table 1) & 1 & $\propto m_L^{\alpha-1}$ & $\propto m_L^{\alpha-1}$ \\
+independent (Kosson et al.\ carried to depth) & $m_L^{1-\alpha}$ & depth-free & $\propto m_L^{2(\alpha-1)}$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section{What the equilibrium says}
+
+\subsection{The equilibrium as a memory}
+Kosson et al.\ (arXiv:2510.19093; Rotational Equilibrium, arXiv:2305.17212) balance the shrinking by decay against
+the growth by nearly orthogonal steps: $\rms(W)\to c\sqrt{\eta/2\lambda}$ and $\|\Delta W\|/\|W\|\to
+\sqrt{2\eta\lambda}$ up to the momentum factor $\sqrt{(1-\beta_1)/(1+\beta_1)}=0.23$, both measured in recipe 2 to
+10--20\% (O20). Written with $N = 1/(\eta_h\lambda_h)$, the number of steps over which the weights are an exponential
+average of the updates,
+\[
+  \rms(W) \approx \underbrace{\eta_h}_{\text{step}}\cdot\sqrt{N/2},
+  \qquad
+  \frac{\|\Delta W\|}{\|W\|}\approx\sqrt{2/N}.
+\]
+The step size is fixed by the LR alone. $\lambda$ sets only $N$, and through it both the weight scale and the ratio.
+Given the step, one can fix \emph{either} the weight scale \emph{or} the ratio, not both.
+
+\begin{center}\small
+\begin{tabular}{lccccc}
+\toprule
+$\alpha=\frac12$ & $\lambda_h$ & memory $N$ & step $\Delta W$ & $\rms(W)$ & $\|\Delta W\|/\|W\|$ \\
+\midrule
+relative (ours) & $m_L^{-1/2}$ & $\propto m_L$ & $m_L^{-1/2}$ & $O(1)$ & $m_L^{-1/2}$ \\
+coupled & 1 & $\propto m_L^{1/2}$ & $m_L^{-1/2}$ & $m_L^{-1/4}$ & $m_L^{-1/4}$ \\
+independent & $m_L^{1/2}$ & depth-free & $m_L^{-1/2}$ & $m_L^{-1/2}$ & $O(1)$ \\
+\midrule
+$\alpha=1$, any rule & 1 & depth-free & $O(1)$ & $O(1)$ & $O(1)$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Why the independent rule does not diverge}
+Its ``$O(1)$'' update is relative to weights of size $m_L^{-1/2}$; the absolute step is $m_L^{-1/2}$, as under the
+other rules. Per step a block changes the residual stream by $s\cdot\Delta W\sim m_L^{-1/2}\cdot m_L^{-1/2}=1/L$
+under every rule, $O(1)$ over $L$ blocks: depth-$\mu$P's update-side stability is untouched. What changes is the
+forward scale. No matrix of a pre-norm block is scale-invariant (O17), so a branch grows roughly with $\|W\|$: relative
+$m_L^{-1/2}\cdot O(1)$, the $\alpha=\frac12$ forward scale; independent $m_L^{-1/2}\cdot m_L^{-1/2}=m_L^{-1}$, the
+$\alpha=1$ forward scale. And the init is forgotten after $N$ steps, so the weights are pure accumulated updates.
+
+\subsection{Why Kosson's logic gives this, and where it clashes with $\alpha=\frac12$}
+Kosson et al.\ reason about weights followed by a normalization, where $\|W\|$ is a gauge and only the angular rate
+$\|\Delta W\|/\|W\|$ matters; making it model-independent (fixed $N$) is natural there. Depth-$\mu$P at $\alpha=\frac12$
+wants the ratio $\propto m_L^{-1/2}$, i.e.\ $N\propto m_L$: the relative rule is the only one consistent with it. At fixed
+$T$ that memory outgrows the run ($\eta_h\lambda_hT$ averaged over the schedule at $\eta_\text{base}=10^{-2}$,
+$\lambda=0.1$):
+\begin{center}\small
+\begin{tabular}{lcccc}
+\toprule
+$\alpha=\frac12$ & L8 & L16 & L32 & L64 \\
+\midrule
+relative & 0.38 & 0.19 & 0.10 & 0.05 \\
+coupled & 0.76 & 0.54 & 0.38 & 0.27 \\
+independent, and $\alpha=1$ & 1.53 & 1.53 & 1.53 & 1.53 \\
+\bottomrule
+\end{tabular}
+\end{center}
+So the relative rule's ``$O(1)$ weights'' are in practice the init plus a free walk, not an equilibrium ($R_w =
+\rms(W)/\sqrt{\eta_t/2\lambda} = 0.31$ at L64 mid-training, O20).
+
+\subsection{Feature learning per block}
+All three rules learn features in the aggregate $\mu$P sense ($O(1)$ total change of the residual stream). Per block
+(CompleteP's ``complete'' feature learning: each block's weights move by $O(1)$ relative to themselves) the
+equilibrium ratio decides: relative $m_L^{-1/2}$ (lazy as $L\to\infty$), coupled $m_L^{-1/4}$, independent $O(1)$.
+Two caveats: (i) the rotation is mostly minibatch noise normalized by Adam ($N_\text{eff}$ 16--24, the mean lives in a
+few directions and decorrelates in 2--4 steps, O21), so an $O(1)$ rotation rate means renewal, not $O(1)$ useful
+learning; (ii) it requires $\eta\lambda T\gtrsim1$, which only the independent rule and $\alpha=1$ reach here.
+
+\subsection{The AdamW symmetry}
+Consider a matrix $W$ entering the network only through $sW$, trained with AdamW at $(\eta,\lambda,\varepsilon)$. Map
+$W'=cW$, $s'=s/c$, $\eta'=c\eta$, $\lambda'=\lambda/c$, $\varepsilon'=\varepsilon/c$. Then $s'W'=sW$, the gradient is
+$g'=g/c$, Adam's normalized update is unchanged ($\hat m'/(\sqrt{\hat v'}+\varepsilon') = \hat m/(\sqrt{\hat
+v}+\varepsilon)$), and $W'(1-\eta'\lambda')-\eta'u = c\,[W(1-\eta\lambda)-\eta u]$: the trajectories coincide.
+Against $\alpha=1$ at the same $\eta_\text{base}$, $\lambda$, $\alpha=\frac12$ with the independent rule has hidden LR
+$\times m_L^{-1/2}$, $\lambda_h\times m_L^{1/2}$, multiplier $\times m_L^{1/2}$ and $\varepsilon_h\times m_L^{1/2}$
+(e.g.\ L16: $1.77\times10^{-9}$ against $6.25\times10^{-10}$): exactly the map with $c=m_L^{-1/2}$. The only difference is
+the initialization (depth-free in both, so $c^{-1}$ too large at $\alpha=\frac12$), which equilibrium forgets.
+
+The map is exact for $W_O$ and $W_\text{down}$ only. QKV and the MLP input matrix are not multiplied by $s$, so nothing
+absorbs their factor $c$, except the undecayed pre-norm gains in front of them (which are outside the map: their LR is
+$m_L^{-1/2}$ smaller at $\alpha=\frac12$). Predictions, ratio $\alpha=\frac12$ independent / $\alpha=1$, once the init is
+forgotten:
+\begin{itemize}[leftmargin=14pt]
+  \item every hidden $\rms(W)$: $m_L^{-1/2}$; update ratio: 1;
+  \item $s\cdot\rms(W)$ of $W_O$, $W_\text{down}$: 1 (exact);
+  \item pre-norm gain rms: $m_L^{1/2}$ if the gains compensate the inner matrices, 1 otherwise;
+  \item attention-logit std ($q\cdot k$, two shrunk matrices): $m_L^{-1}\times(\text{gain ratio})^2$.
+\end{itemize}
+
+\section{Measurement}\label{sec:meas}
+
+\textbf{Runs.} $\alpha=\frac12$ independent: \texttt{sx\_wd/*\_wdind}; $\alpha=1$: \texttt{sx\_epsqk/a100\_a1\_*\_base};
+both $\lambda=0.1$, $\varepsilon=10^{-8}$, no QK-norm, same data order (seed 0); depths 8, 16, 32, 64; $\eta_\text{base} =
+10^{-2}$ and $1.41\times10^{-2}$. Coupled (\texttt{sx\_wd/*\_wdcoup}) and relative (\texttt{sx\_epsqk/a100\_a0.5\_*\_base})
+are shown for comparison. Values: geometric means over $[0.35,0.65]T$ (mid) of the run-time monitor (per-group
+\texttt{w\_rms}, \texttt{upd\_ratio}, every 50 steps; QKV is one fused matrix) and of the evaluation logs (attention-logit
+std averaged over blocks, attention entropy); early $=[0.05,0.15]T$, late $=[0.85,1]T$. No checkpoints of these runs
+are local, so branch outputs are not measured directly; $s\cdot\rms(W)$ stands in for the output matrices.
+
+\begin{table}[H]
+\centering\small
+\setlength{\tabcolsep}{3.6pt}
+\begin{tabular}{rr|c|cccc|c|cc|c|c|cc|c|cc}
+\toprule
+& & pred & \multicolumn{4}{c|}{$\rms(W)$ ratio} & gain & \multicolumn{2}{c|}{$s\cdot\rms$} & $s\cdot\rms$ & upd & \multicolumn{2}{c|}{logit std} & $\Delta H$ & \multicolumn{2}{c}{final loss} \\
+L & $\eta$ & $m_L^{-1/2}$ & QKV & out & in & down & & out & down & out, early & ratio & meas. & pred & nats & $\alpha=\frac12$ & $\alpha=1$ \\
+\midrule
+8 & $\times1.00$ & 0.50 & 0.52 & 0.49 & 0.49 & 0.49 & 1.38 & 0.97 & 0.99 & 1.16 & 0.99 & 1.10 & 0.25 & 0.13 & 4.085 & 4.088 \\
+8 & $\times1.41$ & 0.50 & 0.51 & 0.48 & 0.47 & 0.48 & 1.36 & 0.96 & 0.96 & 1.05 & 1.03 & 1.00 & 0.25 & 0.41 & 4.093 & 4.075 \\
+16 & $\times1.00$ & 0.35 & 0.41 & 0.35 & 0.40 & 0.40 & 1.63 & 0.99 & 1.14 & 1.40 & 0.91 & 1.13 & 0.12 & 0.11 & 4.019 & 4.055 \\
+16 & $\times1.41$ & 0.35 & 0.38 & 0.35 & 0.36 & 0.39 & 1.70 & 0.99 & 1.11 & 1.22 & 0.99 & 0.93 & 0.12 & 0.29 & 4.030 & 4.056 \\
+32 & $\times1.00$ & 0.25 & 0.32 & 0.23 & 0.28 & 0.27 & 1.49 & 0.91 & 1.09 & 1.72 & 0.91 & 0.85 & 0.06 & 0.41 & 3.996 & 3.970 \\
+32 & $\times1.41$ & 0.25 & 0.30 & 0.23 & 0.25 & 0.27 & 1.60 & 0.92 & 1.08 & 1.42 & 0.98 & 0.72 & 0.06 & 0.64 & 3.994 & 3.994 \\
+64 & $\times1.00$ & 0.18 & 0.27 & 0.18 & 0.20 & 0.20 & 1.54 & 1.00 & 1.14 & 2.33 & 0.84 & 0.64 & 0.03 & 0.52 & 4.037 & 3.927 \\
+64 & $\times1.41$ & 0.18 & 0.26 & 0.16 & 0.21 & 0.22 & 1.57 & 0.93 & 1.24 & 1.90 & 0.98 & 0.84 & 0.03 & 0.70 & 3.972 & 3.974 \\
+\bottomrule
+\end{tabular}
+\caption{Ratios $\alpha=\frac12$ independent / $\alpha=1$ at the same depth and $\eta_\text{base}$, mid-training
+$[0.35,0.65]T$ unless marked. ``out, early'': $s\cdot\rms(W_O)$ ratio at $[0.05,0.15]T$. Upd ratio: geometric mean over
+the four hidden groups. Logit pred: $m_L^{-1}$ (no gain compensation). $\Delta H$: attention entropy, $\alpha=\frac12$
+minus $\alpha=1$. Late-training values ($[0.85,1]T$) agree with mid within a few percent.}
+\label{tab:ratios}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{kosson_symmetry.pdf}
+\caption{Ratios $\alpha=\frac12$ independent / $\alpha=1$ against $m_L$. Left: hidden weight rms, with the symmetry's
+$m_L^{-1/2}$. Middle: pre-norm gain rms and $s\cdot\rms(W)$ of the output matrices (symmetry: 1; gains compensating
+the inner matrices: $m_L^{1/2}$). Right: attention-logit std (no compensation: $m_L^{-1}$). Solid mid-training, dotted
+late; circles $\eta_\text{base}=10^{-2}$, squares $1.41\times10^{-2}$.}
+\label{fig:sym}
+\end{figure}
+
+\textbf{Depth exponents} of the ratios (fit over L8--64, mid / late):
+\begin{center}\small
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lcccccccc}
+\toprule
+arm / $\alpha=1$, $\eta$ & QKV & out & in & down & gain & $s\cdot$out & $s\cdot$down & logit std \\
+\midrule
+independent $\times1$ & $-0.33/-0.32$ & $-0.50/-0.49$ & $-0.44/-0.42$ & $-0.45/-0.42$ & $+0.03/+0.04$ & $+0.00/+0.01$ & $+0.05/+0.08$ & $-0.28/-0.21$ \\
+independent $\times1.41$ & $-0.33/-0.34$ & $-0.53/-0.53$ & $-0.40/-0.39$ & $-0.39/-0.38$ & $+0.05/+0.08$ & $-0.03/-0.03$ & $+0.11/+0.12$ & $-0.11/-0.04$ \\
+coupled $\times1$ & $-0.24/-0.21$ & $-0.39/-0.37$ & $-0.33/-0.29$ & $-0.34/-0.30$ & $+0.04/+0.04$ & $+0.11/+0.13$ & $+0.16/+0.20$ & $-0.15/-0.09$ \\
+coupled $\times1.41$ & $-0.24/-0.22$ & $-0.36/-0.32$ & $-0.28/-0.24$ & $-0.27/-0.23$ & $+0.11/+0.14$ & $+0.14/+0.18$ & $+0.23/+0.27$ & $+0.05/+0.13$ \\
+relative $\times1$ & $-0.25/-0.23$ & $-0.40/-0.38$ & $-0.34/-0.31$ & $-0.35/-0.32$ & $+0.08/+0.08$ & $+0.10/+0.12$ & $+0.15/+0.18$ & $-0.11/-0.05$ \\
+relative $\times1.41$ & $-0.25/-0.25$ & $-0.39/-0.37$ & $-0.30/-0.26$ & $-0.29/-0.26$ & $+0.13/+0.17$ & $+0.11/+0.13$ & $+0.21/+0.24$ & $+0.04/+0.13$ \\
+\midrule
+symmetry prediction & $-\frac12$ & $-\frac12$ & $-\frac12$ & $-\frac12$ & $+\frac12$ or 0 & 0 & 0 & $-1$ (no comp.) \\
+\bottomrule
+\end{tabular}}
+\end{center}
+
+\subsection{Findings}
+\begin{enumerate}[leftmargin=14pt]
+  \item \textbf{The symmetry \yes\ for the attention output, from mid-training on.} Its rms ratio is $m_L^{-0.50}$ to
+        $m_L^{-0.53}$ (0.16--0.18 at L64 against 0.177), $s\cdot\rms(W_O)$ is 0.90--1.00 of $\alpha=1$ at every depth and
+        both LRs, and the update ratio is 0.83--1.04. MLP down follows less exactly: rms $m_L^{-0.38..-0.45}$,
+        $s\cdot\rms$ 0.96--1.27 (exponent $+0.05$ to $+0.12$). At equilibrium the $m_L^{-1/2}$ smaller LR of
+        $\alpha=\frac12$ is therefore not too small.
+  \item \textbf{Not early on.} At $[0.05,0.15]T$, $s\cdot\rms(W_O)$ is 1.05--2.3$\times$ that of $\alpha=1$, rising with
+        depth: the $\alpha=\frac12$ blocks are still larger, carried by the depth-free init. Training goes from
+        $\alpha=\frac12$ dynamics to $\approx\alpha=1$ dynamics once $\sum\eta\lambda\gtrsim1$.
+  \item \textbf{Coupled and relative are in between}: output-matrix rms $m_L^{-0.32..-0.40}$, $s\cdot\rms$ exponent
+        $+0.10$ to $+0.27$ (their $\alpha=\frac12$ blocks stay larger at depth), consistent with their partial
+        equilibration.
+  \item \textbf{The inner-matrix prediction \no.} QKV ($m_L^{-0.33}$; it drifts outward the most, O21) and MLP in
+        ($m_L^{-0.40}$) shrink; the gains are 1.3--1.7$\times$ larger at $\alpha=\frac12$ but flat in depth, far from the
+        2--5.7$\times$ needed to compensate. Yet the attention-logit std ratio is 0.64--1.13 (exponent $-0.04$ to $-0.28$)
+        against 0.03--0.25 predicted. Attention entropy is higher by 0.11--0.70 nats, more at depth: mild flattening,
+        not the $m_L^{-1}$ collapse.
+  \item \textbf{Loss.} At $\times1.41$ the two agree at every depth (4.093/4.075, 4.030/4.056, 3.994/3.994, 3.972/3.974
+        for L8--64); at $\times1$ within $\pm0.04$ except L64 (4.037 against 3.927). One seed, so differences below
+        $\sim$0.02 are noise. The coupled and relative arms give 3.95--4.12 in the same cells.
+\end{enumerate}
+
+\begin{openbox}
+\textbf{Open.}
+\begin{itemize}[leftmargin=12pt]
+  \item \emph{Why the logits do not shrink with $\rms(W_Q)\rms(W_K)$.} Reading: rms measures the noise bulk of the walk
+        (O21: most of the displacement is normalized minibatch noise), while the logits are carried by a few directions
+        that the restoring mean maintains. Test on checkpoints: top singular values of $W_QW_K^\top$ and the share of the
+        logit variance in the top-$k$ directions, $\alpha=\frac12$ independent against $\alpha=1$.
+  \item \emph{Branch outputs directly.} Per-block branch rms and per-block relative displacement on checkpoints of the
+        two arms; the $s\cdot\rms$ proxy ignores the input side of the output matrices.
+  \item \emph{Transfer.} If late training is $\alpha=1$-like, the LR optimum of $\alpha=\frac12$ independent should move
+        with depth as $\alpha=1$'s does. E2 (depths 8, 12) moved it up by $+0.19$ and $+0.48$ octave but did not remove
+        the $\alpha=\frac12$ drift; WD1a/WD1b test it across depth. More seeds for the L64 loss gap.
+\end{itemize}
+\end{openbox}
+
+\end{document}

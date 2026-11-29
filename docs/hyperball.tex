@@ -1,0 +1,325 @@
+% AdamH (Adam + Hyperball) in depthlab: what is implemented, the mathematics, the depth/width rules, the code map, and
+% the two decay-free stages (sx_hyper_cm, sx_nowd_cm).
+% Build from this directory:
+%   latexmk -pdf -interaction=nonstopmode -halt-on-error hyperball.tex && latexmk -c
+
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[english]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[a4paper,margin=1.9cm,headheight=15pt,footskip=28pt]{geometry}
+\usepackage[dvipsnames,table]{xcolor}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage[most]{tcolorbox}
+\usepackage{fancyhdr}
+\usepackage{lastpage}
+\usepackage{titlesec}
+\usepackage{parskip}
+\usepackage{caption}
+\usepackage{xurl}
+\usepackage{hyperref}
+
+\definecolor{DepthNavy}{HTML}{17324D}
+\definecolor{DepthBlue}{HTML}{276A9C}
+\definecolor{DepthCyan}{HTML}{DDEFF7}
+\definecolor{DepthGray}{HTML}{52514E}
+\definecolor{DepthOrange}{HTML}{A95920}
+\definecolor{DepthOrangeLight}{HTML}{FFF0E4}
+
+\hypersetup{colorlinks=true, linkcolor=DepthBlue, urlcolor=DepthBlue, citecolor=DepthBlue}
+\titleformat{\section}{\large\bfseries\color{DepthNavy}}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\normalsize\bfseries\color{DepthNavy}}{\thesubsection}{0.6em}{}
+\captionsetup{font=small, labelfont={bf,color=DepthNavy}}
+\setlist{itemsep=2pt, topsep=3pt}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\small\color{DepthGray}depthlab --- AdamH (Adam + Hyperball) and the decay-free arms}
+\rhead{\small\color{DepthGray}29 November 2026}
+\cfoot{\small\color{DepthGray}\thepage\ / \pageref*{LastPage}}
+\renewcommand{\headrulewidth}{0.3pt}
+
+\newtcolorbox{keybox}{colback=DepthCyan, colframe=DepthBlue, boxrule=0.5pt, arc=2pt, left=6pt, right=6pt, top=4pt, bottom=4pt}
+\newtcolorbox{questionbox}{colback=DepthOrangeLight, colframe=DepthOrange, boxrule=0.5pt, arc=2pt, left=6pt, right=6pt, top=4pt, bottom=4pt}
+\newtheorem{proposition}{Proposition}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\N}{\mathcal N}
+\newcommand{\F}{\mathrm F}
+\newcommand{\half}{\tfrac12}
+
+\begin{document}
+
+{\LARGE\bfseries\color{DepthNavy} AdamH in depthlab: weights on a fixed sphere, no weight decay}\par\smallskip
+{\color{DepthGray}What is implemented, why, the scaling rules, where it lives in the code, and the two decay-free stages}
+
+\begin{keybox}
+\textbf{In short.}
+\begin{itemize}[leftmargin=12pt]
+  \item \code{optim.name = "adam_h"} runs AdamH, the optimizer of Marin's Delphi suite (Wen et al.\ 2026). Every hidden
+        matrix and the readout keep the Frobenius norm they were initialized with. Each step moves a matrix by a fixed
+        fraction $\eta_t$ of that norm along the normalized Adam direction. There is no weight decay anywhere.
+        Embeddings and norm gains stay on AdamW.
+  \item The relative step is $\eta_H\cdot\text{schedule}\cdot m_L^{\alpha-1}$ on the residual-branch matrices and
+        $\eta_H\cdot\text{schedule}$ on the readout, with no width factor.
+  \item Why: in recipe 2 the size of a step relative to the weights is set indirectly. It depends on how far the weight
+        norm has grown, which depends on the decay, the LR and the depth. AdamH sets it directly. That removes weight
+        decay, and the weight-norm trajectory it drives, as possible confounders of the $\alpha=\half$ drift.
+  \item Two stages are ready (not submitted), seed 0, depths 8--64, both $\alpha$, A6000:
+        \code{sx_hyper_cm} (AdamH, 64 runs, $\approx29$ A6000-h) and \code{sx_nowd_cm} (recipe 2 with $\lambda=0$,
+        48 runs, $\approx22$ A6000-h). Both compare against recipe 2's own seed-0 A6000 curves.
+\end{itemize}
+\end{keybox}
+
+\section{Why weight decay is a suspect}
+
+Recipe 2 uses AdamW with our \emph{relative} depth rule for decay: hidden matrices get
+$\lambda_\text{hid}=\lambda\,m_L^{\alpha-1}$, with $\lambda=0.1$ and $m_L=L/2$. At $\alpha=\half$ the decay a network feels
+($\eta\lambda T$ at $\eta_{base}=10^{-2}$) is 0.38, 0.19, 0.10, 0.05 at depths 8--64. At $\alpha=1$ it is 1.53 at every
+depth (\url{docs/hp_recipes.tex}). So at $\alpha=\half$ decay acts on shallow networks and is effectively off on deep
+ones, which is exactly where the optimum drifts ($\eta^*\propto L^{+0.19}$, report of 29 Nov.). Under AdamW the update
+size \emph{relative to the weights} is
+\[
+  \frac{\|\Delta W_t\|_\F}{\|W_t\|_\F}=\frac{\eta_t\,\|u_t\|_\F}{\|W_t\|_\F},
+\]
+and $\|W_t\|_\F$ follows a capped random walk (register O13, D-items). Its cap is set by $\eta\lambda$, and its
+equilibrium relative step is $\sqrt{2\eta\lambda}$ (Kosson et al.\ 2024). Change the decay rule and you change
+$\|W_t\|$, hence the effective step, hence the optimal LR. Jean-Zay \code{sx_wd} tests two other decay rules: CompleteP's
+coupled rule and Kosson's independent one. This note adds two ways of removing decay altogether:
+\begin{enumerate}[leftmargin=14pt]
+  \item \textbf{no decay} (\code{sx_nowd_cm}): recipe 2 with $\lambda=0$ everywhere, everything else unchanged. The
+        weight norms grow freely.
+  \item \textbf{AdamH} (\code{sx_hyper_cm}): no decay, \emph{and} the weight norms cannot move. The relative step is
+        a hyperparameter instead of a by-product of the trajectory.
+\end{enumerate}
+
+\section{The AdamH update (what \code{HyperballAdamW} computes)}
+
+Sources: K.~Wen, Dang, Lyu, Ma, Liang, \emph{Fantastic pretraining optimizers and where to find them II: Hyperball
+optimization}, \href{https://arxiv.org/abs/2606.16899}{arXiv:2606.16899}, Sec.~2 and Algorithm~1; Open Athena,
+\href{https://openathena.ai/blog/delphi/}{Delphi blog} (the recipe and its hyperparameters); L.~Ren et al.,
+\emph{Rethinking language model scaling under transferable hypersphere optimization},
+\href{https://arxiv.org/abs/2603.28743}{arXiv:2603.28743} (HyperP: the first-order analysis and the depth rule).
+
+\textbf{Notation.} $W\in\mathbb R^{d_\text{out}\times d_\text{in}}$ is one matrix, $\N(X)=X/\|X\|_\F$, and
+$\langle X,Y\rangle=\operatorname{tr}(X^\top Y)$.
+
+\textbf{Algorithm} (per matrix, step $t$, scheduled LR $\eta_t$):
+\begin{align}
+  m_t &= \beta_1 m_{t-1}+(1-\beta_1)g_t,\qquad v_t=\beta_2 v_{t-1}+(1-\beta_2)g_t^{\odot2},\\
+  u_t &= \frac{m_t/(1-\beta_1^t)}{\sqrt{v_t/(1-\beta_2^t)}+\epsilon}\qquad\text{(the Adam direction, elementwise)},\\
+  \widetilde W_{t+1} &= W_t-\eta_t\,R\,\N(u_t),\\
+  W_{t+1} &= R\,\N(\widetilde W_{t+1}),\qquad R=\|W_0\|_\F\ \text{(fixed at the first step)}. \label{eq:proj}
+\end{align}
+In closed form $W_{t+1}=R\,\N\big(W_t-\eta_t R\,\N(u_t)\big)$, which is Eq.~(1) of the paper. Code:
+\code{depthlab/optim.py} lines 181--190.
+
+\begin{proposition}[the LR is an angle]
+Let $\hat W=W_t/R$, $\hat u=\N(u_t)$, $c=\langle\hat W,\hat u\rangle\in[-1,1]$. Then $\|W_{t+1}\|_\F=R$ exactly, and the
+angle $\theta_t$ between $W_t$ and $W_{t+1}$ satisfies
+\[
+  \sin\theta_t=\frac{\eta_t\sqrt{1-c^2}}{\sqrt{1-2\eta_t c+\eta_t^2}},\qquad
+  \frac{\|W_{t+1}-W_t\|_\F}{\|W_t\|_\F}=2\sin\frac{\theta_t}{2}=\eta_t\sqrt{1-c^2}+O(\eta_t^2).
+\]
+\end{proposition}
+\begin{proof}
+$\|\hat W-\eta\hat u\|^2=1-2\eta c+\eta^2$. The component of $\hat W-\eta\hat u$ orthogonal to $\hat W$ is
+$-\eta(\hat u-c\hat W)$, of norm $\eta\sqrt{1-c^2}$. Divide by the length. Both points lie on the sphere of radius $R$,
+so the chord is $2R\sin(\theta/2)$.
+\end{proof}
+So $\eta_t$ is the relative (angular) step per step, independent of the gradient scale and of $\|W\|$. In AdamW the same
+quantity is $\eta_t\|u_t\|/\|W_t\|$ and drifts with $\|W_t\|$. The test \code{test_step_matches_algorithm_1}
+(\code{tests/test_hyperball.py}) checks both the closed form and the step length.
+
+\textbf{To first order AdamH is projected Adam} (Ren et al., Thm.~1):
+$W_{t+1}-W_t=-\eta_t R\,\Pi_{\hat W}(\hat u)+O(\eta_t^2)$ with $\Pi_{\hat W}(X)=X-\langle X,\hat W\rangle\hat W$, the
+projection onto the tangent space of the sphere.
+
+\textbf{Weight decay has no effect on the sphere} (Ren et al., Cor.~1.1). Add decay to the raw step,
+$\Delta=-\eta(G+\lambda W)$. Since $\Pi_{\hat W}(W)=0$, the projected step is unchanged to first order. Without the update
+normalization, $W-\eta\lambda W-\eta G=(1-\eta\lambda)\big(W-\tfrac{\eta}{1-\eta\lambda}G\big)$, and the radial projection
+removes the factor $1-\eta\lambda$ exactly: decay is then just a rescaling of the LR. depthlab therefore refuses
+\code{weight_decay} $>0$ with \code{adam_h} (\code{depthlab/config.py} line 328), so that nobody reads a decay value that
+does nothing.
+
+\textbf{Which tensors.} The paper and Delphi put every projection matrix on the sphere, and keep embeddings, norm gains
+and scalars on Adam. HyperP and Marin's 535B model also put the unembedding (lm\_head) on AdamH. In depthlab:
+\begin{center}\small
+\begin{tabular}{lll}
+\toprule
+role (\code{parameterization.ROLES}) & optimizer & LR \\
+\midrule
+hidden matrices: \code{w_qkv}, \code{w_out}, \code{w_gate_up}, \code{w_down} & AdamH & $\eta_H\,s(t)\,m_L^{\alpha-1}$ (relative step) \\
+readout (if \code{optim.hyperball_readout}, default true) & AdamH & $\eta_H\,s(t)$ (relative step) \\
+embedding, block norms, final norm (and QK-norm gains) & AdamW & recipe 2's: $\eta\,s(t)\times$ the role's muP multiplier \\
+\bottomrule
+\end{tabular}
+\end{center}
+Here $s(t)$ is the schedule (linear warm-up over 10\% of the tokens, then linear decay to 0). Packed tensors are split:
+\code{w_qkv} holds $W_q,W_k,W_v$ and \code{w_gate_up} holds $W_\text{gate},W_\text{up}$. Each block gets its own sphere and
+radius, as the separate \code{q_proj}, \code{k_proj}, \code{v_proj}, \code{gate_proj}, \code{up_proj} of Marin's Qwen-3
+models do (\code{packed_blocks}, \code{depthlab/optim.py} line 132). One Frobenius norm over the stacked tensor would
+instead let norm flow from $W_q$ to $W_v$. The radius is a per-block vector \code{state["radius"]}, set at the first
+step (line 175) and saved with the optimizer state, so a resume continues on the same sphere
+(\code{test_trains_and_resumes_exactly}).
+
+\textbf{What fixing the norm does not remove.} Scale invariance still holds: the pre-norm RMSNorm gains (AdamW) can
+rescale what each matrix sees, and the final-norm gain sets the logit scale. AdamH fixes the norm of the matrices,
+not of the function.
+
+\section{Scaling rules}\label{sec:scaling}
+
+Recipe 2 is CompleteP with Complete$^{(d)}$P's unembedding (preset \code{complete_d_p}): base width 256, base depth 2,
+branch multiplier $m_L^{-\alpha}$, hidden Adam LR $\eta\,m_L^{\alpha-1}/m_w$. AdamH keeps the forward pass and the
+initialization, so the radii $R=\|W_0\|_\F$ inherit muP's init. Only the optimizer side changes
+(\code{hyperball_mults}, \code{depthlab/parameterization.py} line 146).
+
+\textbf{Depth: relative step $\propto m_L^{\alpha-1}$ on the branch matrices.} Block $l$ adds
+$m_L^{-\alpha}f_l(h_l;W_l)$ to the residual stream. If one step turns every $W_l$ by a relative amount $\theta$, each
+branch output changes by $O(\theta\,\|f_l\|)$, and the residual stream at the top by
+\[
+  \|\delta h_L\|\approx\sum_{l=1}^{L}m_L^{-\alpha}\,\|\delta f_l\|\sim L\,m_L^{-\alpha}\,\theta ,
+\]
+because in the feature-learning regime the blocks' changes add coherently: they follow the same loss gradient. For an
+$O(1)$ feature update per step at every depth, $\theta\propto L^{-1}m_L^{\alpha}\propto m_L^{\alpha-1}$. This is
+depth-µP's hidden-LR exponent, and it is what Ren et al.\ prove for the normalized update (HyperP Thm.~3:
+$\eta_l=O(1/(L\,\alpha_L))$ with $\alpha_L$ the branch multiplier). They also report that without this factor the
+MuonH optimum drifts by $\times2$ from depth 8 to 24 (their Tables 6--7). At $\alpha=1$ the relative step is depth-free;
+at $\alpha=\half$ it falls as $m_L^{-1/2}$ (0.177 at depth 64). The readout is outside the residual sum and gets no
+depth factor. Code: \code{depthlab/parameterization.py} line 156, using \code{depth_lr} from line 92.
+
+\textbf{Width: no factor.} Under muP's Adam rule the hidden update has entries of size $\eta/m_w$ and the init has
+entries of size $\sigma_0/\sqrt{m_w}$, so the \emph{Frobenius} relative step falls as $m_w^{-1/2}$. The \emph{spectral}
+relative step stays $O(1)$, because the update is low-rank and the init is not. Delphi drops the $1/H$ factor of its
+AdamW recipe for AdamH, and HyperP argues (Thm.~2) that the fixed-norm constraint keeps the output rms width-stable
+without one. depthlab follows them: no width factor. At fixed width 512 the choice is absorbed into $\eta_H$. It
+matters for the width slices and is an open check (Section~\ref{sec:open}).
+
+\textbf{Batch and horizon.} If \code{param.base_batch_tokens} is set, the Complete$^{(d)}$P factor $\sqrt{m_B/m_D}$
+multiplies the hyperball step too (Delphi scales its projection LR by $\sqrt{B/B_0}$). Recipe 2 does not set it.
+
+\textbf{What is kept from recipe 2:} $\beta=(0.9,0.95)$; Adam $\epsilon=10^{-8}$ with the CompleteP $\epsilon$ rules (they
+act inside $u_t$ before the normalization); no gradient clipping; bf16 + compile on the A6000; the schedule; data and
+seeds. \textbf{Differences from Delphi:} no QK-norm (Delphi's Qwen-3 has it); linear decay over the whole post-warm-up
+phase instead of WSD (10\% warm-up, 20\% decay); no gradient clipping (Delphi clips at 0.1); our AdamW groups keep
+recipe 2's LR (Delphi uses a separate, about $10\times$ smaller Adam LR for embeddings and scalars).
+
+\section{Calibration: which $\eta_H$ grid}
+
+Recipe 2 logs the relative step of each module (\code{log_module_stats}, Jean-Zay \code{sx_epsqk} base arm, seed 0,
+$\eta_{base}=10^{-2}$). At peak LR (step 550 of 3,051):
+\begin{center}\small
+\begin{tabular}{lcccc}
+\toprule
+$\|\Delta W\|_\F/\|W\|_\F$ per step & $\alpha=\half$, $L=8$ & $\alpha=\half$, $L=64$ & $\alpha=1$, $L=8$ & $\alpha=1$, $L=64$ \\
+\midrule
+hidden matrices & 0.013 & 0.0084 & 0.016 & 0.017 \\
+readout / embedding & 0.012 / 0.013 & 0.012 / 0.012 & 0.012 / 0.013 & 0.012 / 0.013 \\
+\bottomrule
+\end{tabular}
+\end{center}
+Two things follow.
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{The scale.} Matching recipe 2 at depth 8 needs $\eta_H\approx0.016/1$ at $\alpha=1$ and
+        $0.013/m_L^{-1/2}=0.026$ at $\alpha=\half$. Delphi's 0.0063 is of the same order: its batch is 8$\times$ ours and
+        its horizon 25$\times$, and its $\sqrt B$ and $T^{-0.3}$ rules bring it to about 0.006 at our settings.
+  \item \textbf{The depth rule, measured.} Recipe 2's optima are $\eta^*=1.17, 1.69\times10^{-2}$ ($\alpha=\half$, depths
+        8, 64) and $1.18, 0.91\times10^{-2}$ ($\alpha=1$). Scaling the steps above to the optima, the realized relative
+        step at the optimum is about 0.015 at both depths for $\alpha=\half$ (0.013$\times$1.17, 0.0084$\times$1.69)
+        and 0.016--0.019 for $\alpha=1$. This is approximate: the step does not scale exactly linearly with the LR. So
+        recipe 2's optimum sits at a \emph{depth-free} relative step, at both $\alpha$. At $\alpha=1$ that is
+        HyperP's rule. At $\alpha=\half$ HyperP asks for $m_L^{-1/2}$ instead, and the AdamW recipe realizes a step that
+        falls only by 0.64 from depth 8 to 64, not 0.35, because its deep weights grow less. If the data's
+        preference is the true one, the AdamH optimum at $\alpha=\half$ moves up as $m_L^{+1/2}$, to
+        $\eta_H\approx0.085$ at depth 64.
+\end{itemize}
+\textbf{Grid:} $\eta_H=10^{-2}\times2^{k/2}$, $k=-1,\dots,5$ at $\alpha=1$ ($7.1\times10^{-3}$--$5.66\times10^{-2}$, 7
+values) and $k=-1,\dots,7$ at $\alpha=\half$ (up to 0.113, 9 values), so that both hypotheses have their optimum inside
+the grid (\code{HYPER_K}, \code{cluster/seed_xfer.py} line 175).
+
+\section{The two stages and what they decide}
+
+Both stages use seed 0, the same init and data order as recipe 2's seed-0 A6000 curves (\code{xfer100m_w512}), depths
+8, 16, 32, 64, both $\alpha$, $10^8$ tokens, A6000 bf16 (\code{cluster/seed_xfer.py}: stage table line 106, arms line 170,
+design line 315). The seed sd from \code{sx_depth_cm_all} (0.005--0.015 nats, 0.15 octave on the optimum) is the yardstick
+for every difference.
+\begin{center}\small
+\begin{tabular}{llcc}
+\toprule
+stage & arm & runs & A6000-h \\
+\midrule
+\code{sx_hyper_cm} & AdamH, $\eta_H$ swept (7 or 9 values), AdamW groups at $10^{-2}$, $\lambda=0$ & 64 & $\approx29$ \\
+\code{sx_nowd_cm} & AdamW, recipe 2's 6 LRs ($5\times10^{-3}$--$2.83\times10^{-2}$), $\lambda=0$ everywhere & 48 & $\approx22$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+\textbf{Predictions.}
+\begin{enumerate}[leftmargin=14pt]
+  \item \emph{No decay vs recipe 2.} At $\alpha=\half$, depths 32--64, decay was already off ($\eta\lambda T\le0.1$), so
+        the two must agree within noise there. If the $\alpha=\half$ drift came from decay being on at shallow depth
+        and off at deep, removing it everywhere lowers the shallow optima and the drift drops toward 0. If the drift
+        stays at $+0.19$, the depth-varying decay is not its cause. That reading is complementary to the
+        \code{sx_wd} arms, where decay is depth-uniform instead of absent.
+  \item \emph{AdamH, the depth rule.} With norms fixed, the realized relative step is exactly $\eta_H s(t) m_L^{\alpha-1}$.
+        A flat AdamH optimum in $\eta_H$ across depths at $\alpha=\half$ supports HyperP's $m_L^{\alpha-1}$. An
+        optimum rising as $m_L^{+1/2}$ says that the right relative step is depth-free at $\alpha=\half$ too, i.e.\
+        the residual branches want the $\alpha=1$ step. At $\alpha=1$ both readings predict a flat optimum.
+  \item \emph{AdamH and the $\alpha=1$ spikes.} All 7 loss spikes of the seed series were at $\alpha=1$,
+        $\eta_{base}\ge2\times10^{-2}$, consistent with attention-logit blow-up. With $\|W_q\|$, $\|W_k\|$ fixed and the
+        attention input RMS-normalized, the logits $q\cdot k$ cannot grow through weight-norm growth, only through
+        alignment and the norm gains. AdamH should push the $\alpha=1$ stability edge up, or remove it.
+  \item \emph{Loss.} Delphi and the paper report AdamH at or below AdamW. Here the AdamW groups keep recipe 2's LR,
+        untuned for AdamH, so a small loss gap either way is not decisive at this stage.
+\end{enumerate}
+
+\begin{questionbox}
+\textbf{Open, and not done here.}\label{sec:open}
+\begin{itemize}[leftmargin=12pt]
+  \item The width rule: at fixed $d_\text{head}$, does the AdamH optimum stay put from width 256 to 1024 with no width
+        factor (Delphi, HyperP), or does it want muP's $m_w^{-1/2}$ in Frobenius terms? A small \code{sx_w0}-style
+        check would settle it before any width slice uses AdamH.
+  \item The AdamW groups' LR under AdamH, and whether the embeddings need decay or their own sphere.
+  \item Seeds: one seed per point, so the optimum is known to about $\pm0.15$ octave. If AdamH changes the picture, a
+        4-seed repeat at the central $\eta_H$ (as \code{sx_depth_cm}) gives its seed spread.
+  \item QK-norm: Delphi uses it. \code{sx_epsqk} (Jean-Zay) measures its effect under AdamW first.
+\end{itemize}
+\end{questionbox}
+
+\section{Code map}
+
+\begin{center}\small
+\begin{tabular}{p{6.2cm}p{9.6cm}}
+\toprule
+where & what \\
+\midrule
+\code{depthlab/config.py} l.~119--120 & \code{optim.hyperball_lr} ($\eta_H$; null = \code{optim.lr}) and \code{optim.hyperball_readout}. \\
+\code{depthlab/config.py} l.~260--261 & both keys hash like before when unset: existing configs and checkpoints are unchanged. \\
+\code{depthlab/config.py} l.~325--330 & validation: $\eta_H>0$; no hidden or readout decay with \code{adam_h}. \\
+\code{depthlab/parameterization.py} l.~66, 129 & \code{Scaling.hyperball_lr_mult}, filled only for \code{adam_h}. \\
+\code{depthlab/parameterization.py} l.~146--158 & \code{hyperball_mults}: $m_L^{\alpha-1}$ (and $\sqrt{m_B/m_D}$) on hidden matrices, 1 on the readout. \\
+\code{depthlab/optim.py} l.~44--46, 56 & \code{_role_groups}: hyperball roles get the relative-step multiplier and \code{"optimizer": "hyperball"}. \\
+\code{depthlab/optim.py} l.~132 & \code{packed_blocks}: $W_q,W_k,W_v$ and $W_\text{gate},W_\text{up}$ as separate spheres. \\
+\code{depthlab/optim.py} l.~142--195 & \code{HyperballAdamW}: Adam moments (l.~178--182), radius (l.~175), normalized step and projection (l.~185--190), AdamW branch for the other groups (l.~192--194). \\
+\code{depthlab/optim.py} l.~198--206 & \code{build_optimizer}: \code{base_lr} $=\eta_H\times$ multiplier, decay forced to 0 on the sphere. \\
+\code{depthlab/optim.py} l.~254--258 & \code{set_lr}: the schedule scales \code{base_lr} of hyperball groups each step. \\
+\code{tests/test_hyperball.py} & groups and multipliers; radius fixed per packed block; one step against Eq.~(1) and the
+step-length formula; validation; hash compatibility; training and an exact resume. \\
+\code{cluster/seed_xfer.py} l.~106--107, 168--175, 214--216, 315 & the stages \code{sx_hyper_cm}, \code{sx_nowd_cm}: arms, $\eta_H$ grid, design. \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{Run one by hand} (any config whose \code{optim} block has \code{"name": "adam_h"}, a \code{hyperball_lr} and no
+hidden or readout decay):
+\begin{verbatim}
+python -m depthlab train --run-dir runs/test_adamh \
+    --config configs/seed_xfer/sx_hyper_cm/a6000_a1_L8_s0_x2_adamh.json
+\end{verbatim}
+The saved \code{param_report.json} lists \code{hyperball_lr} and \code{hyperball_lr_mult}.
+
+\end{document}

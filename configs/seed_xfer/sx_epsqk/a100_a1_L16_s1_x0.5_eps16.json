@@ -1,0 +1,64 @@
+{
+  "model": {
+    "vocab_size": 32768,
+    "context_length": 512,
+    "d_model": 512,
+    "depth": 16,
+    "head_dim": 64,
+    "ffn_dim": 1408,
+    "attn_scale": "inv_head_dim",
+    "attn_backend": "sdpa"
+  },
+  "param": {
+    "preset": "complete_d_p",
+    "alpha": 1.0,
+    "base_width": 256,
+    "base_depth": 2,
+    "init_std": 0.02,
+    "depth_weight_decay": "relative"
+  },
+  "optim": {
+    "name": "adamw",
+    "lr": 0.005,
+    "beta1": 0.9,
+    "beta2": 0.95,
+    "eps": 1e-16,
+    "weight_decay": 0.1,
+    "embedding_weight_decay": 0.1,
+    "readout_weight_decay": 0.1,
+    "grad_clip": null,
+    "warmup_tokens": 9997516,
+    "decay": "linear",
+    "min_lr_ratio": 0.0
+  },
+  "data": {
+    "manifest": "data/fineweb_2b_gpt2_32k/manifest.json",
+    "microbatch_sequences": 64,
+    "accumulation_steps": 1,
+    "data_seed": 0,
+    "val_sequences": 256,
+    "probe_sequences": 16,
+    "probe_length": 512
+  },
+  "train": {
+    "seed": 1,
+    "train_tokens": 99975168,
+    "log_interval_steps": 10,
+    "eval_interval_steps": 61,
+    "checkpoint_interval_steps": 500,
+    "keep_full_checkpoints": 1,
+    "device": "cuda",
+    "precision": "bf16_autocast",
+    "compile": true,
+    "final_optimizer_state": false,
+    "log_module_stats": 50
+  },
+  "logging": {
+    "wandb": true,
+    "project": "depthlab-seed-xfer",
+    "entity": null,
+    "name": "seed_xfer-sx_epsqk-a100_a1_L16_s1_x0.5_eps16",
+    "mode": "offline",
+    "save_checkpoints": false
+  }
+}

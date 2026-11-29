@@ -2,6 +2,7 @@
 
 Each optimizer group carries an immutable `lr_mult`; the schedule produces one scalar
 and every group's lr is set to lr_base * scalar * lr_mult, so group ratios never change.
+Muon groups and hyperball groups (optim.name = "adam_h") carry their own base LR in `base_lr`.
 """
 
 from __future__ import annotations
@@ -40,6 +41,9 @@ def _role_groups(model: nn.Module, scaling: Scaling, cfg: RunConfig, optimizer_n
         rule = scaling.rules[role]
         lr_mult = rule.lr_mult * (mods or {}).get(module, 1.0)
         use_muon = optimizer_name == "muon" and role == "hidden_matrix"
+        use_hyperball = optimizer_name == "adam_h" and role in (scaling.hyperball_lr_mult or {})
+        if use_hyperball:  # the relative-step multiplier of parameterization.hyperball_mults replaces the AdamW one
+            lr_mult = scaling.hyperball_lr_mult[role] * (mods or {}).get(module, 1.0)
         groups.append(
             {
                 "params": [p for _, p in items],
@@ -49,7 +53,7 @@ def _role_groups(model: nn.Module, scaling: Scaling, cfg: RunConfig, optimizer_n
                 "lr": cfg.optim.lr * lr_mult * lr_scale(0, cfg),
                 "eps": rule.eps,
                 "weight_decay": rule.weight_decay,
-                "optimizer": "muon" if use_muon else "adamw",
+                "optimizer": "muon" if use_muon else ("hyperball" if use_hyperball else "adamw"),
                 "momentum": cfg.optim.muon_momentum,
                 "betas": tuple(scaling.betas),  # (beta1, beta2), after Complete^(d)P's batch/horizon rule if set
             }
@@ -125,10 +129,82 @@ class MixedMuonAdamW(torch.optim.Optimizer):
         return loss
 
 
+def packed_blocks(name: str, shape: tuple[int, ...]) -> int:
+    """Number of matrices stacked in one tensor: w_qkv holds q, k, v (3) and w_gate_up holds gate, up (2), each its
+    own sphere, as the separate q/k/v and gate/up projections of Marin's models; any other matrix is one block."""
+    if name.endswith("attn.w_qkv"):
+        return 3
+    if name.endswith("mlp.w_gate_up"):
+        return 2
+    return 1
+
+
+class HyperballAdamW(torch.optim.Optimizer):
+    """AdamH (Wen, Dang, Lyu, Ma, Liang, arXiv:2606.16899, Algorithm 1) on the "hyperball" groups, AdamW elsewhere.
+
+    For each matrix block W (Frobenius radius R = ||W_0||_F, fixed at the first step):
+        u      = m_hat / (sqrt(v_hat) + eps)                  Adam direction, bias-corrected moments
+        W_tmp  = W - lr * R * u / ||u||_F                     step of length lr * R (lr: a relative step)
+        W      = R * W_tmp / ||W_tmp||_F                      back onto the sphere of radius R
+    No weight decay on these blocks (on the sphere it is a first-order no-op: Ren et al. arXiv:2603.28743, Cor. 1.1).
+    The AdamW groups (embedding, norm gains) are the decoupled AdamW of torch.optim.AdamW, written out.
+    Docs: docs/hyperball.tex."""
+
+    TINY = 1e-30  # a zero Adam direction (no gradient yet) gives a zero step, not 0/0
+
+    def __init__(self, groups: list[dict], cfg: RunConfig):
+        super().__init__(groups, {})
+        self.cfg = cfg
+
+    @torch.no_grad()
+    def step(self, closure=None):
+        loss = closure() if closure is not None else None
+        for group in self.param_groups:
+            beta1, beta2 = group["betas"]
+            lr, eps = group["lr"], group["eps"]
+            for parameter, name in zip(group["params"], group["tensor_names"]):
+                if parameter.grad is None:
+                    continue
+                state = self.state[parameter]
+                if not state:
+                    state["step"] = 0
+                    state["exp_avg"] = torch.zeros_like(parameter, memory_format=torch.preserve_format)
+                    state["exp_avg_sq"] = torch.zeros_like(parameter, memory_format=torch.preserve_format)
+                    if group["optimizer"] == "hyperball":
+                        k = packed_blocks(name, tuple(parameter.shape))
+                        state["radius"] = parameter.detach().reshape(k, -1).norm(dim=1).float()  # (k,), R = ||W_0||_F
+                state["step"] += 1
+                t = state["step"]
+                grad = parameter.grad
+                state["exp_avg"].mul_(beta1).add_(grad, alpha=1 - beta1)
+                state["exp_avg_sq"].mul_(beta2).addcmul_(grad, grad, value=1 - beta2)
+                denom = (state["exp_avg_sq"] / (1 - beta2 ** t)).sqrt_().add_(eps)
+                update = (state["exp_avg"] / (1 - beta1 ** t)).div_(denom)  # u_t
+                if group["optimizer"] == "hyperball":
+                    radius = state["radius"]
+                    k = radius.numel()
+                    w = parameter.view(k, -1)
+                    u = update.view(k, -1)
+                    u_norm = u.norm(dim=1, keepdim=True).clamp_min_(self.TINY)
+                    w_tmp = w - (lr * radius.unsqueeze(1)) * (u / u_norm)  # W - eta R u/||u||
+                    w.copy_(w_tmp * (radius.unsqueeze(1) / w_tmp.norm(dim=1, keepdim=True)))  # R W_tmp/||W_tmp||
+                else:
+                    if group["weight_decay"]:
+                        parameter.mul_(1 - lr * group["weight_decay"])
+                    parameter.add_(update, alpha=-lr)
+        return loss
+
+
 def build_optimizer(model: nn.Module, scaling: Scaling, cfg: RunConfig, device: str) -> torch.optim.Optimizer:
-    if cfg.optim.name == "adam_h":
-        raise ValueError("optimizer 'adam_h' is reserved until its exact update rule is configured; use 'adamw' or 'muon'")
     groups = _role_groups(model, scaling, cfg, cfg.optim.name)
+    if cfg.optim.name == "adam_h":
+        eta_h = cfg.optim.hyperball_lr or cfg.optim.lr
+        for group in groups:
+            if group["optimizer"] == "hyperball":
+                group["base_lr"] = eta_h * group["lr_mult"]
+                group["lr"] = group["base_lr"] * lr_scale(0, cfg)
+                group["weight_decay"] = 0.0
+        return HyperballAdamW(groups, cfg)
     if cfg.optim.name == "muon":
         for group in groups:
             if group["optimizer"] == "muon":
@@ -177,7 +253,7 @@ def lr_scale(tokens_before_step: int, cfg: RunConfig) -> float:
 
 def set_lr(optimizer: torch.optim.Optimizer, base_lr: float, scale: float) -> None:
     for group in optimizer.param_groups:
-        if group.get("optimizer") == "muon":
+        if group.get("optimizer") in ("muon", "hyperball"):
             group["lr"] = group.get("base_lr", group["lr"]) * scale
         else:
             group["lr"] = base_lr * scale * group["lr_mult"]

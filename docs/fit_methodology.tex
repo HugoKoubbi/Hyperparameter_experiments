@@ -1,0 +1,235 @@
+% How the optimal-LR fits of the depth-transfer campaign are computed: per-curve optimum, drift exponent gamma (full
+% range and depth subsets), regret and regression-corrected transfer, and the seed-level fits of the E5 Ceremade arms.
+% Code: cluster/hp_transfer_analysis.py (estimator), cluster/gamma_fits.py (subsets, transfer), cluster/seed_spread_interim.py
+% (seed level). Every number below is printed by those scripts.
+% Build from this directory:
+%   latexmk -pdf -interaction=nonstopmode -halt-on-error fit_methodology.tex && latexmk -c fit_methodology.tex
+
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[english]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[a4paper,margin=2.2cm,headheight=15pt,footskip=28pt]{geometry}
+\usepackage[dvipsnames,table]{xcolor}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage[most]{tcolorbox}
+\usepackage{fancyhdr}
+\usepackage{lastpage}
+\usepackage{titlesec}
+\usepackage{parskip}
+\usepackage{xurl}
+\usepackage{hyperref}
+
+\definecolor{DepthNavy}{HTML}{17324D}
+\definecolor{DepthBlue}{HTML}{276A9C}
+\definecolor{DepthCyan}{HTML}{DDEFF7}
+\definecolor{DepthGray}{HTML}{52514E}
+\hypersetup{colorlinks=true, linkcolor=DepthBlue, urlcolor=DepthBlue}
+\titleformat{\section}{\large\bfseries\color{DepthNavy}}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\normalsize\bfseries\color{DepthNavy}}{\thesubsection}{0.6em}{}
+\setlist{itemsep=2pt, topsep=3pt}
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\small\color{DepthGray}Depth-transfer campaign --- fit methodology}
+\rhead{\small\color{DepthGray}28 November 2026}
+\cfoot{\small\color{DepthGray}\thepage\ / \pageref*{LastPage}}
+\renewcommand{\headrulewidth}{0.3pt}
+\newcommand{\code}[1]{\texttt{#1}}
+\newtcolorbox{keybox}{colback=DepthCyan, colframe=DepthBlue, boxrule=0.5pt, arc=2pt, left=6pt, right=6pt, top=4pt, bottom=4pt}
+
+\begin{document}
+
+\begin{center}
+{\LARGE\bfseries\color{DepthNavy} How the optimal-LR fits are computed}\\[3pt]
+{\large Optimum of a curve, drift exponent $\gamma$, regret and regression-corrected transfer, seed-level fits}\\[2pt]
+{\small State on 28 November 2026. Recipe 2, stage \code{xfer100m\_w512}; E5 Ceremade arms.}
+\end{center}
+
+\begin{keybox}
+\textbf{Notation.} $\eta$ = base learning rate $\eta_\text{base}$; $x = \log_2\eta$ (octaves); $y$ = final validation
+loss (nats); $L$ = depth. A \emph{curve} is $y$ against $x$ for one ($\alpha$, $L$, GPU). Every step below is
+deterministic given the runs (fixed random seed of the bootstrap), so the numbers are reproducible exactly
+(Section~\ref{sec:repro}).
+\end{keybox}
+
+%==========================================================================================================================
+\section{Data}\label{sec:data}
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{Runs.} Stage \code{xfer100m\_w512}: recipe 2 (\code{complete\_d\_p}, width 512, $d_\text{head} = 64$, base
+        width 256 and depth 2, \code{relative} decay, $\lambda = 0.1$), $10^8$ tokens (3{,}051 steps of 32{,}768 tokens),
+        \textbf{seed 0}, variant \code{base} (the E1--E3 extensions are excluded).
+  \item \textbf{LR grid.} $\eta = 10^{-2}\cdot2^{k/2}$, $k = -3,\dots,4$ ($\times0.35$ to $\times4$); at $\alpha = \frac12$
+        also $k = 5,\dots,10$ ($\times5.66$ to $\times32$).
+  \item \textbf{Response.} The validation loss of the last evaluation, kept only if that evaluation is at the planned last
+        step. A diverged run counts as $+\infty$ (it never enters a fit: see the window below).
+  \item \textbf{Completeness.} A curve enters only if all 8 central LRs ($k = -3..4$) are finished.
+  \item \textbf{One curve per depth.} P4 (fp32) for $L < 16$, A6000 (bf16) for $L\ge16$ (\code{hp\_transfer.PRIMARY}).
+        Depth 8 exists on both; the P4 curve is used. Depths: 2, 4, 8, 12, 16, 20, 24, 32, 48, 64.
+\end{itemize}
+
+%==========================================================================================================================
+\section{The optimum of one curve}\label{sec:opt}
+\begin{enumerate}[leftmargin=14pt]
+  \item \textbf{Window fit} (noise model; \code{window\_fit}). Let $k = \arg\min y$. The window is
+        $W = \{\,i : |x_i - x_k| \le 1.5 \text{ and } y_i \le y_k + 0.3\,\}$. Least squares
+        $y \approx C_0x^2 + C_1x + C_2$ on $W$. $C_0$ is the \emph{curvature} (nats per octave$^2$).
+  \item \textbf{Pooled noise.} $\hat\sigma^2 = \sum_\text{curves}\sum_{i\in W}r_i^2 \big/ \sum_\text{curves}(|W|-3)$, with
+        $r_i$ the residuals of the window fits, over every curve (both $\alpha$, all depths, both GPUs):
+        $\hat\sigma = 0.0170$ nats with 84 degrees of freedom.
+  \item \textbf{Vertex rule} (\code{depth\_series\_analysis.vertex}). Given a curve: undefined if the argmin is at an end
+        of the grid; otherwise fit a parabola through the points within $1.01$ octave of the argmin (at least 3); undefined
+        if it is not convex or if its vertex lies more than 1 octave from the argmin; else the vertex.
+  \item \textbf{Parametric bootstrap} ($B = 4000$). Replace the points of $W$ by the window-fit parabola, keep the others as
+        measured: $\hat y$. Draw $\tilde y = \hat y + \hat\sigma\,\varepsilon$, $\varepsilon_i\sim\mathcal N(0,1)$ on $W$
+        only (0 outside). Apply the vertex rule: $x^*_b$. A curve is kept if at least 80\% of the draws have a vertex.
+  \item \textbf{Reported optimum:} $\eta^* = 2^{\operatorname{median}_b x^*_b}$ (\code{vertex\_lr\_boot\_median}),
+        with the 16th--84th percentiles as its interval. Random generator: \code{numpy.random.default\_rng(0)}, curves in
+        load order.
+\end{enumerate}
+
+%==========================================================================================================================
+\section{Drift exponent $\gamma$}\label{sec:gamma}
+\textbf{Model.} $x^*(L) = x^*(L_0) + \gamma\log_2(L/L_0)$: $\gamma$ is the number of octaves the optimum moves per
+doubling of depth ($\eta^*\propto L^\gamma$). $\gamma = 0$ is perfect transfer.
+
+\textbf{Estimator} (joint bootstrap). For a set of depths $\mathcal D$, let $n = \min_{L\in\mathcal D}$ (number of
+defined draws of curve $L$). For $b = 1..n$, fit by unweighted least squares the slope of
+$\{x^*_{b,L}\}_{L\in\mathcal D}$ on $\{\log_2L\}_{L\in\mathcal D}$. Then
+\[
+  \hat\gamma = \operatorname{median}_b\,\text{slope}_b,\qquad P(\gamma>0) = \tfrac1n\#\{b:\text{slope}_b>0\},
+\]
+with the 68\% and 95\% intervals given by the percentiles 16--84 and 2.5--97.5 of the slopes.
+Draws are independent across depths; the index $b$ only pairs them. Every depth has weight 1. The slope through the
+raw vertices (no bootstrap) is stored as \code{slope\_raw\_vertices} but not used: a raw vertex can sit at the edge of its
+bootstrap distribution when the argmin is a single low point.
+
+\textbf{Depth subsets} use the same draws on fewer depths; nothing is refitted. Results (\code{gamma\_fits.json}):
+\begin{center}\small
+\begin{tabular}{lcccccc}
+\toprule
+ & \multicolumn{3}{c}{$\alpha = \frac12$} & \multicolumn{3}{c}{$\alpha = 1$} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+depths & $\hat\gamma$ & 95\% interval & $P(\gamma>0)$ & $\hat\gamma$ & 95\% interval & $P(\gamma>0)$ \\
+\midrule
+2--64 (all) & $+0.19$ & $[+0.05, +0.34]$ & 0.997 & $-0.03$ & $[-0.16, +0.10]$ & 0.32 \\
+2--12 & $+0.22$ & $[-0.09, +0.53]$ & 0.92 & $+0.14$ & $[-0.20, +0.46]$ & 0.79 \\
+4--8 & $+0.20$ & $[-0.85, +1.34]$ & 0.63 & $+0.25$ & $[-0.66, +1.19]$ & 0.68 \\
+16--64 & $+0.31$ & $[+0.01, +0.62]$ & 0.98 & $-0.16$ & $[-0.47, +0.18]$ & 0.18 \\
+20--64 & $+0.28$ & $[-0.12, +0.71]$ & 0.91 & $-0.21$ & $[-0.55, +0.13]$ & 0.12 \\
+24--64 & $+0.30$ & $[-0.20, +0.80]$ & 0.88 & $-0.27$ & $[-0.66, +0.12]$ & 0.08 \\
+\bottomrule
+\end{tabular}
+\end{center}
+The intervals widen as the subset shrinks: with one seed, the slope over two depths one octave apart (4--8) is
+uninformative.
+
+%==========================================================================================================================
+\section{Regret and regression-corrected transfer}\label{sec:transfer}
+\textbf{Regret of a transferred LR.} Near its minimum a curve is a parabola in $x$, so using $x$ at depth $L$ instead of
+its optimum $x^*_L$ costs
+\[
+  R_L(x) = C_{0,L}\,(x - x^*_L)^2 \quad\text{nats},
+\]
+with $x^*_L$ the bootstrap-median optimum and $C_{0,L}$ the window-fit curvature of that depth. The quadratic is valid
+within the fit window (about $\pm1.5$ octaves).
+
+\textbf{Procedure.} Choose proxy depths $P$ and targets $L\ge16$.
+\begin{itemize}[leftmargin=12pt]
+  \item $|P| = 1$ (plain transfer): $\hat x(L) = x^*_P$.
+  \item $|P|\ge2$ (regression correction): least squares $x^*_\ell \approx \beta + \hat\gamma_P\log_2\ell$ over
+        $\ell\in P$, then $\hat x(L) = \beta + \hat\gamma_P\log_2L$, i.e.\ $\eta(L) = \eta^*(P)\,(L/\bar L_P)^{\hat\gamma_P}$.
+\end{itemize}
+Report $\max_L R_L(\hat x(L))$ and the mean over the targets 16, 20, 24, 32, 48, 64. The proxies' optima are point
+values (bootstrap medians); no interval is propagated.
+\begin{center}\small
+\begin{tabular}{lcccccc}
+\toprule
+ & \multicolumn{3}{c}{$\alpha = \frac12$} & \multicolumn{3}{c}{$\alpha = 1$} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+proxies & $\hat\gamma_P$ & error at 64 & max (mean) regret & $\hat\gamma_P$ & error at 64 & max (mean) regret \\
+\midrule
+8 (no correction) & 0 & $-0.66$ oct & 0.014 (0.004) & 0 & $+0.45$ oct & 0.010 (0.004) \\
+4, 8 & $+0.20$ & $-0.05$ & 0.001 (0.000) & $+0.26$ & $+1.23$ & 0.060 (0.024) \\
+2, 4, 8 & $+0.17$ & $-0.15$ & 0.001 (0.000) & $+0.12$ & $+0.78$ & 0.026 (0.009) \\
+4, 8, 12 & $+0.27$ & $+0.19$ & 0.003 (0.002) & $+0.22$ & $+1.07$ & 0.047 (0.018) \\
+\bottomrule
+\end{tabular}
+\end{center}
+At $\alpha = \frac12$ the optimum follows a power law over the whole range, and the correction removes about 90\% of the
+regret. At $\alpha = 1$ the optimum rises from depth 4 to 8 and then stays flat or falls; the fit turns that local
+rise into a slope and the extrapolation over three doublings makes transfer worse.
+
+\textbf{Why short proxy ranges are risky.} With an error $s_x$ on each proxy optimum, the slope has
+$\operatorname{sd}(\hat\gamma_P) \approx s_x\big/\sqrt{\sum_{\ell\in P}(\log_2\ell - \overline{\log_2\ell})^2}$, and the
+predicted optimum at $L$ an error of about $\operatorname{sd}(\hat\gamma_P)\cdot|\log_2L - \overline{\log_2\ell}|$.
+With $s_x\approx0.15$ octave (the per-seed spread, Section~\ref{sec:seed}) and $P = \{4, 8\}$: $\operatorname{sd}(\hat
+\gamma)\approx0.21$, about 0.6 octave at depth 64, i.e.\ about 0.01 nats, the size of the drift it is meant to correct.
+
+\textbf{Decision rule.} Fit $\gamma$ on proxies at depth $\ge8$ spanning at least two doublings, with several seeds;
+apply the correction only if its 95\% interval excludes 0; otherwise transfer $\eta^*$ unchanged.
+
+%==========================================================================================================================
+\section{Seed-level fits (E5 Ceremade arms)}\label{sec:seed}
+Code: \code{cluster/seed\_spread\_interim.py}; data: \code{sx\_depth\_p4} (P4 fp32, depths 4 and 8, with the reused P4
+runs of recipe 2) and \code{sx\_depth\_cm\_all} (A6000 bf16: \code{sx\_depth\_cm}, \code{sx\_depth\_cm\_deep} and recipe 2's
+A6000 seed 0 at depths 32, 64). Grid: $\eta = 5\times10^{-3}\cdot2^{j/2}$, $j = 0..5$. A run enters as soon as it is
+finished.
+\begin{enumerate}[leftmargin=14pt]
+  \item \textbf{Pooled seed sd} per ($\alpha$, $L$, GPU), over the LRs $M = \{7.1\times10^{-3}, 10^{-2},
+        1.41\times10^{-2}\}$: $s^2 = \sum_{\eta\in M}\sum_s(y_{s,\eta}-\bar y_\eta)^2\big/\sum_{\eta\in M}(n_\eta-1)$. 95\%
+        interval from $\chi^2$ with that many degrees of freedom: $[s\sqrt{\nu/\chi^2_{0.975,\nu}},
+        s\sqrt{\nu/\chi^2_{0.025,\nu}}]$.
+  \item \textbf{Relative variance} $s^2/\bar y^2$, $\bar y$ the mean loss of the same runs; same interval.
+  \item \textbf{Along training}: the same $s$ at the evaluation nearest to $f\cdot T$, $f\in\{0.1, 0.25, 0.5, 0.75, 1\}$;
+        late-training ratio $s(T)/s(T/2)$.
+  \item \textbf{Comparisons}: two-sided $F$-test on the ratio of two pooled variances (their degrees of freedom); across
+        cells, a rank-sum test on the ratios.
+  \item \textbf{Per-seed optimum} (shared curvature). Window $W_4 = \{7.1\times10^{-3}, 10^{-2}, 1.41\times10^{-2},
+        2\times10^{-2}\}$, $x = \log_2(\eta/10^{-2})$; every seed with at least 3 LRs in $W_4$. One least-squares fit per
+        cell,
+        \[ y_{s,x} = c_s + b_s x + a x^2 \qquad(\text{a level and slope per seed, one curvature } a), \]
+        $x^*_s = -b_s/(2a)$, $\operatorname{Var}_s(x^*)$ with $S-1$ degrees of freedom and a $\chi^2$ interval.
+        \emph{Noise-only prediction}: with $\hat\sigma_r^2 = \text{RSS}/(N-2S-1)$ and $\operatorname{Var}(b_s) =
+        \hat\sigma_r^2[(X^\top X)^{-1}]_{b_sb_s}$, the variance expected if every seed had the same optimum is
+        $\frac1S\sum_s\operatorname{Var}(b_s)/(4a^2)$. A cell is \emph{unresolved} if $a\le0$ or if
+        $\frac1S\sum_sx^*_s$ lies outside the window $[-0.5, 1]$.
+\end{enumerate}
+The per-seed estimator differs on purpose from Section~\ref{sec:opt}: one seed's curve on 3--4 LRs is too noisy for a
+free parabola, and the shared curvature makes $x^*_s$ a rescaled slope, whose noise has the closed form above.
+
+%==========================================================================================================================
+\section{Limitations}
+\begin{itemize}[leftmargin=12pt]
+  \item $\gamma$ rests on \textbf{one seed per depth}; the bootstrap knows only the pooled fitting noise $\hat\sigma$, not the
+        seed-to-seed spread of the optimum (about 0.15 octave, Section~\ref{sec:seed}). The E5 seed arms will give
+        multi-seed optima.
+  \item The noise is assumed Gaussian with one $\hat\sigma$ for every curve (both GPUs, both $\alpha$, all depths), and
+        independent across LRs. The seed arms support the independence (correlation of seed deviations between LRs
+        $\approx0$) but show larger spread at $\alpha = 1$ and at depth.
+  \item Window widths (1.5 octaves for the noise fit, 1 octave for the vertex, 0.3 nats for the cut) are analyst choices,
+        fixed before the subsets were computed.
+  \item Two GPU types are joined at depth 16. At depth 8, where both exist, the optima agree within their intervals.
+  \item The quadratic regret is accurate within about $\pm1.5$ octaves of the optimum; beyond that the curves rise faster
+        (the stability edge), so large errors are underestimated.
+\end{itemize}
+
+%==========================================================================================================================
+\section{Reproduce}\label{sec:repro}
+\begin{verbatim}
+# optima and gamma on all depths -> results/hp_transfer/xfer100m_w512/analysis.json
+.venv/bin/python cluster/hp_transfer_analysis.py
+# depth subsets and regret       -> results/hp_transfer/xfer100m_w512/gamma_fits.json
+.venv/bin/python cluster/gamma_fits.py
+# seed level                     -> results/seed_xfer/seed_spread_interim/
+.venv/bin/python cluster/seed_spread_interim.py
+\end{verbatim}
+\code{gamma\_fits.py} recomputes the bootstrap with the same generator and draw order, and stops unless its all-depth
+$\gamma$ equals the one in \code{analysis.json}.
+
+\end{document}

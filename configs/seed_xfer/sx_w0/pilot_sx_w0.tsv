@@ -1,0 +1,8 @@
+configs/seed_xfer/sx_w0/a100_a0.5_L8_w1024_s0_x1.json	runs/seed_xfer/sx_w0/a100_a0.5_L8_w1024_s0_x1
+configs/seed_xfer/sx_w0/a100_a0.5_L4_w1024_s0_x1.json	runs/seed_xfer/sx_w0/a100_a0.5_L4_w1024_s0_x1
+configs/seed_xfer/sx_w0/a100_a0.5_L8_s0_x1.json	runs/seed_xfer/sx_w0/a100_a0.5_L8_s0_x1
+configs/seed_xfer/sx_w0/a100_a0.5_L4_s0_x1.json	runs/seed_xfer/sx_w0/a100_a0.5_L4_s0_x1
+configs/seed_xfer/sx_w0/a100_a0.5_L8_w256_s0_x1.json	runs/seed_xfer/sx_w0/a100_a0.5_L8_w256_s0_x1
+configs/seed_xfer/sx_w0/a100_a0.5_L4_w256_s0_x1.json	runs/seed_xfer/sx_w0/a100_a0.5_L4_w256_s0_x1
+configs/seed_xfer/sx_w0/a100_a0.5_L8_w128_s0_x1.json	runs/seed_xfer/sx_w0/a100_a0.5_L8_w128_s0_x1
+configs/seed_xfer/sx_w0/a100_a0.5_L4_w128_s0_x1.json	runs/seed_xfer/sx_w0/a100_a0.5_L4_w128_s0_x1

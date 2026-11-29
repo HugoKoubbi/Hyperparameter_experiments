@@ -369,6 +369,19 @@ at three LRs. Right: the same against the LR at depths 8, 32, 64.}\label{fig:gra
         What tests the tuning is the loss against the LR and the per-module update ratios. The Jean-Zay runs log those
         (\texttt{mon/<module>/upd\_ratio}, \texttt{disp\_init}, every 50 steps), with the attention and output logits at
         every evaluation.
+  \item \textbf{Update, 27 November (per-module logs of the A100 arms, \texttt{cluster/grad\_norm\_equilibrium.py}).}
+        The hidden matrices carry about half of $G^2$ at mid-training, not a minor share. Their norm is flat in depth at
+        $\alpha=\frac12$ under every decay rule and falls as $L^{-0.2}$ at $\alpha=1$, against $0/{+\frac14}/{+\frac12}$
+        and $-\frac12$ from Kosson's equilibrium with scale invariance. At fixed depth $G\propto\mathrm{rms}(W)^{-0.8}$
+        when only the decay changes. The LR exponent is $-0.45$ ($\alpha=1$) and $-0.6$ ($\alpha=\frac12$) at mid-training.
+        Details: protocol, paragraph ``Gradient norm at the decay equilibrium''.
+  \item \textbf{Update, 28 November (displacement over time, \texttt{cluster/displacement\_time\_model.py}).} The
+        walk model also holds along the run, not only at the end: an Adam-noise simulation with the run's schedule,
+        decay and init matches the per-block displacement at depth 8 within 20\% from step $\sim$50 to the end (both
+        $\alpha$, $\eta_\text{base}$ $10^{-2}$ and $5\times10^{-3}$, four seeds). Above it by 1.5$\times$ in the first
+        10 steps (signal-carrying steps), MLP 0.5--0.6$\times$ at step 150. The walk leaves the init when
+        $\sum\eta_t^2\approx\sigma_0^2$ (step 130--210), which is where laziness ends. The decay equilibrium is
+        non-lazy by construction (assumptions report of 28 November).
 \end{itemize}
 
 \section{Weight decay in the two recipes, and in the literature}\label{sec:recipes}

@@ -1,0 +1,45 @@
+{
+ "device": "cuda",
+ "name": "NVIDIA A100-SXM4-80GB",
+ "capability": "8.0",
+ "memory_gb": 79.25,
+ "torch": "2.8.0",
+ "config": "runs/jz_smoke/a100_L24_681951.config.json",
+ "overrides": [
+  "model.depth=64"
+ ],
+ "global_sequences": 64,
+ "context": 512,
+ "shape": {
+  "width": 512,
+  "depth": 64,
+  "head_dim": 64
+ },
+ "original_microbatch": 32,
+ "results": [
+  {
+   "microbatch": 8,
+   "accumulation": 8,
+   "variant": "compile_bf16",
+   "status": "ok",
+   "s_per_step": 0.8885538301741084,
+   "tokens_per_s": 36877.90079479962,
+   "data_s_per_step": 0.43309445745156455,
+   "warmup_s": 98.242970893858,
+   "run_hours_1525": 0.37640127528208756,
+   "peak_gb": 11.064631462097168
+  },
+  {
+   "microbatch": 16,
+   "accumulation": 4,
+   "variant": "compile_bf16",
+   "status": "ok",
+   "s_per_step": 0.48002736767133075,
+   "tokens_per_s": 68262.7745975431,
+   "data_s_per_step": 0.0013727170880883932,
+   "warmup_s": 97.23289408907294,
+   "run_hours_1525": 0.2033449265829943,
+   "peak_gb": 17.782694816589355
+  }
+ ]
+}

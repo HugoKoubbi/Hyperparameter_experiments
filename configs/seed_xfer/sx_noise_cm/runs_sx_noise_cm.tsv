@@ -1,0 +1,12 @@
+configs/seed_xfer/sx_noise_cm/a6000_a0.5_L64_s0_x1.json	runs/seed_xfer/sx_noise_cm/a6000_a0.5_L64_s0_x1
+configs/seed_xfer/sx_noise_cm/a6000_a1_L64_s0_x1.json	runs/seed_xfer/sx_noise_cm/a6000_a1_L64_s0_x1
+configs/seed_xfer/sx_noise_cm/a6000_a0.5_L64_s0_x1_wdind.json	runs/seed_xfer/sx_noise_cm/a6000_a0.5_L64_s0_x1_wdind
+configs/seed_xfer/sx_noise_cm/a6000_a0.5_L32_s0_x1.json	runs/seed_xfer/sx_noise_cm/a6000_a0.5_L32_s0_x1
+configs/seed_xfer/sx_noise_cm/a6000_a1_L32_s0_x1.json	runs/seed_xfer/sx_noise_cm/a6000_a1_L32_s0_x1
+configs/seed_xfer/sx_noise_cm/a6000_a0.5_L32_s0_x1_wdind.json	runs/seed_xfer/sx_noise_cm/a6000_a0.5_L32_s0_x1_wdind
+configs/seed_xfer/sx_noise_cm/a6000_a0.5_L16_s0_x1.json	runs/seed_xfer/sx_noise_cm/a6000_a0.5_L16_s0_x1
+configs/seed_xfer/sx_noise_cm/a6000_a1_L16_s0_x1.json	runs/seed_xfer/sx_noise_cm/a6000_a1_L16_s0_x1
+configs/seed_xfer/sx_noise_cm/a6000_a0.5_L16_s0_x1_wdind.json	runs/seed_xfer/sx_noise_cm/a6000_a0.5_L16_s0_x1_wdind
+configs/seed_xfer/sx_noise_cm/a6000_a0.5_L8_s0_x1.json	runs/seed_xfer/sx_noise_cm/a6000_a0.5_L8_s0_x1
+configs/seed_xfer/sx_noise_cm/a6000_a1_L8_s0_x1.json	runs/seed_xfer/sx_noise_cm/a6000_a1_L8_s0_x1
+configs/seed_xfer/sx_noise_cm/a6000_a0.5_L8_s0_x1_wdind.json	runs/seed_xfer/sx_noise_cm/a6000_a0.5_L8_s0_x1_wdind

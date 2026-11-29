@@ -1,0 +1,390 @@
+% Which assumptions of muP, depth-muP and CompleteP hold in recipe 2, where and when (28 November 2026).
+% Sources (results/param_assumptions/):
+%   <run>_step<k>.json   cluster/param_assumptions.py   (24 checkpoints: depth series, mid-training, early replays)
+%   step_*.json          cluster/step_alignment.py      (alignment of the actual and the mean Adam step)
+%   time.json            cluster/param_assumptions_time.py (monitor of the A100 stages: per-step rules over training)
+%   table.json, assumptions.png  cluster/param_assumptions_figure.py
+%   early replays        cluster/early_checkpoints.py   (first 150 steps of two runs, from their exact init)
+% Build: pdflatex report_2026-11-28_assumptions.tex (twice)
+
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[english]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[a4paper,margin=1.9cm,headheight=15pt,footskip=28pt]{geometry}
+\usepackage[dvipsnames,table]{xcolor}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage[most]{tcolorbox}
+\usepackage{fancyhdr}
+\usepackage{lastpage}
+\usepackage{titlesec}
+\usepackage{parskip}
+\usepackage{caption}
+\usepackage{float}
+\usepackage{graphicx}
+\usepackage{xurl}
+\usepackage{hyperref}
+
+\definecolor{DepthNavy}{HTML}{17324D}
+\definecolor{DepthBlue}{HTML}{276A9C}
+\definecolor{DepthCyan}{HTML}{DDEFF7}
+\definecolor{DepthGray}{HTML}{52514E}
+\definecolor{DepthOrange}{HTML}{A95920}
+\definecolor{DepthOrangeLight}{HTML}{FFF0E4}
+\definecolor{DepthGreen}{HTML}{2E7D4F}
+\definecolor{DepthRed}{HTML}{B03A2E}
+
+\hypersetup{colorlinks=true, linkcolor=DepthBlue, urlcolor=DepthBlue, citecolor=DepthBlue}
+\titleformat{\section}{\large\bfseries\color{DepthNavy}}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\normalsize\bfseries\color{DepthNavy}}{\thesubsection}{0.6em}{}
+\captionsetup{font=small, labelfont={bf,color=DepthNavy}}
+\setlist{itemsep=2pt, topsep=3pt}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\small\color{DepthGray}Seed-transfer campaign --- which parametrization assumptions hold, where and when}
+\rhead{\small\color{DepthGray}28 November 2026}
+\cfoot{\small\color{DepthGray}\thepage\ / \pageref*{LastPage}}
+\renewcommand{\headrulewidth}{0.3pt}
+
+\newtcolorbox{keybox}{colback=DepthCyan, colframe=DepthBlue, boxrule=0.5pt, arc=2pt, left=6pt, right=6pt, top=4pt, bottom=4pt}
+\newtcolorbox{openbox}{colback=DepthOrangeLight, colframe=DepthOrange, boxrule=0.5pt, arc=2pt, left=6pt, right=6pt, top=4pt, bottom=4pt}
+\newcommand{\rms}{\mathrm{rms}}
+\newcommand{\yes}{\textcolor{DepthGreen}{\textbf{holds}}}
+\newcommand{\no}{\textcolor{DepthRed}{\textbf{fails}}}
+\newcommand{\partly}{\textcolor{DepthOrange}{\textbf{partly}}}
+
+\begin{document}
+
+\begin{center}
+{\LARGE\bfseries\color{DepthNavy} Which parametrization assumptions hold, where and when}\\[3pt]
+{\large $\mu$P, depth-$\mu$P and CompleteP tested on trained recipe-2 networks, from the first steps to the end}\\[3pt]
+{\small Recipe 2 (CompleteP + Complete$^{(d)}$P, base width 256, base depth 2, width 512, AdamW, 3{,}051 steps, warmup
+305 steps then linear decay to 0); depths 2--64, $\alpha\in\{\tfrac12,1\}$; checkpoints at steps 10, 50, 150 (replayed),
+1500--2500 and 3051; the A100 monitor for widths 128--1024}
+\end{center}
+
+\begin{keybox}
+\textbf{Summary.}
+\begin{enumerate}[leftmargin=14pt]
+  \item \textbf{The theory's picture is the first $\sim$100 steps.} At steps 10--50 every assumption we can test holds:
+        updates are aligned with their inputs (alignment exponent 0.83--0.97, $\mu$P assumes 1), low-rank (stable rank
+        3--5), small next to the init ($|\Delta W|/|W_0| \le 0.2$), lazy (each block's change is linear in its weights to
+        $\le$10\%), the blocks' contributions add up coherently ($\kappa \approx 6$ of a possible 16), and the per-step
+        update follows the depth and width rules ($L^{-0.44}$ against $L^{-1/2}$ at $\alpha=\frac12$; $W^{-0.2}$ to
+        $W^{-0.4}$ against $W^{-1/2}$).
+  \item \textbf{By the end of warmup (step 150--300) the run has left it}, and stays out for the remaining 90\%: the
+        weights are dominated by the accumulated updates (2--6$\times$ the init in Frobenius norm, 5--40$\times$ in
+        spectral norm), alignment falls to 0.56--0.71, the update's stable rank rises to 25--45, the blocks' contributions
+        become nearly uncorrelated ($\kappa$ 1.2--3.4, growing as $L^{0.3}$--$L^{0.4}$ against $2L$), and the per-step
+        rules are replaced by those of the weight walk (update ratio $\propto W^0$, $\rms(W)\propto W^{-1}$, depth
+        exponent $-0.1$ instead of $-\frac12$ at $\alpha=\frac12$).
+  \item \textbf{What holds through the whole run}: forward stability (the residual stream and the attention logits
+        stay bounded in depth), the backward profile (no vanishing or exploding gradient along depth; the per-block
+        gradient goes as $L^{-0.49}$ at $\alpha=\frac12$, design $m_L^{-1/2}$; $L^{-0.82}$ at $\alpha=1$, design
+        $m_L^{-1}$), the depth-independence of everything at $\alpha=1$, and CompleteP's displacement split (block weights move
+        $\propto L^{-0.36}$ at $\alpha=\frac12$, $L^{-0.07}$ at $\alpha=1$; theory $L^{-1/2}$ and $L^0$).
+  \item \textbf{CompleteP's lazy/complete distinction is a matter of time here, not of $\alpha$.} Both $\alpha$ are lazy
+        for about 50 steps and ``complete'' (block change nonlinear in the weights, 0.2--1.6) from step $\sim$150 on, at
+        every depth up to 64. At $\alpha=\frac12$ laziness would return only when the block displacement falls well below
+        1, which the measured $L^{-0.36}$ puts at depths of order $10^3$--$10^4$.
+  \item \textbf{One optimizer assumption breaks at depth}: at $\alpha=1$, depth 64, 19\% of the hidden coordinates have
+        $\sqrt{\hat v}<10\,\epsilon$ (Adam's $\epsilon$ not negligible), against $\le$0.04\% at depth 8 (one checkpoint).
+\end{enumerate}
+\end{keybox}
+
+\begin{center}\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.8cm}>{\raggedright\arraybackslash}X
+  >{\centering\arraybackslash}p{1.3cm}>{\centering\arraybackslash}p{1.3cm}>{\centering\arraybackslash}p{1.3cm}@{}}
+\toprule
+assumption (who) & measured & steps $\le$50 & step 150 & mid / end \\
+\midrule
+stream bounded in depth (all) & $\rms(h_L)/\rms(h_0)$ at init 1.1--6.3, saturating; trained: bounded, falls with $L$ & \yes & \yes & \yes \\
+block share $\propto L^{-\alpha}$ (depth-$\mu$P) & init $L^{-0.66}$ ($\alpha=\frac12$), $L^{-0.83}$ ($\alpha=1$) & \yes & --- & \partly \\
+per-step update $\propto m_L^{\alpha-1}$ (depth-$\mu$P) & $\alpha=\frac12$: $-0.44$ $\to$ $-0.23$ $\to$ $-0.12$; $\alpha=1$: 0 throughout & \yes & \partly & \no\ ($\alpha=\frac12$) \\
+per-step update $\propto W^{-1/2}$, init-dominated weights ($\mu$P) & $W^{-0.2..-0.4}$ $\to$ $W^0$; $\rms(W)$ $W^{-0.7}$ $\to$ $W^{-1}$ & \partly & \no & \no \\
+updates aligned with inputs, $a=1$ ($\mu$P) & 0.83--0.97 $\to$ 0.72--0.88 $\to$ 0.56--0.71 & \yes & \partly & \no \\
+update low-rank, small vs init (spectral $\mu$P) & stable rank 3 $\to$ 7--10 $\to$ 25--45; $|\Delta W|_{op}/|W_0|_{op}$ 0.2 $\to$ 3 $\to$ 5--40 & \yes & \partly & \no \\
+blocks add coherently (depth-$\mu$P) & $\kappa/2L$ 0.4 $\to$ 0.11 $\to$ 0.05--0.11 & \partly & \no & \no \\
+lazy at $\alpha=\frac12$, complete at $\alpha=1$ (CompleteP) & both lazy $\to$ both complete & lazy, both & complete & complete, both \\
+block displacement $L^{-1/2}$ / $L^0$ (CompleteP) & $L^{-0.36}$ / $L^{-0.07}$ & --- & --- & \yes \\
+per-block gradient $\propto m_L^{-\alpha}$ (depth-$\mu$P) & $L^{-0.49}$ / $L^{-0.82}$ & --- & --- & \yes\,/\,\partly \\
+residual gradient uniform in depth & first/last block ratio 0.2--0.5, the same at every $L$ & \yes & \yes & \yes \\
+Adam $\epsilon$ negligible (Complete$^{(d)}$P) & $\le$0.4\% of coords $<10\epsilon$ at L8; 19\% at L64 & \yes & \yes & \no\ at L64 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\tableofcontents
+
+%======================================================================================================================
+\section{The assumptions as measurable quantities}
+
+Depth-$\mu$P / CompleteP (branch multiplier $m_L^{-\alpha}$, hidden LR $\eta\,m_N^{-1}m_L^{\alpha-1}$) and $\mu$P for Adam
+(hidden LR $\propto 1/n$, init $\propto n^{-1/2}$) rest on statements about the forward pass, the update and the backward
+pass. Each is turned into a quantity measured on a checkpoint $W_t$ against its own initialization $W_0$ (rebuilt exactly
+from the configuration), on held-out windows:
+\begin{itemize}
+  \item \textbf{Forward stability}: $\rms(h_l)$ along the residual stream; one block's share
+        $\rms(m_L^{-\alpha}F_l)/\rms(h_l)$ (designed $\propto L^{-\alpha}$ at init).
+  \item \textbf{Per-step rule}: the relative update per step $\|\Delta W\|/\|W\|$ and $\rms(W)$ against depth and width,
+        from the run-time monitor (every 50 steps, A100 stages), in four windows of training; and the share of
+        $\rms(W)^2$ still the initialization, $p^2\sigma_0^2/\rms(W)^2$.
+  \item \textbf{Alignment} ($\mu$P): for each hidden matrix $M$ and its actual input $X$,
+        $a = \frac12 + \ln A/\ln n_\text{in}$ with $A = |MX|/(|M|_F|X|_F/\sqrt{n_\text{in}})$. A random matrix acting on
+        $X$ gives $a=\frac12$ ($MX\sim\sqrt n$); rows aligned with $X$ give $a=1$ ($MX\sim n$). $\mu$P's $1/n$ LR for Adam
+        assumes $a=1$ for the update and $\frac12$ for the init. Measured for $W_0$, the accumulated update $\Delta W$, the
+        actual next step $\hat m/\sqrt{\hat v}$ and the mean step $\bar u = \mu/\sqrt{\hat v}$ (mean gradient over 48
+        microbatches, cross-half estimator). With one width, $a$ is a per-matrix proxy, not a fitted width exponent.
+  \item \textbf{Spectral size}: $|\Delta W|_{op}/|W_0|_{op}$ and the stable rank $|\Delta W|_F^2/|\Delta W|_{op}^2$.
+  \item \textbf{Feature learning} (depth-$\mu$P, CompleteP), per block and branch, on the trained network's block inputs:
+        displacement $|\Delta W|/|W_0|$; nonlinearity $|F(W_t)-F(W_0)-J\,\Delta W|/|F(W_t)-F(W_0)|$ with $J$ at the midpoint
+        (exact for a quadratic; finite differences), the operational meaning of ``lazy'' (near 0) against ``complete''
+        ($\Theta(1)$); coherence $\kappa = |\sum_l c_l|^2/\sum_l|c_l|^2$ of the blocks' contributions $c_l =
+        m_L^{-\alpha}(F_l(W_t)-F_l(W_0))$ (1 = uncorrelated, $2L$ = all in one direction).
+  \item \textbf{Backward}: $\rms(\partial\mathcal L/\partial h_l)\cdot\rms(h_l)$ along depth (scale-free); the per-block
+        hidden gradient norm against $m_L^{-\alpha}$.
+  \item \textbf{Optimizer}: share of hidden coordinates with $\sqrt{\hat v}<10\,\epsilon$ (checkpoints with Adam moments).
+\end{itemize}
+
+\textbf{Checkpoints.} Final checkpoints of \texttt{xfer100m\_w512} at $\eta_\text{base}=10^{-2}$, seed 0: depths 2, 4, 8,
+12, 16, 20, 32 at $\alpha=\frac12$ and 4, 8, 16, 64 at $\alpha=1$ (two depth-64 files at $\alpha=\frac12$ and the
+$\alpha=1$ depth-24 one are truncated); one near the $\alpha=1$ stability edge (depth 24, $4\times10^{-2}$). Mid-training
+checkpoints with Adam moments from Ceremade: $\alpha=1$ depth 8 at steps 1500 and 2000, $\alpha=\frac12$ depth 8 at 2500
+($5\times10^{-3}$), $\alpha=1$ depth 64 at 2500 ($2\times10^{-2}$). \textbf{Early checkpoints}: the first 150 steps of the
+two depth-8 runs replayed from their exact initialization (same Adam, same warmup; held-out windows as data;
+\texttt{cluster/early\_checkpoints.py}), saved at steps 10, 50, 150 --- the finished runs kept no early checkpoint.
+
+%======================================================================================================================
+\section{Results}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{assumptions.png}
+\caption{\textbf{Assumption checks} (\texttt{cluster/param\_assumptions\_figure.py}). Rows 1--2: final checkpoints against
+depth ($\eta_\text{base}=10^{-2}$; blue $\alpha=\frac12$, green $\alpha=1$); alignment bars: init and accumulated update at
+the end, actual and mean step at mid-training; the per-step rule over training from the monitor. Row 3: depth 8 along
+training (solid: $\eta_\text{base}=10^{-2}$, replayed steps 10--150 and the final; dashed: $5\times10^{-3}$ checkpoints
+at 1500--3051).}\label{fig:main}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{time.png}
+\caption{\textbf{Per-step rules over training} (\texttt{cluster/param\_assumptions\_time.py}, A100 monitor). Left: depth
+exponent of the per-step relative update per arm (dotted: $\alpha-1$). Middle: width exponents (\texttt{sx\_w0}, widths
+128--1024) of the update and of $\rms(W)$ (dotted: $-\frac12$ for init-dominated weights, $-1$ for update-dominated).
+Right: share of $\rms(W)^2$ still the initialization.}\label{fig:time}
+\end{figure}
+
+\subsection{Forward stability: holds throughout}
+\begin{itemize}
+  \item At initialization the stream grows boundedly through the network: $\rms(h_L)/\rms(h_0)$ = 3.3--6.3 at
+        $\alpha=\frac12$ (saturating with $L$), 3.1 (L4) to 1.1 (L64) at $\alpha=1$. One block's share of the stream falls
+        as $L^{-0.66}$ ($\alpha=\frac12$, design $L^{-1/2}$) and $L^{-0.83}$ ($\alpha=1$, design $L^{-1}$).
+  \item After training the stream is 16--76$\times$ its embedding (the blocks dominate it), but the growth falls with depth
+        (76$\to$28 at $\alpha=\frac12$ from L8 to L32; 39$\to$16 at $\alpha=1$ from L8 to L64), and RMSNorm makes the scale
+        harmless. The trained share falls faster than designed ($L^{-1.5}$, $L^{-1.3}$): shallow networks' blocks grew most.
+  \item Attention logits stay depth-independent (largest per layer 17.5--20.7 at every depth, earlier report), except at
+        the $\alpha=1$ stability edge.
+\end{itemize}
+
+\subsection{The per-step rules hold only while the weights are the initialization}
+\begin{itemize}
+  \item \textbf{Depth} (Figure~\ref{fig:time}, left). At $\alpha=\frac12$ the per-step update scales as $L^{-0.39}$ to
+        $L^{-0.45}$ during warmup (rule $-\frac12$), $-0.1$ to $-0.26$ at 10--20\%, $0$ to $-0.2$ at mid-training. At
+        $\alpha=1$ the rule is $L^0$ and it holds at every time ($+0.02$ to $+0.06$).
+  \item \textbf{Width} (middle). The update scales as $W^{-0.2}$ to $W^{-0.42}$ during warmup (rule $-\frac12$), $W^0$
+        from 10\% of training on; $\rms(W)$ goes from $W^{-0.6..-0.85}$ to exactly $W^{-1.00}$.
+  \item \textbf{Why} (right). The rules are derived for weights dominated by their initialization. That share is 50--95\%
+        during warmup, 1--62\% at 10--20\%, below 30\% (mostly below 5\%) from mid-training on. After that the weights
+        are the accumulated updates (the capped random walk), whose rms carries $\eta_h\propto m_N^{-1}m_L^{\alpha-1}$,
+        and the per-step relative update becomes $\eta_h/\rms(W)$, depth- and width-free up to the decay. Back of the
+        envelope: for the init to dominate the update walk over this horizon ($\eta_\text{base}=10^{-2}$, 3{,}051 steps),
+        the width would have to be of order $5\times10^4$.
+\end{itemize}
+
+\subsection{Feature learning: lazy, then complete, at both $\alpha$}
+\begin{itemize}
+  \item \textbf{Displacement} (end): block weights move $5.7\to2.4$ times their init from depth 2 to 32 at
+        $\alpha=\frac12$ ($L^{-0.36}$; CompleteP's argument $L^{-1/2}$) and $5.7\to4.3$ from 2 to 64 at $\alpha=1$
+        ($L^{-0.07}$; $L^0$). The split CompleteP predicts is there.
+  \item \textbf{Nonlinearity} (end): $\Theta(1)$ at both $\alpha$ and every depth --- attention 0.67--0.70 ($\alpha=\frac12$,
+        L$\ge$8), 0.75--1.28 ($\alpha=1$); MLP 0.22--0.45 and 0.40--2.3. It does not decrease with depth at
+        $\alpha=\frac12$: the blocks are not lazy. CompleteP's laziness at $\alpha=\frac12$ is an $L\to\infty$ statement;
+        with displacement $\approx5.7\,(L/2)^{-0.36}$ it would need depths of order $10^3$--$10^4$ to bring the
+        displacement below about 0.3.
+  \item \textbf{Along training} (row 3): at steps 10--50 both $\alpha$ are lazy (displacement 0.02--0.2, nonlinearity
+        $\le$0.1, MLP 0.00--0.11); by step 150 they are complete (displacement 0.4--1.0, nonlinearity 0.1--0.5), and stay so.
+\end{itemize}
+
+\subsection{Coherence of the blocks: only in the first steps}
+Depth-$\mu$P gives each block a $\Theta(1/L)$ share of the feature change so that $L$ blocks add up to $\Theta(1)$; that
+sum is $\Theta(1)$ only if the contributions are correlated. Measured $\kappa$: 6.1--6.6 of 16 at step 10 (depth 8),
+4.3--6.1 at step 50, 1.7--2.0 from step 150 to the end. Across depth at the end $\kappa$ = 1.2--3.4, growing as
+$L^{0.40}$ ($\alpha=\frac12$) and $L^{0.30}$ ($\alpha=1$), against $2L$ = 4--128 for full coherence. The total feature
+change still comes out $\Theta(1)$ because each block's own change is large (its weights moved several times their
+init), not because many small changes add up.
+
+\subsection{Alignment and spectral size: $\mu$P's update picture holds early}
+\begin{center}\small
+\begin{tabular}{lcccc}
+\toprule
+depth 8, $\eta_\text{base}=10^{-2}$ & step 10 & step 50 & step 150 & mid (1500--2500) / end \\
+\midrule
+alignment of the actual step & 0.83--0.94 & 0.84--0.92 & 0.72--0.83 & 0.56--0.65 \\
+alignment of the mean step & 0.90--0.97 & 0.86--0.98 & 0.75--0.88 & 0.66--0.71 \\
+alignment of the accumulated $\Delta W$ & 0.81--0.93 & 0.79--0.86 & 0.70--0.80 & 0.55--0.65 \\
+alignment of $W_0$ & 0.50 & 0.50 & 0.50 & 0.50 \\
+stable rank of $\Delta W$ (MLP in) & 3 & 3--5 & 7--10 & 25--45 (Q/K/V 7--20) \\
+$|\Delta W|_{op}/|W_0|_{op}$ (MLP in) & 0.2--0.3 & 1.1--1.6 & 2.3--3.3 & 6--17 \\
+per-step change of a matrix's output & 4--6\% & 3--7\% & 2--6\% & 0.1--0.8\% \\
+\bottomrule
+\end{tabular}
+\end{center}
+Early updates are what $\mu$P assumes: aligned with the inputs, low-rank, small against the init. During warmup they
+become less aligned and higher-rank; from mid-training on the actual step is only weakly aligned (it is mostly Adam's
+normalized noise, report of 28 November), the mean step a bit more. The alignment exponent at the end is the same at
+every depth (0.55--0.65) and for both $\alpha$. Near the $\alpha=1$ stability edge (depth 24, $4\times10^{-2}$) the
+updates realign and collapse in rank (MLP out: $a=0.87$, stable rank 5--6).
+
+\subsection{Backward: holds}
+The scale-free residual gradient $\rms(\delta_l)\rms(h_l)$ is 0.2--0.5 times smaller at the first block than at the last,
+with the same profile at every depth (no vanishing or exploding with $L$); early in training it is flat (0.6--1.0). The
+per-block hidden gradient scales as $L^{-0.49}$ at $\alpha=\frac12$ (design $m_L^{-1/2}$) and $L^{-0.82}$ at $\alpha=1$
+(design $m_L^{-1}$). (The total hidden gradient norm is nonetheless flat in depth at $\alpha=\frac12$: $\sqrt L\cdot
+L^{-1/2}$; see the gradient-norm report.)
+
+\subsection{Optimizer: $\epsilon$ at depth}
+At depth 8, at most 0.4\% of hidden coordinates (early) and 0.03\% (mid) have $\sqrt{\hat v}<10\,\epsilon$; the median
+$\sqrt{\hat v}/\epsilon$ is $1.3$--$1.5\times10^4$. At $\alpha=1$, depth 64 ($2\times10^{-2}$, step 2500) the share is
+19\% and the median $4.3\times10^3$: the depth-scaled $\epsilon$ ($\propto m_L^{-1}$ here) is no longer negligible for a
+fifth of the coordinates. One checkpoint; worth checking on the depth-64 runs of \texttt{sx\_epsqk} ($\epsilon$ arm).
+
+\subsection{Why the decay equilibrium is not lazy, and the displacement predicted over time}\label{sec:notlazy}
+\textbf{Two regimes that are easy to conflate.} The \emph{SDE regime} is many small, noisy steps; the \emph{lazy regime}
+is weights that stay near their initialization, so that each block is linear in $\Delta W$. Late in training the first
+holds (one step changes a matrix's output by 0.1--0.8\%; the step is mostly Adam-normalized minibatch noise) and the
+second fails (the weights are several times their init). Small steps do not keep the weights near the init: they add
+up. Our relative decay rule was chosen so that the equilibrium relative update $\sqrt{2\eta_h\lambda_h}$ scales as
+$m_L^{\alpha-1}$, the per-step exponent of depth-$\mu$P, and so that the equilibrium weight size is depth-free. It
+preserves the \emph{scaling} of one step; it never implied laziness.
+
+\textbf{The equilibrium is non-lazy by construction.} At equilibrium $W$ is the exponential average of the past updates
+and the init has decayed away ($\|W_T-p_TW_0\|=\|W_T-W_0\|$ to 1\%). Its size against the init is
+$\sqrt{\eta_h/2\lambda_h}/\sigma_0$: with recipe 2 at $\alpha=1$, width 512 ($\eta_h=5\times10^{-3}$, $\lambda_h=0.2$,
+$\sigma_0=0.0141$) that is $\approx8$ (measured end displacement 4--6, the schedule and the lag accounting for the
+gap). A lazy equilibrium would need $\lambda_h\gg\eta_h/2\sigma_0^2\approx12$, i.e.\ a decay memory
+$1/(\eta_h\lambda_h)$ of about 16 steps, which would erase what is learned. With any usable decay the equilibrium lies
+deep in the non-lazy regime.
+
+\textbf{When the run leaves the init.} Adam's noise steps diffuse like unit steps (rms 0.21--0.23, correlated over 19
+steps), so the displacement reaches the init's size when $\sum_t\eta_t^2\approx\sigma_0^2$. Under the linear warmup of
+$W_u=305$ steps this gives $t^*\approx(3W_u^2\sigma_0^2/\eta_h^2)^{1/3}$: about 130 steps at $\alpha=1$ and 210 at
+$\alpha=\frac12$ (depth 8, $\eta_\text{base}=10^{-2}$), where the lazy-to-complete transition is measured (step
+$\sim$150). Since $\sigma_0/\eta_h\propto m_N^{1/2}m_L^{1-\alpha}$, $t^*\propto m_N^{1/3}m_L^{2(1-\alpha)/3}$ inside
+the warmup. For the whole run to stay lazy the free-walk scale $\sqrt{\sum\eta_t^2}/\sigma_0$ (5.6 at $\alpha=\frac12$,
+depth 8, $\propto m_L^{-1/2}$) must fall below about 0.3, which takes depth $\approx3\times10^3$: the same order as the
+estimate from the displacement exponent above.
+
+\textbf{The displacement predicted, with no fitted parameter} (\texttt{cluster/displacement\_time\_model.py}). Adam fed
+pure Gaussian gradient noise (bias correction, momentum, the run's schedule, decay and init), simulated per
+coordinate, against the per-block $|\Delta W|/|W_0|$ (median over blocks):
+\begin{center}\small
+\begin{tabular}{lrrrrrrr}
+\toprule
+run & step & $\sum\eta\lambda$ & noise model & aligned bound & attention & MLP & measured / model \\
+\midrule
+$\alpha=\frac12$, L8, $10^{-2}$ & 10 & 0.000 & 0.011 & 0.03 & 0.017 & 0.016 & 1.5, 1.5 \\
+ & 50 & 0.001 & 0.107 & 0.74 & 0.145 & 0.102 & 1.4, 1.0 \\
+ & 150 & 0.009 & 0.58 & 6.5 & 0.68 & 0.34 & 1.2, 0.6 \\
+ & 3051 & 0.38 & 4.55 & 224 & 4.11 & 4.16 & 0.9, 0.9 \\
+$\alpha=1$, L8, $10^{-2}$ & 10 & 0.000 & 0.021 & 0.06 & 0.032 & 0.033 & 1.5, 1.5 \\
+ & 50 & 0.004 & 0.214 & 1.47 & 0.215 & 0.203 & 1.0, 0.95 \\
+ & 150 & 0.037 & 1.15 & 12.9 & 0.96 & 0.55 & 0.84, 0.48 \\
+ & 3051 & 1.53 & 5.44 & 277 & 4.91 & 5.15 & 0.90, 0.95 \\
+$\alpha=1$, L8, $5\times10^{-3}$, seeds 4, 5 & 1500--2000 & 0.54--0.66 & 3.94--3.97 & 148--171 & 3.48--3.53 & 3.37--3.49 & 0.85--0.90 \\
+$\alpha=\frac12$, L8, $5\times10^{-3}$, seed 6 & 2500--3051 & 0.18--0.19 & 2.52--2.53 & 119--123 & 2.50 & 2.08 & 0.99, 0.83 \\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item \textbf{From step $\sim$50 to the end the noise model predicts the bulk displacement within 20\%} (0.82--1.0
+        late), at both $\alpha$, both LRs and four seeds; the closed form $\sqrt{\sum\eta_t^2\,\mathrm{keep}_t^2}/\sigma_0$
+        gives the same numbers to 5\% after step 50. The aligned bound is 25--50 times too large: the displacement is
+        a walk, not a drift.
+  \item \textbf{First $\sim$10 steps: 1.5 times the noise model.} The steps carry signal (measured $\rms(U)$ 0.42--0.50
+        against 0.33 for pure noise at step 10), and the displacement sits between the noise model and the aligned
+        bound --- the aligned, low-rank, coherent phase of the sections above.
+  \item \textbf{Step 150: the MLP lags} (0.48--0.59 of the model; attention 0.84--1.17). Its Adam steps are smaller
+        than pure noise ($\rms(U)$ 0.16 against 0.225, a factor $\approx0.7$); the rest is presumably cancellation by the
+        restoring mean of the gradient probes (not separated). The MLP catches up by the end (0.92--0.95).
+  \item \textbf{Not predicted by the model}: the per-module spread (Q and K above it, V and the attention output
+        below; displacement report), the embedding and readout, and anything about \emph{which directions} the
+        weights move in, which is what the loss depends on.
+\end{itemize}
+
+%======================================================================================================================
+\section{What this means}
+\begin{itemize}
+  \item The parametrizations are designed for, and their assumptions are met in, the \textbf{first $\sim$5\% of
+        training}: aligned, low-rank, small, coherent updates. That is where the LR rules act as designed --- and where
+        the depth-$\mu$P exponent $L^{\alpha-1}$ of the step is realized.
+  \item For the remaining 90\% the dynamics are those of the weight walk: the per-step rules are replaced by
+        $\eta_h/\rms(W)$, alignment is weak, blocks add up incoherently, and each block changes nonlinearly at both
+        $\alpha$. Transfer in this phase cannot come from the parametrization's per-step argument; it must come from the
+        weight-decay equilibrium and the walk (Kosson's argument in width, our relative/independent rules in depth),
+        which is consistent with the observation that the $\alpha=\frac12$ optimum drift is a late-training effect.
+  \item Leaving the lazy regime is not a failure of our decay rule: an equilibrium set by weight decay forgets the
+        init by definition, and the walk leaves it once $\sum\eta_t^2\approx\sigma_0^2$ (step $\approx$130--210 here).
+        The run stays in the SDE regime (small noisy steps) throughout; that is a different property
+        (Section~\ref{sec:notlazy}). The bulk displacement over time follows a zero-parameter Adam-noise model within
+        20\% from step $\sim$50 on.
+  \item What the parametrization does secure for the whole run: forward stability, the backward profile, the per-block
+        gradient scale, and (at $\alpha=1$) depth-independence of every per-step quantity.
+  \item The CompleteP argument for $\alpha=1$ (``$\alpha=\frac12$ becomes lazy at depth'') does not apply at depths
+        $\le$64 here: $\alpha=\frac12$ blocks are as nonlinear as $\alpha=1$ blocks. The measured difference between the
+        two is the displacement exponent ($-0.36$ against $-0.07$), i.e.\ how much each block moves, not whether it moves
+        linearly.
+\end{itemize}
+
+\begin{openbox}
+\textbf{Limits and open.}
+\begin{itemize}[leftmargin=12pt]
+  \item Width enters only through the monitor (per-step rule, $\rms(W)$); alignment and coherence are measured at width
+        512 only. A width series of early checkpoints (\texttt{sx\_w0} replays, cheap at widths 128--512) would turn
+        the alignment proxy into a fitted exponent.
+  \item The early phase is two replays (depth 8, $\eta_\text{base}=10^{-2}$, held-out data as the training stream).
+        Depth dependence of the early regime (does coherence last longer at depth?) is not measured.
+  \item The $\epsilon$ finding rests on one depth-64 checkpoint.
+  \item Four final checkpoints are truncated on disk (two $\alpha=\frac12$ depth-64, the $\alpha=1$ depth-24 at
+        $10^{-2}$, and the depth-20 init snapshot, rebuilt instead).
+\end{itemize}
+\end{openbox}
+
+\section*{Files}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+\texttt{cluster/param\_assumptions.py} & checkpoint tests (forward, feature learning, coherence, alignment, spectral,
+backward, $\epsilon$) \\
+\texttt{cluster/step\_alignment.py} & alignment of the actual and the mean Adam step \\
+\texttt{cluster/param\_assumptions\_time.py} & per-step rules over training from the monitor (Figure~\ref{fig:time}) \\
+\texttt{cluster/early\_checkpoints.py} & replay of the first steps from the exact init \\
+\texttt{cluster/param\_assumptions\_figure.py} & Figure~\ref{fig:main}, \texttt{table.json} \\
+\texttt{cluster/displacement\_time\_model.py} & displacement over time against the Adam-noise model
+(\texttt{displacement\_time.\{json,txt\}}) \\
+\texttt{results/param\_assumptions/} & all outputs \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\end{document}
